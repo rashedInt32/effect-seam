@@ -119,9 +119,13 @@ A `Layer<RequestContext | CookieWriter | CacheWriter | ActionResponse>` built fr
 | `App.fn(options, handler)` | the same, with `params` and `searchParams` decoded from the first argument | `R`, `RequestContext` |
 | `App.run(effect)` | `Promise<A>` | `R`, `RequestContext` |
 | `App.dispose()` | `Promise<void>`, once open work ended and the layer's finalizers ran | |
+| `App.with(Service, guard)` | a `GuardedApp<R \| Service>`: every entry runs `guard` first and gets its value as `Service` | `R`, `RequestContext` |
+| `App.with(check)` | a `GuardedApp<R>`: every entry runs `check` first | `R`, `RequestContext` |
 | `App.key` | the registry key | |
 
 A handler is an Effect, or a function from props to an Effect.
+
+A guard passed to `App.with` may fail only with a `Nav` navigation, and runs before any input is read. A `GuardedApp` has every `App` method except `api`, and chains with its own `with`. See [Guards and sign-in](../guide/guards).
 
 ### Page options
 

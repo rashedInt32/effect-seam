@@ -61,6 +61,7 @@ The layer is fully provided (`Layer<R, E, never>`). It builds on first use, once
 | `app/api/[...path]/route.ts` | `export const { GET, POST } = App.api(ApiLayer)` | app services |
 | `generateMetadata` and other server exports | `App.fn(...)` | app services, request reads |
 | scripts, one-off server code | `await App.run(effect)` | app services, request reads |
+| any of the above, for signed-in users | `SignedIn.page(...)`, where `SignedIn = App.with(CurrentUser, guard)` | the same, plus `CurrentUser` |
 
 The compiler enforces the last column. A cookie write in a page is a type error, and so is a service the app layer does not provide.
 
@@ -72,6 +73,7 @@ A handler is an Effect, or a function from props to an Effect. `Effect.fn("Name"
 - Decode every input where it enters: `params` and `searchParams` options on pages, `input` on actions, `params`, `searchParams` and `body` on routes.
 - Model expected failures as `Schema.TaggedError`. List the ones the browser should see in the action's `errors`, and `Effect.orDie` the rest. An unlisted action error doesn't compile.
 - A type error whose last line starts with `seam:` names the mistake: a service missing from the app layer, a cookie or cache write outside an action or route, or an unlisted action error.
+- Guard signed-in pages, actions and routes with a guarded app from `App.with`, never with a check in a layout. See PAGES.md.
 - Navigate with `yield* Nav.redirect(url)`, `Nav.notFound`, `Nav.forbidden` or `Nav.unauthorized`. They are typed failures that return `never`.
 - A page that reads no request data is prerendered once by `next build`. Give a page that shows live data, such as service state or database rows, `export const dynamic = "force-dynamic"`. Under `cacheComponents: true`, use `yield* Seam.connection` and merge `Seam.prerenderClock` into the app layer instead. See PAGES.md.
 - Share a lookup between a page, its layout and `generateMetadata` with `Seam.cached`.
@@ -85,7 +87,7 @@ A handler is an Effect, or a function from props to an Effect. `Effect.fn("Name"
 
 Read every reference that matches the task before writing code:
 
-- Pages, layouts, params, search params, metadata, static or dynamic rendering: [references/PAGES.md](references/PAGES.md)
+- Pages, layouts, params, search params, metadata, static or dynamic rendering, guards and sign-in: [references/PAGES.md](references/PAGES.md)
 - Server actions, forms, `useActionState`, field errors: [references/ACTIONS.md](references/ACTIONS.md)
 - Route handlers, request bodies, streaming and SSE, `App.api` with HttpApi: [references/ROUTES.md](references/ROUTES.md)
 - Redirects, 404, 403, 401, error handling, what users see, tracing and error reports: [references/ERRORS.md](references/ERRORS.md)

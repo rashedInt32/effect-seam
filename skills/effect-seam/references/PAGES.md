@@ -58,13 +58,37 @@ export default App.page(
 `App.layout` takes the same shape. Its options are `params` and `slots`, and the props carry `children`. For parallel routes, list the `@folder` names in `slots`, without the `@`, and each arrives as a `ReactNode` prop: `App.layout({ slots: ["team"] }, ({ children, team }) => ...)`.
 
 ```tsx
-// app/(app)/layout.tsx
-export default App.layout(Effect.fn("AppLayout")(function*({ children }) {
-  const sessions = yield* Sessions
-  const user = yield* sessions.current
+// app/(signed-in)/layout.tsx
+export default SignedIn.layout(Effect.fn("SignedInLayout")(function*({ children }) {
+  const user = yield* CurrentUser
   return <Shell user={user}>{children}</Shell>
 }))
 ```
+
+## Guards
+
+A sign-in check in a layout doesn't protect its pages: Next.js doesn't re-run a layout on every navigation, and a layout doesn't stop its pages from rendering. Put the check on an app instead. `App.with(Service, guard)` returns an app whose every page, layout, component, action and route runs `guard` first and provides its value as `Service`:
+
+```tsx
+// lib/guards.ts
+export class CurrentUser extends Context.Service<CurrentUser, User>()("app/CurrentUser") {}
+export const SignedIn = App.with(CurrentUser, Sessions.use((sessions) => sessions.current).pipe(
+  Effect.catchTag("Unauthenticated", () => Nav.redirect("/login")),
+))
+
+// app/(signed-in)/account/page.tsx
+export default SignedIn.page(Effect.fn("AccountPage")(function*() {
+  const user = yield* CurrentUser
+  return <h1>{user.name}</h1>
+}))
+```
+
+- A guard fails only with a `Nav` navigation: `Nav.redirect("/login")` for pages and actions, `Nav.unauthorized` for routes. Catch any other error, or hide it with `Effect.orDie`. Anything else is a `seam:` type error.
+- It runs before params, the query, a route body or action input are read, and a guard that dies stops the handler.
+- `SignedIn.with(check)` chains a second guard, such as an admin check, that can read `CurrentUser`.
+- Export every page, action and route of a signed-in section from the guarded app. One exported from `App` has no guard, and the types can't tell.
+- A guard checks who is calling. The handler still checks that the user may touch the record it asked for.
+- A guarded app has no `api`. An `HttpApi` uses its own middleware.
 
 ## Components
 

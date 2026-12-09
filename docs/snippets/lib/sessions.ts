@@ -5,6 +5,7 @@ import { Context, Effect, Layer, Schema } from "effect"
 export interface User {
   readonly id: string
   readonly name: string
+  readonly role: "member" | "admin"
 }
 
 // Nobody is signed in.

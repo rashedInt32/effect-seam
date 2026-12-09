@@ -102,7 +102,7 @@ const user = yield* users.find(id).pipe(Effect.orDie)
 
 The `archiveJob` action above shows the usual steps:
 
-1. Check the session, and redirect to `/login` without one.
+1. `SignedIn` checks the session first, and redirects to `/login` without one. See [Guards and sign-in](./guards).
 2. Do the work through a service.
 3. Write a cookie with `Seam.setCookie`.
 4. Revalidate with `Seam.revalidatePath`.

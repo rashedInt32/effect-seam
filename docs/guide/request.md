@@ -53,7 +53,7 @@ Your layer builds once and is shared by every request, so it can't capture a req
 
 <<< @/snippets/lib/sessions.ts
 
-`current` has the type `Effect<User, Unauthenticated, RequestContext>`. Any seam handler can call it, because every handler provides `RequestContext`. The [layout example](./pages#layouts) uses it to send signed-out visitors to the login page.
+`current` has the type `Effect<User, Unauthenticated, RequestContext>`. Any seam handler can call it, because every handler provides `RequestContext`. [Guards](./guards) build on it to check the session before every page, action and route.
 
 ### Batched lookups share one caller's request
 

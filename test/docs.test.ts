@@ -111,6 +111,33 @@ describe("docs", () => {
     expect(events).toEqual(["job-submitted j1"])
   })
 
+  it("PAGES.md: a guarded page gets the user, and a signed-out visitor goes to /login", async () => {
+    interface User {
+      readonly name: string
+    }
+    class Unauthenticated extends Schema.TaggedError<Unauthenticated>()("Unauthenticated", {}) {}
+    class Sessions extends Context.Service<Sessions, {
+      readonly current: Effect.Effect<User, Unauthenticated, Seam.RequestContext>
+    }>()("docs/Sessions") {}
+    const SessionsLive = Layer.succeed(Sessions, Sessions.of({
+      current: Effect.flatMap(Seam.cookie("session"), (token) =>
+        token === "s1" ? Effect.succeed({ name: "ada" }) : Effect.fail(new Unauthenticated())),
+    }))
+    const App = Seam.make(SessionsLive, { key: "docs-guards" })
+    // lib/guards.ts
+    class CurrentUser extends Context.Service<CurrentUser, User>()("app/CurrentUser") {}
+    const SignedIn = App.with(CurrentUser, Sessions.use((sessions) => sessions.current).pipe(
+      Effect.catchTag("Unauthenticated", () => Nav.redirect("/login")),
+    ))
+    // app/(signed-in)/account/page.tsx
+    const AccountPage = SignedIn.page(Effect.fn("AccountPage")(function*() {
+      const user = yield* CurrentUser
+      return user.name
+    }))
+    expect(await SeamTest.page(AccountPage, { cookies: { session: "s1" } })).toEqual({ _tag: "Rendered", node: "ada" })
+    expect(await SeamTest.page(AccountPage)).toMatchObject({ navigation: { kind: "redirect", url: "/login" } })
+  })
+
   it("snippets compile", () => {
     expect(typeof snippets).toBe("function")
   })

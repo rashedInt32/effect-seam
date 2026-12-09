@@ -39,7 +39,7 @@ Declaring `searchParams` makes the page dynamic.
 
 <<< @/snippets/pages/app-layout.tsx
 
-This layout sends signed-out visitors to `/login`. It isn't a guard on its own, though. Next.js doesn't re-run a layout on every navigation, and a layout doesn't stop its pages from rendering. So each page and action that reads private data checks the session too. Next's [authentication guide](https://nextjs.org/docs/app/guides/authentication#layouts-and-auth-checks) explains why.
+The layout runs behind the `SignedIn` guard, so it always has a user. Its pages need the guard too. Next.js doesn't re-run a layout on every navigation, and a layout doesn't stop its pages from rendering. So export each page under `(signed-in)` from `SignedIn` as well. [Guards and sign-in](./guards) shows how.
 
 ### Parallel routes
 

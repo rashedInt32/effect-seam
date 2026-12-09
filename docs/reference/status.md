@@ -19,6 +19,7 @@ seam 0.1, with the 0.2 features on top.
 - **Named type errors.** A missing service, a cookie write in a page, or an unlisted action error fails to compile with a message starting `seam:`. See [Gotchas and FAQ](./faq).
 - **Dev checks.** An action that returns an `Option` or another class instance fails with a clear message. A plain form that drops a Failure logs a warning. A service missing at run time names the app key.
 - **Typed form errors.** `ActionResult.fieldErrors` keys are typed from the input schema.
+- **Guards.** `App.with` runs a guard before every entry of a derived app. It provides a service, such as the signed-in user, or navigates away. See [Guards and sign-in](../guide/guards).
 - **`Seam.cacheControl`** builds a `Cache-Control` header from typed parts. See [Route handlers](../guide/routes#caching-headers).
 - **`App.dispose()`** waits for open work and runs the layer's finalizers, for a graceful shutdown. See [The app runtime](../guide/runtime#graceful-shutdown).
 

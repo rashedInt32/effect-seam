@@ -102,5 +102,5 @@ Spec: SPEC D23 to D25 and criteria 23 to 26. Each item: tests first, then code, 
 
 ## Batch 2
 - [x] N4 `App.with` guards: types, runners, abuse-case tests (D23, criterion 24).
-- [ ] N5 Docs and skill: auth moves to guarded apps. The layout example stops being the guard.
+- [x] N5 Docs and skill: auth moves to guarded apps. The layout example stops being the guard.
 - [ ] N6 Fresh-context review of the V1.3 diff, then e2e and pack.

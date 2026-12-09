@@ -40,6 +40,7 @@ export default defineConfig({
         text: "Working with seam",
         items: [
           { text: "Headers and cookies", link: "/guide/request" },
+          { text: "Guards and sign-in", link: "/guide/guards" },
           { text: "Redirects and errors", link: "/guide/errors" },
           { text: "Tracing and error reports", link: "/guide/observability" },
           { text: "The app runtime", link: "/guide/runtime" },

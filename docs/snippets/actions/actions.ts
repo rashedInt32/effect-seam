@@ -4,9 +4,9 @@
 import { Nav, Seam } from "effect-seam"
 import { Effect, Schema } from "effect"
 import { App } from "@/lib/app"
+import { SignedIn } from "@/lib/guards"
 import { Jobs } from "@/lib/jobs"
 import { NewJob, QueueFull } from "@/lib/jobs/schema"
-import { Sessions } from "@/lib/sessions"
 
 // The browser gets QueueFull as a typed value. Other failures stay hidden.
 export const submitJob = App.action(
@@ -19,14 +19,10 @@ export const submitJob = App.action(
   }),
 )
 
-export const archiveJob = App.action(
+// SignedIn sends signed-out visitors to the login page before this runs.
+export const archiveJob = SignedIn.action(
   { input: Schema.Struct({ id: Schema.String }) },
   Effect.fn("archiveJob")(function*({ id }) {
-    // Signed-out visitors go to the login page.
-    const sessions = yield* Sessions
-    yield* sessions.current.pipe(
-      Effect.catchTag("Unauthenticated", () => Nav.redirect("/login")),
-    )
     // An unknown id ends the action with Next's notFound().
     const jobs = yield* Jobs
     yield* jobs.archive(id).pipe(

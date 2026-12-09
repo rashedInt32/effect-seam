@@ -1,20 +1,17 @@
 // app/(signed-in)/layout.tsx
-import { Nav } from "effect-seam"
 import { Effect } from "effect"
-import { App } from "@/lib/app"
-import { Sessions } from "@/lib/sessions"
+import { CurrentUser, SignedIn } from "@/lib/guards"
 
 // Every page under (signed-in) renders inside this layout.
-export default App.layout(Effect.fn("SignedInLayout")(function*({ children }) {
-  // Signed-out visitors go to the login page.
-  const sessions = yield* Sessions
-  const user = yield* sessions.current.pipe(
-    Effect.catchTag("Unauthenticated", () => Nav.redirect("/login")),
-  )
-  return (
-    <main>
-      <p>Signed in as {user.name}</p>
-      {children}
-    </main>
-  )
-}))
+export default SignedIn.layout(
+  Effect.fn("SignedInLayout")(function*({ children }) {
+    // SignedIn checked the session first, so the user is here.
+    const user = yield* CurrentUser
+    return (
+      <main>
+        <p>Signed in as {user.name}</p>
+        {children}
+      </main>
+    )
+  }),
+)
