@@ -1,0 +1,443 @@
+/**
+ * The App: every Next.js entry point as an Effect on one runtime.
+ *
+ * @since 0.1.0
+ */
+import { Cause, Effect, Exit, type Layer, Predicate, Schema, SchemaIssue } from "effect"
+import type { ReactNode } from "react"
+import * as ActionResult from "./ActionResult.ts"
+import { mountApi } from "./internal/api.ts"
+import {
+  findNavigation,
+  firstFailure,
+  navigate,
+  navigationResponse,
+  rethrowNextErrors,
+  throwFailure,
+  toThrowable,
+} from "./internal/exit.ts"
+import * as Runtime from "./internal/runtime.ts"
+import * as Nav from "./Nav.ts"
+import { CookieWriter, liveCookieWriter, liveRequestContext, RequestContext, snapshot } from "./Request.ts"
+
+/**
+ * Any schema that decodes and encodes without services.
+ *
+ * @since 0.1.0
+ */
+export type Codec = Schema.Constraint & {
+  readonly DecodingServices: never
+  readonly EncodingServices: never
+}
+
+/**
+ * A `Schema.TaggedError` class, or any struct-backed schema with a `_tag`.
+ *
+ * @since 0.1.0
+ */
+export type ErrorCodec = Codec & {
+  readonly fields: Schema.Struct.Fields
+  readonly Type: { readonly _tag: string }
+}
+
+/**
+ * Route params as Next.js passes them.
+ *
+ * @since 0.1.0
+ */
+export type RawParams = Readonly<Record<string, string | ReadonlyArray<string> | undefined>>
+
+/**
+ * A handler: an Effect, or a function of props that returns one.
+ * `Effect.fn("Name")(function*(props) { ... })` fits directly.
+ *
+ * @since 0.1.0
+ */
+export type Handler<Props, A, E, R> = Effect.Effect<A, E, R> | ((props: Props) => Effect.Effect<A, E, R>)
+
+/**
+ * @since 0.1.0
+ */
+export interface PageOptions {
+  /** Decodes route params. A param that fails the schema renders `not-found`. */
+  readonly params?: Codec
+  /** Decodes search params. Declaring this makes the page dynamic. */
+  readonly searchParams?: Codec
+}
+
+/**
+ * @since 0.1.0
+ */
+export interface PageProps<P, S> {
+  readonly params: P
+  readonly searchParams: S
+}
+
+/**
+ * @since 0.1.0
+ */
+export interface LayoutProps<P> {
+  readonly params: P
+  readonly children: ReactNode
+}
+
+/**
+ * @since 0.1.0
+ */
+export interface RouteContext<P> {
+  readonly params: P
+}
+
+/**
+ * @since 0.1.0
+ */
+export interface ActionOptions {
+  /** Decodes the input. FormData is decoded through `Schema.fromFormData`. */
+  readonly input?: Codec
+  /** Errors returned to the client as typed values. Anything else is hidden by Next.js. */
+  readonly errors?: ReadonlyArray<ErrorCodec>
+  /** Encodes the success value before it crosses to the client. */
+  readonly output?: Codec
+}
+
+/**
+ * A server action produced by `App.action`. One export serves three call
+ * shapes:
+ *
+ * - `action(input)` returns the typed result.
+ * - `<form action={action}>` posts a `FormData`. This shape is typed as
+ *   `Promise<void>` so it fits React's `action` prop. Read form results with
+ *   `useActionState` instead.
+ * - `useActionState(action, ActionResult.initial)` passes the previous state
+ *   and a `FormData`, and gets the typed result back as the new state.
+ *
+ * @since 0.1.0
+ */
+export interface Action<In, A, E> {
+  (input: In): Promise<ActionResult.ActionResult<A, E>>
+  (formData: FormData): Promise<void>
+  (state: ActionResult.ActionState<A, E>, formData: FormData): Promise<ActionResult.ActionState<A, E>>
+}
+
+type ParamsOf<O> = O extends { readonly params: infer P extends Codec } ? P["Type"] : RawParams
+type SearchOf<O> = O extends { readonly searchParams: infer S extends Codec } ? S["Type"] : undefined
+type InputOf<O> = O extends { readonly input: infer I extends Codec } ? I["Type"] : void
+type InputEncodedOf<O> = O extends { readonly input: infer I extends Codec } ? I["Encoded"] : void
+type ValueOf<O, A> = O extends { readonly output: infer X extends Codec } ? X["Encoded"] : A
+type ErrorOf<O> =
+  | (O extends { readonly errors: ReadonlyArray<infer X extends ErrorCodec> } ? X["Encoded"] : never)
+  | (O extends { readonly input: Codec } ? ActionResult.InvalidInput : never)
+
+type NextPageProps = { readonly params: Promise<unknown>; readonly searchParams: Promise<unknown> }
+type NextLayoutProps = { readonly params: Promise<unknown>; readonly children: ReactNode }
+type NextRouteContext = { readonly params: Promise<unknown> } | undefined
+
+/**
+ * One Next.js app on one Effect runtime. Create it once with `Seam.make` and
+ * import it from every page, layout, action and route handler.
+ *
+ * `R` is what your app layer provides. Handlers may also use `RequestContext`
+ * everywhere and `CookieWriter` in actions and route handlers.
+ *
+ * @since 0.1.0
+ */
+export interface App<R, ER> {
+  /** The registry key. Two apps in one process need different keys. */
+  readonly key: string
+
+  /**
+   * A page. Returns the default export for `page.tsx`.
+   *
+   * @example
+   * export default App.page({ params: Schema.Struct({ id: Schema.String }) },
+   *   Effect.fn("JobPage")(function*({ params }) {
+   *     const job = yield* Jobs.find(params.id)
+   *     return <JobView job={job} />
+   *   }))
+   */
+  readonly page: {
+    <A extends ReactNode, E, R2 extends R | RequestContext>(
+      handler: Handler<PageProps<RawParams, undefined>, A, E, R2>,
+    ): (props: NextPageProps) => Promise<ReactNode>
+    <const O extends PageOptions, A extends ReactNode, E, R2 extends R | RequestContext>(
+      options: O,
+      handler: Handler<PageProps<ParamsOf<O>, SearchOf<O>>, A, E, R2>,
+    ): (props: NextPageProps) => Promise<ReactNode>
+  }
+
+  /** A layout. Returns the default export for `layout.tsx`. */
+  readonly layout: {
+    <A extends ReactNode, E, R2 extends R | RequestContext>(
+      handler: Handler<LayoutProps<RawParams>, A, E, R2>,
+    ): (props: NextLayoutProps) => Promise<ReactNode>
+    <const O extends Pick<PageOptions, "params">, A extends ReactNode, E, R2 extends R | RequestContext>(
+      options: O,
+      handler: Handler<LayoutProps<ParamsOf<O>>, A, E, R2>,
+    ): (props: NextLayoutProps) => Promise<ReactNode>
+  }
+
+  /**
+   * A server action. Export the result from a `"use server"` file.
+   *
+   * @example
+   * export const createJob = App.action({ input: NewJob, errors: [QueueFull] },
+   *   Effect.fn("createJob")(function*(input) {
+   *     return yield* Jobs.create(input)
+   *   }))
+   */
+  readonly action: {
+    <A, E, R2 extends R | RequestContext | CookieWriter>(
+      handler: Handler<void, A, E, R2>,
+    ): Action<void, A, never>
+    <const O extends ActionOptions, A, E, R2 extends R | RequestContext | CookieWriter>(
+      options: O,
+      handler: Handler<InputOf<O>, A, E, R2>,
+    ): Action<InputEncodedOf<O>, ValueOf<O, A>, ErrorOf<O>>
+  }
+
+  /**
+   * A route handler. Export it as `GET`, `POST` and so on from `route.ts`.
+   * The request's abort signal interrupts the Effect.
+   */
+  readonly route: {
+    <E, R2 extends R | RequestContext | CookieWriter>(
+      handler:
+        | Effect.Effect<Response, E, R2>
+        | ((request: Request, context: RouteContext<RawParams>) => Effect.Effect<Response, E, R2>),
+    ): (request: Request, context?: NextRouteContext) => Promise<Response>
+    <const O extends Pick<PageOptions, "params">, E, R2 extends R | RequestContext | CookieWriter>(
+      options: O,
+      handler:
+        | Effect.Effect<Response, E, R2>
+        | ((request: Request, context: RouteContext<ParamsOf<O>>) => Effect.Effect<Response, E, R2>),
+    ): (request: Request, context?: NextRouteContext) => Promise<Response>
+  }
+
+  /**
+   * Serves a core `HttpApi` (or any `HttpRouter` routes layer) from a catch-all
+   * route, on the same services as the rest of the app.
+   *
+   * @example
+   * // app/api/[...path]/route.ts
+   * export const { GET, POST, PUT, PATCH, DELETE } = App.api(ApiRoutes)
+   */
+  readonly api: <E, RA>(
+    routes: Layer.Layer<never, E, RA>,
+  ) => Record<"GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS", (request: Request) => Promise<Response>>
+
+  /** Runs an Effect on the app runtime with page semantics. For scripts and one-off server code. */
+  readonly run: <A, E, R2 extends R | RequestContext>(effect: Effect.Effect<A, E, R2>) => Promise<A>
+
+  /**
+   * Wraps any async server export, such as `generateMetadata` or
+   * `generateStaticParams`, with page semantics.
+   */
+  readonly fn: <Args extends ReadonlyArray<unknown>, A, E, R2 extends R | RequestContext>(
+    handler: (...args: Args) => Effect.Effect<A, E, R2>,
+  ) => (...args: Args) => Promise<A>
+}
+
+const toEffect = <Props, A, E, R>(handler: Handler<Props, A, E, R>, props: Props): Effect.Effect<A, E, R> =>
+  Effect.isEffect(handler) ? handler : Effect.suspend(() => handler(props))
+
+const notFoundOnError = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, Nav.Navigation, R> =>
+  Effect.catch(effect, () => Nav.notFound)
+
+const decodeParams = (schema: Codec | undefined, raw: unknown): Effect.Effect<unknown, Nav.Navigation> =>
+  schema === undefined
+    ? Effect.succeed(raw)
+    : notFoundOnError(Schema.decodeUnknownEffect(Schema.toCodecStringTree(schema))(raw))
+
+const isFormData = (u: unknown): u is FormData =>
+  (typeof FormData !== "undefined" && u instanceof FormData) ||
+  (Predicate.hasProperty(u, "getAll") && typeof u.getAll === "function" &&
+    Predicate.hasProperty(u, "append") && typeof u.append === "function")
+
+const pickInput = (args: ReadonlyArray<unknown>): unknown =>
+  args.length >= 2 && isFormData(args[1]) ? args[1] : args[0]
+
+/** seam's own InvalidInput failure. Created and checked inside one module copy, so instanceof is safe. */
+class InvalidInputFailure {
+  readonly _tag = "InvalidInput"
+  constructor(readonly issues: ReadonlyArray<ActionResult.Issue>) {}
+}
+
+const issueFormatter = SchemaIssue.makeFormatterStandardSchemaV1()
+
+const toIssues = (error: Schema.SchemaError): ReadonlyArray<ActionResult.Issue> =>
+  issueFormatter(error.issue).issues.map((issue) => ({
+    message: issue.message,
+    path: (issue.path ?? []).map((segment) => {
+      const key = typeof segment === "object" && segment !== null ? segment.key : segment
+      return typeof key === "number" ? key : String(key)
+    }),
+  }))
+
+const decodeInput = (schema: Codec, raw: unknown): Effect.Effect<unknown, InvalidInputFailure> => {
+  const codec = isFormData(raw) ? Schema.fromFormData(Schema.toCodecStringTree(schema)) : schema
+  return Effect.mapError(
+    Schema.decodeUnknownEffect(codec, { errors: "all" })(raw),
+    (error) => new InvalidInputFailure(toIssues(error)),
+  )
+}
+
+/** Own enumerable props of an error, which is where Schema.TaggedError keeps its fields. */
+const plainProps = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null ? { ...value } : {}
+
+const runExit = <A, E, R>(
+  key: string,
+  effect: Effect.Effect<A, E, R>,
+  options?: Effect.RunOptions,
+): Promise<Exit.Exit<A, unknown>> =>
+  Runtime.withSlot(key, (slot) => slot.runtime.runPromiseExit(effect as Effect.Effect<A, E, unknown>, options))
+
+const runOrThrow = async <A, E, R>(key: string, effect: Effect.Effect<A, E, R>): Promise<A> => {
+  const exit = await runExit(key, effect)
+  if (Exit.isSuccess(exit)) return exit.value
+  return throwFailure(exit.cause)
+}
+
+/** @internal */
+export const makeApp = <R, ER>(key: string): App<R, ER> => {
+  const page = (
+    optionsOrHandler: PageOptions | Handler<any, ReactNode, unknown, unknown>,
+    maybeHandler?: Handler<any, ReactNode, unknown, unknown>,
+  ) => {
+    const [options, handler] = maybeHandler === undefined
+      ? [{} as PageOptions, optionsOrHandler as Handler<any, ReactNode, unknown, unknown>]
+      : [optionsOrHandler as PageOptions, maybeHandler]
+    return async (props: NextPageProps): Promise<ReactNode> => {
+      const snap = snapshot()
+      const rawParams = await props.params
+      const rawSearch = options.searchParams === undefined ? undefined : await props.searchParams
+      const program = Effect.gen(function*() {
+        const params = yield* decodeParams(options.params, rawParams ?? {})
+        const searchParams = options.searchParams === undefined
+          ? undefined
+          : yield* decodeParams(options.searchParams, rawSearch ?? {})
+        return yield* toEffect(handler, { params, searchParams })
+      }).pipe(Effect.provideService(RequestContext, liveRequestContext(snap)))
+      return runOrThrow(key, program)
+    }
+  }
+
+  const layout = (
+    optionsOrHandler: PageOptions | Handler<any, ReactNode, unknown, unknown>,
+    maybeHandler?: Handler<any, ReactNode, unknown, unknown>,
+  ) => {
+    const [options, handler] = maybeHandler === undefined
+      ? [{} as PageOptions, optionsOrHandler as Handler<any, ReactNode, unknown, unknown>]
+      : [optionsOrHandler as PageOptions, maybeHandler]
+    return async (props: NextLayoutProps): Promise<ReactNode> => {
+      const snap = snapshot()
+      const rawParams = await props.params
+      const program = Effect.gen(function*() {
+        const params = yield* decodeParams(options.params, rawParams ?? {})
+        return yield* toEffect(handler, { params, children: props.children })
+      }).pipe(Effect.provideService(RequestContext, liveRequestContext(snap)))
+      return runOrThrow(key, program)
+    }
+  }
+
+  const action = (
+    optionsOrHandler: ActionOptions | Handler<any, unknown, unknown, unknown>,
+    maybeHandler?: Handler<any, unknown, unknown, unknown>,
+  ) => {
+    const [options, handler] = maybeHandler === undefined
+      ? [{} as ActionOptions, optionsOrHandler as Handler<any, unknown, unknown, unknown>]
+      : [optionsOrHandler as ActionOptions, maybeHandler]
+    const declared = (options.errors ?? []).map((schema) => Schema.Struct(schema.fields))
+    return async (...args: ReadonlyArray<unknown>): Promise<ActionResult.ActionResult<unknown, unknown>> => {
+      const snap = snapshot()
+      const raw = pickInput(args)
+      const program = Effect.gen(function*() {
+        const input = options.input === undefined ? undefined : yield* decodeInput(options.input, raw)
+        const value = yield* toEffect(handler, input)
+        return options.output === undefined
+          ? value
+          : yield* Effect.orDie(Schema.encodeUnknownEffect(options.output)(value))
+      }).pipe(
+        Effect.provideService(RequestContext, liveRequestContext(snap)),
+        Effect.provideService(CookieWriter, liveCookieWriter(snap)),
+      )
+      const exit = await runExit(key, program)
+      if (Exit.isSuccess(exit)) return ActionResult.success(exit.value)
+      const nav = findNavigation(exit.cause)
+      if (nav) navigate(nav)
+      rethrowNextErrors(exit.cause)
+      const failed = firstFailure(exit.cause)
+      if (failed !== undefined) {
+        if (failed.value instanceof InvalidInputFailure) {
+          return ActionResult.failure({ _tag: "InvalidInput", issues: failed.value.issues })
+        }
+        const props = plainProps(failed.value)
+        const schema = declared.find((s) => Schema.is(s)(props))
+        if (schema !== undefined) {
+          const encoded = await Effect.runPromiseExit(
+            Schema.encodeUnknownEffect(schema)(props) as Effect.Effect<unknown, Schema.SchemaError>,
+          )
+          if (Exit.isSuccess(encoded)) return ActionResult.failure(encoded.value)
+        }
+      }
+      throw toThrowable(exit.cause)
+    }
+  }
+
+  const route = (
+    optionsOrHandler: PageOptions | Effect.Effect<Response, unknown, unknown> | RouteFn,
+    maybeHandler?: Effect.Effect<Response, unknown, unknown> | RouteFn,
+  ) => {
+    const isOptions = maybeHandler !== undefined
+    const options = (isOptions ? optionsOrHandler : {}) as PageOptions
+    const handler = (isOptions ? maybeHandler : optionsOrHandler) as Effect.Effect<Response, unknown, unknown> | RouteFn
+    return async (request: Request, context?: NextRouteContext): Promise<Response> => {
+      const snap = snapshot()
+      const rawParams = await context?.params
+      const program = Effect.gen(function*() {
+        const params = yield* decodeParams(options.params, rawParams ?? {})
+        return yield* (Effect.isEffect(handler) ? handler : Effect.suspend(() => handler(request, { params })))
+      }).pipe(
+        Effect.provideService(RequestContext, liveRequestContext(snap)),
+        Effect.provideService(CookieWriter, liveCookieWriter(snap)),
+      )
+      const exit = await runExit(key, program, { signal: request.signal })
+      if (Exit.isSuccess(exit)) return exit.value
+      const nav = findNavigation(exit.cause)
+      if (nav) return navigationResponse(nav)
+      rethrowNextErrors(exit.cause)
+      if (request.signal.aborted) return new Response(null, { status: 499 })
+      console.error(Cause.pretty(exit.cause))
+      return new Response("Internal Server Error", { status: 500 })
+    }
+  }
+
+  const run = <A, E, R2>(effect: Effect.Effect<A, E, R2>): Promise<A> => {
+    const snap = snapshot()
+    return runOrThrow(key, Effect.provideService(effect, RequestContext, liveRequestContext(snap)))
+  }
+
+  const fn = <Args extends ReadonlyArray<unknown>, A, E, R2>(
+    handler: (...args: Args) => Effect.Effect<A, E, R2>,
+  ) =>
+  (...args: Args): Promise<A> => {
+    const snap = snapshot()
+    return runOrThrow(
+      key,
+      Effect.provideService(Effect.suspend(() => handler(...args)), RequestContext, liveRequestContext(snap)),
+    )
+  }
+
+  return {
+    key,
+    page,
+    layout,
+    action,
+    route,
+    api: <E, RA>(routes: Layer.Layer<never, E, RA>) => mountApi(key, routes),
+    run,
+    fn,
+  } as unknown as App<R, ER>
+}
+
+type RouteFn = (request: Request, context: RouteContext<unknown>) => Effect.Effect<Response, unknown, unknown>

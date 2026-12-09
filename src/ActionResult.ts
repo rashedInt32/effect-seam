@@ -1,0 +1,164 @@
+/**
+ * What a seam server action returns, plus helpers for client components.
+ *
+ * This module is client-safe: it imports nothing from Next.js or Node.js.
+ * Import it from `@rashed.parvez/seam/client` in client components.
+ *
+ * @since 0.1.0
+ */
+
+/**
+ * The action succeeded with `value`.
+ *
+ * @since 0.1.0
+ */
+export interface Success<A> {
+  readonly _tag: "Success"
+  readonly value: A
+}
+
+/**
+ * The action failed with a declared error or `InvalidInput`. The error is the
+ * encoded, plain-object form of the error.
+ *
+ * @since 0.1.0
+ */
+export interface Failure<E> {
+  readonly _tag: "Failure"
+  readonly error: E
+}
+
+/**
+ * The state before the first submit. Use `initial` with `useActionState`.
+ *
+ * @since 0.1.0
+ */
+export interface Idle {
+  readonly _tag: "Idle"
+}
+
+/**
+ * The result of one action call.
+ *
+ * @since 0.1.0
+ */
+export type ActionResult<A, E> = Success<A> | Failure<E>
+
+/**
+ * The state `useActionState` holds: a result, or `Idle` before the first submit.
+ *
+ * @since 0.1.0
+ */
+export type ActionState<A, E> = ActionResult<A, E> | Idle
+
+/**
+ * One input problem. `path` points at the field, for example `["address", "zip"]`.
+ *
+ * @since 0.1.0
+ */
+export interface Issue {
+  readonly path: ReadonlyArray<string | number>
+  readonly message: string
+}
+
+/**
+ * The failure an action returns when its input does not match its schema.
+ *
+ * @since 0.1.0
+ */
+export interface InvalidInput {
+  readonly _tag: "InvalidInput"
+  readonly issues: ReadonlyArray<Issue>
+}
+
+/**
+ * The result type of an action, for typing client state.
+ *
+ * @example
+ * type CreateJobResult = ActionResult.Of<typeof createJob>
+ *
+ * @since 0.1.0
+ */
+export type Of<F> = F extends (input: never) => Promise<infer Result> ? Result : never
+
+/**
+ * The value to pass as the initial state of `useActionState`.
+ *
+ * @since 0.1.0
+ */
+export const initial: Idle = { _tag: "Idle" }
+
+/** @internal */
+export const success = <A>(value: A): Success<A> => ({ _tag: "Success", value })
+
+/** @internal */
+export const failure = <E>(error: E): Failure<E> => ({ _tag: "Failure", error })
+
+/**
+ * @since 0.1.0
+ */
+export const isSuccess = <A, E>(state: ActionState<A, E> | null | undefined): state is Success<A> =>
+  state?._tag === "Success"
+
+/**
+ * @since 0.1.0
+ */
+export const isFailure = <A, E>(state: ActionState<A, E> | null | undefined): state is Failure<E> =>
+  state?._tag === "Failure"
+
+/**
+ * @since 0.1.0
+ */
+export const isIdle = <A, E>(state: ActionState<A, E> | null | undefined): state is Idle =>
+  state == null || state._tag === "Idle"
+
+/**
+ * Checks whether a failure is `InvalidInput`.
+ *
+ * @since 0.1.0
+ */
+export const isInvalidInput = (error: unknown): error is InvalidInput =>
+  typeof error === "object" && error !== null && "_tag" in error && error._tag === "InvalidInput" &&
+  "issues" in error && Array.isArray(error.issues)
+
+/**
+ * Input problems keyed by dotted field path, ready for form fields. Form-level
+ * problems use the key `""`. Empty when the state is not an `InvalidInput` failure.
+ *
+ * @example
+ * const errors = ActionResult.fieldErrors(state)
+ * errors["email"] // ["Expected a string matching ..."]
+ *
+ * @since 0.1.0
+ */
+export const fieldErrors = <A, E>(
+  state: ActionState<A, E> | null | undefined,
+): Readonly<Record<string, ReadonlyArray<string>>> => {
+  if (!isFailure(state) || !isInvalidInput(state.error)) return {}
+  const out: Record<string, Array<string>> = {}
+  for (const issue of state.error.issues) {
+    const key = issue.path.join(".")
+    const list = out[key] ?? []
+    list.push(issue.message)
+    out[key] = list
+  }
+  return out
+}
+
+/**
+ * Folds a state into one value.
+ *
+ * @since 0.1.0
+ */
+export const match = <A, E, B>(
+  state: ActionState<A, E> | null | undefined,
+  cases: {
+    readonly onIdle: () => B
+    readonly onSuccess: (value: A) => B
+    readonly onFailure: (error: E) => B
+  },
+): B => {
+  if (isSuccess(state)) return cases.onSuccess(state.value)
+  if (isFailure(state)) return cases.onFailure(state.error)
+  return cases.onIdle()
+}

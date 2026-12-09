@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+e2e/out/
+e2e/pack/tmp/
+*.tgz
+.env*

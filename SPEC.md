@@ -1,0 +1,410 @@
+# Spec: seam, Effect v4 for the Next.js App Router — V1
+
+Status: approved 2026-12-09. The owner delegated approval. Every decision comes
+from the grill session in [GRILL.md](GRILL.md).
+
+## Objective
+
+seam lets you write Next.js App Router code as Effect v4 programs. Pages,
+layouts, server actions and route handlers become Effects that run on one
+typed runtime built from your app layer.
+
+Who it is for: people building Next.js 16 apps with Effect 4. That includes my
+own next-effect and any future Effect app on Next.
+
+Why now: Effect 4 is stable (4.2.1, 2026-12-06) and nothing published connects
+it to Next.js. Checked on 2026-12-09:
+
+- The only adapter, `@mcrovero/effect-nextjs` 0.32.1, requires `effect >=3.20.0 <4`.
+- Its `effect-v4` branch is one commit from 2026-09-05. It has no PR, and its
+  `0.33.0-rc.0` was never published to npm.
+- npm has nothing under `@effect/next`, `@effect/nextjs`, `effect-next`,
+  `next-effect` or `effect-nextjs`. npm text search and GitHub code search found
+  no other v4 adapter.
+- Effect core v4 ships HTTP, RPC, SQL, Schema, atoms and a web handler, but
+  nothing for pages, server actions or Next navigation.
+
+What hand wiring costs today, as seen in my next-effect:
+
+- The runtime is pinned on `globalThis` as `ManagedRuntime<any, any>`, so types are lost.
+- Request input is cast, not decoded (`body.type as Type`).
+- Every failure becomes an opaque 500.
+- Edits to services never take effect in dev until a restart. The spike proved this.
+
+User stories:
+
+1. I build one runtime from my app layer. Every page, layout, action and route
+   handler uses it, fully typed.
+2. I edit a service in `next dev`. The next request runs the new code. Old
+   runtimes and their background fibers stop.
+3. I write a page as an Effect. Params and search params arrive decoded. A bad
+   param gives a 404.
+4. I write a server action as an Effect and use it three ways: call it with
+   data, pass it to `<form action>`, or pass it to `useActionState`. Input is
+   decoded. Declared errors and invalid input reach the client as typed values,
+   even in a production build.
+5. I redirect, 404, 403 or 401 from inside an Effect, and my error handlers
+   cannot swallow it by accident.
+6. I read headers and cookies as Effects. Reading them is what makes a page
+   dynamic, not using seam. I set cookies from actions and route handlers only.
+7. I serve a core `HttpApi` from a catch-all route in one line, on the same
+   services as the rest of the app.
+8. I unit test my handlers without Next, using a test layer for request data.
+
+## Spike Evidence
+
+All of this was measured on 2026-12-09 with Next 16.5.1, React 19.3.1,
+Effect 4.2.1, TypeScript 7.0.2 and Node 26.7.0. The spike lives in
+`~/Documents/codes/spikes/seam-hmr`. Rerun it with
+`node harness/run.mjs <pin|fresh|replace|latest> <dev|drain|prod> [turbopack|webpack]`.
+Also run `harness/nav-check.mjs`, `harness/boom-check.mjs` and `harness/als-check.mjs`.
+
+How Next loads a shared module such as `lib/runtime.ts`:
+
+- Turbopack loads it twice, in dev and in production: one copy for route
+  handlers and one for pages plus server actions. Both server action call
+  styles (form post and fetch) use the page copy.
+- Webpack dev loads two copies at first, then one shared copy per edit.
+- All copies run in one process and share `globalThis`.
+- There is no server-side hot reload API. `import.meta.hot` is undefined.
+  `module.hot` is undefined under webpack, and `module` does not exist under Turbopack.
+- `next build` evaluates the module while collecting page data. A lazy
+  `ManagedRuntime` did not build the layer there.
+
+Runtime strategies, three edits each (v1, v2, v3):
+
+| Strategy | New code after edit | Runtimes alive at end | Requests on a dead runtime |
+|---|---|---|---|
+| pin (`g.rt ??= make()`, next-effect today) | No, stayed v1 | 1 | 0 |
+| fresh (new runtime per module load) | Yes | 6, all leaking | 0 |
+| replace (dispose previous on load) | Yes | 1 | 3 of 3 rounds failed with `ManagedRuntime disposed` |
+| latest (global slot, resolved per call, drain then dispose) | Yes | 1 | 0 |
+
+More results for `latest`:
+
+- Drain: a 4 s request that started on v1 finished on v1 during the v2 edit.
+  The v1 runtime was disposed only after it finished.
+- Webpack dev: correct, one runtime alive at the end.
+- Production: correct, but it built the layer twice on the first requests.
+  `pin` built it once. Production should therefore pin.
+
+Navigation errors inside Effect 4 (`runPromise` with a Next-style error that
+carries `digest`):
+
+- A throw in `Effect.sync` or `Effect.promise` rejects with the same object.
+  Next would handle it.
+- `Effect.catch` does not catch it, because it is a defect.
+- `catchDefect` and `catchCause` swallow it. Navigation is lost.
+- `tryPromise` wraps it in a new object without `digest`. Next would see a 500.
+
+Server actions in a production build:
+
+- A thrown error reaches the client as `E{"digest":"…"}` only. The message
+  appears only in the server log.
+- `export const x = makeAction(...)` in a `"use server"` file builds, appears in
+  the server reference manifest, and returns its value to the client (status 200).
+
+AsyncLocalStorage, which `next/headers` relies on:
+
+- 50 concurrent fake requests each read their own store inside a fiber after
+  `yieldNow` and `sleep`, with zero wrong reads.
+- A fiber woken by another request's `Deferred.succeed` still read its own
+  store. A snapshot taken at entry was also correct in every case.
+
+## Design Decisions
+
+**D1. Runtime lifecycle.** In development the latest module load wins. One
+global slot per app key holds the current runtime. Every call reads the slot
+when it starts, so a module copy never holds a stale or disposed runtime. A
+replaced runtime is disposed once its in-flight calls reach zero. In production
+the first load wins and nothing is replaced. Both modes build the layer lazily,
+on the first call.
+
+Cost: under Turbopack dev, an edit can build the layer twice when both module
+copies get requests. In-memory service state resets on every edit. That is the
+price of running new code.
+
+**D2. Navigation is a typed failure.** `Nav.redirect`, `Nav.permanentRedirect`,
+`Nav.notFound`, `Nav.forbidden` and `Nav.unauthorized` fail with a `Navigation`
+error that shows up in the error type. seam runs the Effect to an `Exit`, then
+calls Next's own function outside the fiber. `catchTag` for other errors cannot
+catch it, and `catchDefect` or `catchCause` never see it as a defect. A blanket
+`Effect.catch` can still catch it, but the error type shows that. As a safety
+net, seam scans the failure cause for any error with a Next navigation `digest`,
+including inside a wrapper's `cause` chain, and rethrows the original object.
+
+**D3. Server actions return a result union.** An action resolves to
+`{ _tag: "Success", value }` or `{ _tag: "Failure", error }`. The error is one
+of the declared errors, encoded with its Schema, or the built-in
+`InvalidInput`. Everything else is rethrown, so Next keeps hiding it behind a
+digest in production. One export accepts three call shapes: plain input,
+`FormData`, and `(previousState, FormData)` for `useActionState`.
+
+**D4. Request context is lazy.** `Seam.headers`, `Seam.header(name)`,
+`Seam.cookies` and `Seam.cookie(name)` read through an
+`AsyncLocalStorage.snapshot()` taken when the call starts. Nothing touches
+`next/headers` until a handler reads it, so pages stay static unless they need
+request data. `Seam.setCookie` and `Seam.deleteCookie` need a `CookieWriter`
+service. Only actions and route handlers provide it, so writing a cookie from a
+page fails to typecheck.
+
+**D5. API routes reuse core.** `App.api(apiLayer)` mounts a core `HttpApi`
+through `HttpRouter.toWebHandler`. The API layer is provided with the current
+runtime's built context, so app services are never built twice. The handler is
+rebuilt when the runtime is replaced and disposed with it. seam builds no
+router of its own.
+
+**D6. No class identity across module copies.** Route handler code can run on a
+runtime built by the page copy. Service lookup by string key worked across copies
+in the spike. seam never uses `instanceof` across that boundary. It matches errors
+by `_tag` only.
+
+**D7. Failure mapping.**
+
+| Where | Navigation | Declared error | Other typed failure or defect |
+|---|---|---|---|
+| page, layout, `App.run`, `App.fn` | Next navigates | n/a | original error thrown to `error.tsx` |
+| action | Next navigates | returned as `Failure` | rethrown, digest only in production |
+| route | Next navigates | n/a | plain 500, cause logged |
+
+**D8. Package shape.** `seam` is the server entry. `seam/client` holds
+client-safe `ActionResult` helpers and types and never imports `next/headers`.
+ESM only. Effect, Next and React are peers. There are no runtime dependencies.
+
+## API
+
+Names below are the V1 contract. The Success Criteria define the behavior.
+
+```ts
+// lib/app.ts: one per app
+import { Seam } from "@rashed.parvez/seam"
+export const App = Seam.make(AppLive)            // options: { key?: string }
+
+// app/jobs/[id]/page.tsx: a page
+export default App.page(
+  { params: Schema.Struct({ id: JobId }) },
+  Effect.fn("JobPage")(function*({ params }) {
+    const job = yield* JobRepo.find(params.id).pipe(
+      Effect.catchTag("JobNotFound", () => Nav.notFound),
+    )
+    return <JobCard job={job} />
+  }),
+)
+
+// app/jobs/layout.tsx: a layout gets children too
+export default App.layout(Effect.fn(function*({ children }) {
+  const user = yield* Seam.cookie("user")
+  return <Shell user={user}>{children}</Shell>
+}))
+
+// app/jobs/actions.ts: a server action
+"use server"
+export const createJob = App.action(
+  { input: CreateJob, errors: [QueueFull] },
+  Effect.fn("createJob")(function*(input) {
+    yield* Seam.setCookie("last-job-type", input.type)
+    return yield* JobQueue.offer(input)
+  }),
+)
+
+// client component
+const [state, formAction] = useActionState(createJob, ActionResult.initial)
+const errors = ActionResult.fieldErrors(state)  // { type: ["Expected ..."] }
+
+// app/api/jobs/route.ts: a single route handler
+export const GET = App.route(Effect.fn(function*(request) {
+  return Response.json(yield* JobRepo.list)
+}))
+
+// app/api/[...path]/route.ts: a whole HttpApi
+export const { GET, POST, PUT, PATCH, DELETE } = App.api(ApiLive)
+
+// anything else: generateMetadata, generateStaticParams, scripts
+export const generateMetadata = App.fn(Effect.fn(function*({ params }) { ... }))
+await App.run(Effect.log("hi"))
+
+// unit tests: no Next needed
+Effect.provide(handlerEffect, Seam.testLayer({ headers: { "x-id": "1" } }))
+```
+
+## Tech Stack
+
+- `effect` 4.2.1. Peer range `^4.2.0`.
+- `next` 16.5.1. Peer range `^16.5.0` until older 16.x minors are tested.
+- `react` 19.3.1. Peer range `^19.2.0`.
+- TypeScript 7.0.2, strict.
+- Node `>=20.9`, the same floor as Next 16.
+- Dev only: `vitest` and `@effect/vitest` 4.2.1.
+- No runtime dependencies beyond the peers.
+
+## Commands
+
+```
+Install:    npm install
+Typecheck:  npm run typecheck        # tsc --noEmit
+Unit:       npm test                 # vitest run
+E2E:        npm run test:e2e         # node e2e/run.mjs all
+Build:      npm run build            # tsc -p tsconfig.build.json, ESM + .d.ts into dist/
+Smoke:      npm run test:pack        # npm pack, install the tarball into a clean app, build it
+```
+
+## Project Structure
+
+```
+src/
+  index.ts         server entry: Seam, Nav, ActionResult, types
+  client.ts        client entry: ActionResult helpers and types only
+  Runtime.ts       D1 slot, drain, production pinning
+  Exit.ts          D2 + D7: Exit to Next behavior, digest safety net
+  Nav.ts           Navigation error and constructors
+  RequestContext.ts D4 lazy headers and cookies, CookieWriter, testLayer
+  Page.ts          page, layout, fn, run
+  Action.ts        call shapes, input decoding, result encoding
+  Route.ts         single route handler
+  Api.ts           HttpApi mount
+  ActionResult.ts  result type and client helpers
+test/              unit tests, no Next process
+e2e/
+  fixture/         Next 16 app on seam, ports the next-effect job pipeline
+  run.mjs          harness: every e2e Success Criterion
+  pack/            tarball smoke test
+skills/seam/       agent skill, symlinked into ~/.claude/skills/seam
+SPEC.md  GRILL.md  README.md
+tasks/plan.md  tasks/todo.md
+```
+
+## Code Style
+
+Effect v4 idioms from the `effect` skill: `Effect.fn("Domain.op")` for public
+functions, `Context.Service` for services, `Schema.TaggedError` for errors.
+
+```ts
+export class Navigation extends Schema.TaggedError<Navigation>()("Navigation", {
+  kind: Schema.Literals(["redirect", "permanentRedirect", "notFound", "forbidden", "unauthorized"]),
+  url: Schema.optional(Schema.String),
+}) {}
+
+export const redirect = (url: string): Effect.Effect<never, Navigation> =>
+  Effect.fail(new Navigation({ kind: "redirect", url }))
+```
+
+- No `as any` in public types. The one `globalThis` cast in `Runtime.ts` carries a comment.
+- Short modules, one concern each, matching the structure above.
+- Every public export carries a TSDoc line, because editors and agents read them.
+
+## Testing Strategy
+
+- Unit tests run with `@effect/vitest` and need no Next process. Next modules
+  are mocked at the module boundary. They cover:
+  - The runtime slot: dispose order, drain and production pinning.
+  - Exit mapping for every row of D7 and every spike navigation case.
+  - Action call shapes, FormData decoding, declared error encoding and `InvalidInput`.
+  - `ActionResult` helpers.
+  - The test layer.
+- E2E tests drive a real Next fixture app through `fetch`, with no browser and
+  no Playwright. Each e2e Success Criterion has a scenario.
+- A smoke test installs the packed tarball into a clean Next app and builds it.
+  That proves the published shape works.
+- No coverage percentage target. Every Success Criterion has a test.
+
+## Boundaries
+
+- Always: keep runtime creation lazy. Run unit and e2e tests before each commit.
+  Use Effect v4 APIs only. Credit effect-nextjs in the README.
+  Write the README in the first person.
+- Ask first: adding any runtime dependency. Publishing to npm. Pushing or making
+  the repo public. Supporting Next 15, the Pages Router or the edge runtime.
+  Changing the owner's next-effect repo.
+- Never: copy code from effect-nextjs. Port ideas only and credit them. Never build
+  a layer at module load. Never swallow a Next navigation error. Never commit secrets.
+
+## Success Criteria
+
+Runtime:
+
+1. Under `next dev` with Turbopack, editing a service makes the next request
+   after compile return the new code. Two seconds later exactly one runtime has
+   live fibers. Tested by e2e.
+2. Criterion 1 also holds under `next dev --webpack`.
+3. A request in flight during an edit finishes on its old runtime. That runtime
+   is disposed after it finishes.
+4. A route handler request after a page request never runs on a disposed runtime.
+5. `next build` builds no layer. The production server builds the app layer
+   exactly once across route handlers, pages and actions.
+
+Navigation and failures:
+
+6. `Nav.redirect` from inside an Effect gives a 307 with `Location`.
+   `Nav.notFound` gives a 404. Both work when the Effect also handles other
+   errors with `catchTag`.
+7. Calling Next's own `redirect()` inside `Effect.tryPromise` still redirects,
+   through the D2 safety net.
+8. A route param that fails its schema gives a 404.
+9. An unhandled typed failure in a route handler gives a 500 with no internal
+   detail in the body.
+
+Actions:
+
+10. In a production build, a declared action error reaches the client with its
+    `_tag` and fields. An undeclared error still shows only a digest.
+11. The same action export works when called with data, posted as a form
+    without JavaScript, and through the `useActionState` call shape.
+12. Invalid form input returns `InvalidInput`, and `fieldErrors` maps it to
+    form field names.
+
+Request context:
+
+13. 50 concurrent requests with different headers each read their own header
+    inside an Effect that yields and sleeps. Zero wrong reads.
+14. A seam page that never reads headers or cookies is rendered static by
+    `next build`. A page that reads one is dynamic.
+15. `Seam.setCookie` inside a page is a type error. Inside an action it sets the
+    cookie on the response.
+16. A background fiber started by the layer calls `fetch` after the first
+    request has finished, and the server log shows no errors.
+
+API, shape and docs:
+
+17. `App.api` serves a core `HttpApi` and reuses the app services. The layer
+    build count stays at one.
+18. The packed tarball installs into a clean Next app, which builds and serves
+    one seam page. `seam/client` imports into a client component without a
+    bundling error.
+19. Typecheck is clean under TypeScript 7 strict mode.
+20. A seam call adds under 1 ms median per request over a hand-wired
+    `runtime.runPromise`. Measured over 200 production requests.
+21. The fixture ports next-effect's job pipeline with no `any`, no input casts
+    and a decoded request body. The README shows the before and after.
+22. The agent skill exists at `skills/seam/SKILL.md` with references. A fresh
+    agent given only the skill writes a working page, action and route on the
+    first try in the fixture.
+
+## Out of Scope (Deferred)
+
+- `proxy.ts`, the former middleware: different runtime constraints. V2.
+- Caching wrappers for `"use cache"`, `revalidatePath` and `revalidateTag`. V2.
+  Users can call them inside `Effect.sync` today.
+- Atom hydration bridge from server components to client atoms. Core
+  `Hydration` exists, so V2 can be thin.
+- OpenTelemetry wiring. Core covers it, so V2 adds a recipe.
+- A lint rule that flags `catchCause` or `catchDefect` around navigation. V2.
+- `App.warmup()` for `instrumentation.ts`. Only if criterion 16 fails.
+- Pages Router, edge runtime, Next 15. Not planned.
+
+## Risks
+
+- Upstream may ship its v4 branch. seam stays worth keeping only through D1, D2,
+  D3 and D4. If upstream covers them, contributing there is the better move.
+- seam depends on Next internals seen in 16.5.1: digest-based navigation errors
+  and the module loading pattern above. The e2e suite must run on every Next
+  minor before the peer range widens.
+- The extra layer build per edit under Turbopack dev could be slow for layers
+  that open pools. The e2e harness reports build counts.
+
+## Resolved Questions
+
+- Name: keep `seam` as the working name. Rename later with a find and replace.
+- Package manager: npm, so the safe-chain guard stays on.
+- Repo: local git only, no push and no publish until the owner says so.
+- A blanket catch on `Navigation`: accepted and documented. No helper in V1.
+- Next peer range: start at 16.5.

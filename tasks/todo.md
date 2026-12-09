@@ -1,0 +1,25 @@
+# Todo: seam V1
+
+- [ ] T1 Scaffold: package.json, tsconfig, vitest, git init, first commit.
+  - Verify: `npm run typecheck` and `npm test` pass on an empty suite.
+- [ ] T2 Nav + Exit mapping: Navigation error, Next calls, unstable_rethrow safety net, failure squashing.
+  - Verify: unit tests for every D7 row and every spike navigation case.
+- [ ] T3 Runtime slot: per-key global slot, dev latest-wins with drain, prod first-wins, lazy build.
+  - Verify: unit tests for dispose order, drain and production pinning.
+- [ ] T4 RequestContext: lazy headers and cookies through a snapshot, CookieWriter, testLayer.
+  - Verify: unit tests with mocked next/headers. A type test shows setCookie needs CookieWriter.
+- [ ] T5 Page, layout, fn, run, plus the e2e fixture and harness.
+  - Verify: e2e criteria 1–8, 13, 14.
+- [ ] T6 Action: call shapes, FormData decoding, InvalidInput, declared error encoding.
+  - Verify: unit tests plus e2e criteria 10–12 and 15.
+- [ ] T7 Route: single handler, abort signal, 500 mapping.
+  - Verify: e2e criteria 9 and 16.
+- [ ] T8 Api: HttpApi mount on the runtime context.
+  - Verify: e2e criterion 17.
+- [ ] T9 Port the next-effect job pipeline into the fixture.
+  - Verify: criterion 21.
+- [ ] T10 Pack smoke test and per-call overhead benchmark.
+  - Verify: criteria 18 and 20.
+- [ ] T11 README in the first person, plus the agent skill and its symlink.
+  - Verify: criterion 22 with a fresh agent.
+- [ ] T12 Independent review, fixes, final full run, memory note.

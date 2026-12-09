@@ -1,0 +1,60 @@
+{
+  "name": "@rashed.parvez/seam",
+  "version": "0.1.0",
+  "description": "Write Next.js App Router pages, layouts, server actions and route handlers as Effect v4 programs.",
+  "type": "module",
+  "license": "MIT",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20.9"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "default": "./dist/client.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "src",
+    "skills",
+    "README.md"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "node e2e/run.mjs all",
+    "test:pack": "node e2e/pack/run.mjs",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json"
+  },
+  "peerDependencies": {
+    "effect": "^4.2.0",
+    "next": "^16.5.0",
+    "react": "^19.2.0"
+  },
+  "keywords": [
+    "effect",
+    "effect-ts",
+    "nextjs",
+    "next",
+    "server-actions",
+    "app-router"
+  ],
+  "devDependencies": {
+    "@effect/vitest": "4.2.1",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "effect": "4.2.1",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

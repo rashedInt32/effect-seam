@@ -1,0 +1,79 @@
+/**
+ * Type-level guarantees. `npm run typecheck` compiles this file; the runtime
+ * test only proves it was loaded. Each `@ts-expect-error` must stay an error.
+ */
+import { describe, expect, expectTypeOf, it } from "@effect/vitest"
+import { Context, Effect, Layer, Schema } from "effect"
+import { useActionState } from "react"
+import { ActionResult, Seam } from "../src/index.ts"
+
+class Jobs extends Context.Service<Jobs, { readonly count: Effect.Effect<number> }>()("types/Jobs") {}
+class Missing extends Context.Service<Missing, { readonly x: number }>()("types/Missing") {}
+class QueueFull extends Schema.TaggedError<QueueFull>()("QueueFull", { retryAfterMs: Schema.Number }) {}
+
+const App = Seam.make(Layer.succeed(Jobs, Jobs.of({ count: Effect.succeed(1) })))
+
+const NewJob = Schema.Struct({ type: Schema.String, count: Schema.Int })
+
+const createJob = App.action(
+  { input: NewJob, errors: [QueueFull] },
+  Effect.fn(function*(input) {
+    expectTypeOf(input).toEqualTypeOf<{ readonly type: string; readonly count: number }>()
+    const jobs = yield* Jobs
+    return yield* jobs.count
+  }),
+)
+
+// Never called: only type-checked.
+const typeChecks = () => {
+  // Pages may read request data but must not write cookies.
+  App.page(Effect.fn(function*() {
+    yield* Seam.header("x")
+    return null
+  }))
+  // @ts-expect-error CookieWriter is only provided to actions and route handlers.
+  App.page(Effect.fn(function*() {
+    yield* Seam.setCookie("a", "b")
+    return null
+  }))
+  // @ts-expect-error A service the app layer does not provide.
+  App.page(Effect.fn(function*() {
+    yield* Missing
+    return null
+  }))
+  // Actions and route handlers may write cookies.
+  App.action(Seam.setCookie("a", "b"))
+  App.route(Effect.as(Seam.setCookie("a", "b"), new Response()))
+
+  // Call shapes.
+  void createJob({ type: "email", count: 1 })
+  void createJob(new FormData())
+  // @ts-expect-error Wrong input shape.
+  void createJob({ type: 1 })
+
+  // Fits <form action> and useActionState.
+  const formAction: (formData: FormData) => void | Promise<void> = createJob
+  void formAction
+  const [state] = useActionState(createJob, ActionResult.initial)
+  if (ActionResult.isFailure(state)) {
+    expectTypeOf(state.error).toEqualTypeOf<
+      { readonly _tag: "QueueFull"; readonly retryAfterMs: number } | ActionResult.InvalidInput
+    >()
+  }
+  if (ActionResult.isSuccess(state)) expectTypeOf(state.value).toEqualTypeOf<number>()
+
+  // Typed params.
+  App.page(
+    { params: Schema.Struct({ id: Schema.Int }) },
+    ({ params }) => {
+      expectTypeOf(params.id).toEqualTypeOf<number>()
+      return Effect.succeed(null)
+    },
+  )
+}
+
+describe("types", () => {
+  it("compile", () => {
+    expect(typeof typeChecks).toBe("function")
+  })
+})

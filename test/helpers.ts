@@ -1,0 +1,29 @@
+import { AsyncLocalStorage } from "node:async_hooks"
+
+/** Stand-in for Next.js's request store, read by the mocked next/headers. */
+export const requestStore = new AsyncLocalStorage<{
+  readonly headers: Headers
+  readonly cookies: Map<string, string>
+}>()
+
+export const inRequest = <A>(
+  init: { readonly headers?: Record<string, string>; readonly cookies?: Record<string, string> },
+  f: () => A,
+): A =>
+  requestStore.run({
+    headers: new Headers(init.headers),
+    cookies: new Map(Object.entries(init.cookies ?? {})),
+  }, f)
+
+/** Captures what Next.js would throw, so tests can assert on digests. */
+export const thrown = async (f: () => Promise<unknown>): Promise<unknown> => {
+  try {
+    await f()
+  } catch (error) {
+    return error
+  }
+  throw new Error("expected a throw")
+}
+
+export const digestOf = (error: unknown): string =>
+  typeof error === "object" && error !== null && "digest" in error ? String(error.digest) : "<no digest>"

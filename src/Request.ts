@@ -1,0 +1,204 @@
+/**
+ * Request data as Effects. See SPEC D4.
+ *
+ * Reads are lazy: nothing touches `next/headers` until a handler asks, so a
+ * page stays static unless it reads request data. Every read runs inside an
+ * AsyncLocalStorage snapshot taken when the seam call started, so it always
+ * sees its own request.
+ *
+ * @since 0.1.0
+ */
+import { AsyncLocalStorage } from "node:async_hooks"
+import { Context, Effect, Layer } from "effect"
+import { cookies as nextCookies, headers as nextHeaders } from "next/headers.js"
+
+/**
+ * Read-only request headers.
+ *
+ * @since 0.1.0
+ */
+export type ReadonlyHeaders = Omit<Headers, "append" | "delete" | "set">
+
+/**
+ * One request cookie.
+ *
+ * @since 0.1.0
+ */
+export interface RequestCookie {
+  readonly name: string
+  readonly value: string
+}
+
+/**
+ * Options for `setCookie`.
+ *
+ * @since 0.1.0
+ */
+export interface CookieOptions {
+  readonly path?: string
+  readonly domain?: string
+  readonly maxAge?: number
+  readonly expires?: Date | number
+  readonly httpOnly?: boolean
+  readonly secure?: boolean
+  readonly sameSite?: "strict" | "lax" | "none" | boolean
+  readonly priority?: "low" | "medium" | "high"
+  readonly partitioned?: boolean
+}
+
+/**
+ * Read access to the current request. Provided to every seam handler.
+ *
+ * @since 0.1.0
+ */
+export class RequestContext extends Context.Service<RequestContext, {
+  readonly headers: Effect.Effect<ReadonlyHeaders>
+  readonly cookies: Effect.Effect<ReadonlyArray<RequestCookie>>
+}>()("@rashed.parvez/seam/RequestContext") {}
+
+/**
+ * Write access to response cookies. Provided only to server actions and route
+ * handlers, because Next.js forbids cookie writes while rendering a page.
+ *
+ * @since 0.1.0
+ */
+export class CookieWriter extends Context.Service<CookieWriter, {
+  readonly set: (name: string, value: string, options?: CookieOptions) => Effect.Effect<void>
+  readonly delete: (name: string) => Effect.Effect<void>
+}>()("@rashed.parvez/seam/CookieWriter") {}
+
+/**
+ * All request headers.
+ *
+ * @since 0.1.0
+ */
+export const headers: Effect.Effect<ReadonlyHeaders, never, RequestContext> = Effect.gen(function*() {
+  const request = yield* RequestContext
+  return yield* request.headers
+})
+
+/**
+ * One request header, or `undefined` when it is missing.
+ *
+ * @since 0.1.0
+ */
+export const header = (name: string): Effect.Effect<string | undefined, never, RequestContext> =>
+  Effect.map(headers, (all) => all.get(name) ?? undefined)
+
+/**
+ * All request cookies.
+ *
+ * @since 0.1.0
+ */
+export const cookies: Effect.Effect<ReadonlyArray<RequestCookie>, never, RequestContext> = Effect.gen(function*() {
+  const request = yield* RequestContext
+  return yield* request.cookies
+})
+
+/**
+ * One request cookie value, or `undefined` when it is missing.
+ *
+ * @since 0.1.0
+ */
+export const cookie = (name: string): Effect.Effect<string | undefined, never, RequestContext> =>
+  Effect.map(cookies, (all) => all.find((c) => c.name === name)?.value)
+
+/**
+ * Sets a response cookie. Only server actions and route handlers provide
+ * `CookieWriter`, so calling this from a page is a type error.
+ *
+ * @since 0.1.0
+ */
+export const setCookie = (
+  name: string,
+  value: string,
+  options?: CookieOptions,
+): Effect.Effect<void, never, CookieWriter> =>
+  Effect.gen(function*() {
+    const writer = yield* CookieWriter
+    yield* writer.set(name, value, options)
+  })
+
+/**
+ * Deletes a response cookie. Server actions and route handlers only.
+ *
+ * @since 0.1.0
+ */
+export const deleteCookie = (name: string): Effect.Effect<void, never, CookieWriter> =>
+  Effect.gen(function*() {
+    const writer = yield* CookieWriter
+    yield* writer.delete(name)
+  })
+
+/** Runs a function inside the async context captured when the seam call started. */
+export type Snapshot = <T>(fn: () => T) => T
+
+/** Captures the caller's async context. Call it synchronously at the start of a seam call. */
+export const snapshot = (): Snapshot => {
+  const run = AsyncLocalStorage.snapshot()
+  return (fn) => run(fn)
+}
+
+/** The live RequestContext for one call. */
+export const liveRequestContext = (snap: Snapshot): RequestContext["Service"] =>
+  RequestContext.of({
+    headers: Effect.promise(() => snap(() => nextHeaders())),
+    cookies: Effect.promise(() =>
+      snap(async () => (await nextCookies()).getAll().map((c) => ({ name: c.name, value: c.value })))
+    ),
+  })
+
+/** The live CookieWriter for one call. */
+export const liveCookieWriter = (snap: Snapshot): CookieWriter["Service"] =>
+  CookieWriter.of({
+    set: (name, value, options) =>
+      Effect.promise(() =>
+        snap(async () => {
+          const jar = await nextCookies()
+          if (options === undefined) jar.set(name, value)
+          else jar.set(name, value, options)
+        })
+      ),
+    delete: (name) =>
+      Effect.promise(() =>
+        snap(async () => {
+          ;(await nextCookies()).delete(name)
+        })
+      ),
+  })
+
+/**
+ * Request services built from plain values, for unit tests without Next.js.
+ * Cookie writes update the same jar, so later `cookie` reads see them.
+ *
+ * @since 0.1.0
+ */
+export const testLayer = (init: {
+  readonly headers?: Record<string, string> | Headers
+  readonly cookies?: Record<string, string>
+} = {}): Layer.Layer<RequestContext | CookieWriter> => {
+  const requestHeaders = new Headers(init.headers)
+  const jar = new Map(Object.entries(init.cookies ?? {}))
+  return Layer.mergeAll(
+    Layer.succeed(
+      RequestContext,
+      RequestContext.of({
+        headers: Effect.sync(() => requestHeaders),
+        cookies: Effect.sync(() => [...jar].map(([name, value]) => ({ name, value }))),
+      }),
+    ),
+    Layer.succeed(
+      CookieWriter,
+      CookieWriter.of({
+        set: (name, value) =>
+          Effect.sync(() => {
+            jar.set(name, value)
+          }),
+        delete: (name) =>
+          Effect.sync(() => {
+            jar.delete(name)
+          }),
+      }),
+    ),
+  )
+}
