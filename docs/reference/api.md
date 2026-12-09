@@ -97,7 +97,7 @@ A `Layer<RequestContext | CookieWriter | CacheWriter | ActionResponse>` built fr
 
 ## App
 
-`App<R, E>` is what `Seam.make` returns. `R` is what your layer provides.
+`App<R>` is what `Seam.make` returns. `R` is what your layer provides.
 
 | Method | Returns | Handler may use |
 | --- | --- | --- |
@@ -184,6 +184,7 @@ Import from `effect-seam/client` in client components.
 | `ActionResult.isInvalidInput(error)` | narrows an error to `InvalidInput` |
 | `ActionResult.fieldErrors(state)` | messages keyed by form field name, typed from the input. Form-level issues use `""` |
 | `ActionResult.match(state, { onIdle, onSuccess, onFailure })` | folds a state into one value |
+| `ActionResult.success(value)`, `ActionResult.failure(error)` | build a result, for component test fixtures |
 | `ActionResult.ResultOf<typeof action>` | what a data call resolves to: `Success` or `Failure` |
 | `ActionResult.StateOf<typeof action>` | the `useActionState` state: the result, or `Idle` |
 

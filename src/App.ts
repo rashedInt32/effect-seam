@@ -276,7 +276,7 @@ export type ApiProvided =
  *
  * @since 0.1.0
  */
-export interface App<R, ER> {
+export interface App<R> {
   /** The registry key. Two apps in one process need different keys. */
   readonly key: string
 
@@ -625,7 +625,7 @@ const runOrThrow = async <A, E, R>(key: string, snap: Snapshot, effect: Effect.E
 }
 
 /** @internal */
-export const makeApp = <R, ER>(key: string): App<R, ER> => {
+export const makeApp = <R>(key: string): App<R> => {
   const page = (
     optionsOrHandler: PageOptions | Handler<any, ReactNode, unknown, unknown>,
     maybeHandler?: Handler<any, ReactNode, unknown, unknown>,
@@ -896,7 +896,7 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
     api: <E, RA>(routes: Layer.Layer<never, E, RA>) => mountApi(key, routes),
     run,
     fn,
-  } as unknown as App<R, ER>
+  } as unknown as App<R>
 }
 
 type RouteFn = (request: Request, context: RouteContext<unknown, unknown, unknown>) => Effect.Effect<Response, unknown, unknown>

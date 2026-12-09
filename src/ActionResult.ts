@@ -122,10 +122,18 @@ type UseActionStateShape<A, E> = (state: never, formData: FormData) => Promise<A
  */
 export const initial: Idle = { _tag: "Idle" }
 
-/** @internal */
+/**
+ * A success result. Useful as a fixture in component tests.
+ *
+ * @since 0.2.0
+ */
 export const success = <A>(value: A): Success<A> => ({ _tag: "Success", value })
 
-/** @internal */
+/**
+ * A failure result. Useful as a fixture in component tests.
+ *
+ * @since 0.2.0
+ */
 export const failure = <E>(error: E): Failure<E> => ({ _tag: "Failure", error })
 
 /**

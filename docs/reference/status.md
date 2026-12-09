@@ -24,6 +24,8 @@ seam 0.1, with the 0.2 features on top. I haven't published any version to npm y
 
 - An action error you don't list in `errors` no longer compiles. List it, or hide it with `Effect.orDie`.
 - `ActionResult.Of` is gone. Use `ActionResult.ResultOf` for a data call's result, and `ActionResult.StateOf` for `useActionState`.
+- The `App` type takes one parameter: `App<R>`. The second one checked nothing.
+- A route body with no content type answers 415, and a form posted from another site answers 403.
 
 ## Tested with
 

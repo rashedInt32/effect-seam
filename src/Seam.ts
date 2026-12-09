@@ -80,8 +80,8 @@ export interface MakeOptions {
  *
  * @since 0.1.0
  */
-export const make = <R, ER>(layer: Layer.Layer<R, ER, never>, options?: MakeOptions): App<R, ER> => {
+export const make = <R, ER>(layer: Layer.Layer<R, ER, never>, options?: MakeOptions): App<R> => {
   const key = options?.key ?? "app"
   Runtime.install(key, layer)
-  return makeApp<R, ER>(key)
+  return makeApp<R>(key)
 }

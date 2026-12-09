@@ -234,9 +234,6 @@ export const holdForBody = (
   return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers })
 }
 
-/** Test hook: the current slot for a key. */
-export const currentSlot = (key: string): Slot | undefined => registry().get(key)
-
 /** Test hook: disposes every slot and empties the registry. */
 export const resetAll = async (): Promise<void> => {
   const reg = registry()
