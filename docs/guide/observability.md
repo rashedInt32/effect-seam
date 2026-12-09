@@ -42,7 +42,7 @@ A failure can have several parts, such as a redirect plus a cleanup step that di
 Everything else is a failure nobody handled. seam then does two things:
 
 1. **Routes log it.** A route answers 500 itself, so Next.js never sees the error. seam logs it through your app's logger at error level, with the full cause. The default logger writes it to stderr.
-2. **Every entry point reports it.** seam calls `Seam.ErrorReporter` inside the request's span, before it answers.
+2. **Every entry point reports it.** seam calls `Seam.ErrorReporter` inside the request's span, before it answers. The report's `entry` names where it came from: `"page"`, `"layout"`, `"component"`, `"action"`, `"route"`, `"api"`, `"fn"`, `"run"` or `"after"`.
 
 Pages, layouts and actions still throw to Next.js, which logs the error and shows your error boundary.
 

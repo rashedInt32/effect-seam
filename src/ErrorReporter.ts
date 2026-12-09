@@ -11,7 +11,7 @@ import { type Cause, Context, Effect } from "effect"
  *
  * @since 0.2.0
  */
-export type Entry = "page" | "layout" | "component" | "action" | "route" | "fn" | "run" | "after"
+export type Entry = "page" | "layout" | "component" | "action" | "route" | "api" | "fn" | "run" | "after"
 
 /**
  * One unexpected failure. Navigation, Next.js control flow, interruption,

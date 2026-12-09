@@ -76,7 +76,7 @@ Three independent reviews: modularity, simplification, quality. Each bug gets a 
 - [x] B6 FormData is checked with instanceof, so a fake one is plain input.
 - [x] B7 Dev: a reload closes held event streams, so EventSource reconnects to the new runtime.
 - [x] B8 fieldErrors survives fields named like Object.prototype keys.
-- [ ] B9 App.api is observed: handler defects reach ErrorReporter.
+- [x] B9 App.api is observed: handler defects reach ErrorReporter.
 - [ ] B10 A declared action error that fails to encode is reported (fixed by R2).
 
 ## Batch 1: refactors

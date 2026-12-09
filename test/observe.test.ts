@@ -2,6 +2,7 @@
 // and actions, and an ErrorReporter for failures nobody handled.
 import { afterEach, describe, expect, it, vi } from "@effect/vitest"
 import { Effect, Layer, Logger, Option, References, Schema, Tracer } from "effect"
+import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import * as Runtime from "../src/internal/runtime.ts"
 import { ActionResult, Nav, Seam } from "../src/index.ts"
 import { inRequest, thrown } from "./helpers.ts"
@@ -200,5 +201,31 @@ describe("failures nobody handled", () => {
     const { App } = observed()
     const act = App.action(Effect.succeed(1))
     expect(await inRequest({}, () => act())).toEqual(ActionResult.success(1))
+  })
+})
+
+describe("App.api failures (review B9)", () => {
+  class Missing extends Schema.TaggedError<Missing>()("Missing", {}, { httpApiStatus: 404 }) {}
+  class Group extends HttpApiGroup.make("jobs")
+    .add(HttpApiEndpoint.get("boom", "/boom", { success: Schema.String }))
+    .add(HttpApiEndpoint.get("missing", "/missing", { success: Schema.String, error: Missing }))
+  {}
+  class Api extends HttpApi.make("api").add(Group).prefix("/api") {}
+  const Routes = HttpApiBuilder.layer(Api).pipe(
+    Layer.provide(HttpApiBuilder.group(Api, "jobs", (handlers) =>
+      handlers
+        .handle("boom", () => Effect.die(new Error("db down")))
+        .handle("missing", () => Effect.fail(new Missing())))),
+  )
+
+  it("reports a handler defect as entry api, and leaves declared errors alone", async () => {
+    const { reports, App } = observed()
+    const { GET } = App.api(Routes)
+    const call = (path: string) =>
+      inRequest({}, () => GET(new Request(`http://x/api${path}`), { params: Promise.resolve({ path: [path.slice(1)] }) }))
+    expect((await call("/boom")).status).toBe(500)
+    expect((await call("/missing")).status).toBe(404)
+    expect(reports.map((r) => r.entry)).toEqual(["api"])
+    expect(reports[0]!.cause).toContain("db down")
   })
 })

@@ -14,8 +14,10 @@
  * `/v1/jobs/1` and `/v1/jobs/2` share the key `/v1/[...path]`. Production
  * never re-evaluates a module, so it skips this.
  */
-import { Layer } from "effect"
+import { Effect, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
+import { hintMissingService } from "./exit.ts"
+import { isQuiet, report } from "./observe.ts"
 import * as Runtime from "./runtime.ts"
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const
@@ -128,7 +130,17 @@ export const mountApi = <E, RA>(
         Layer.provide(HttpServer.layerServices),
         Layer.provideMerge(Layer.succeedContext(context)),
       )
-      const handler = HttpRouter.toWebHandler(app)
+      const handler = HttpRouter.toWebHandler(app, {
+        // HttpApi turns declared errors into responses, so what reaches here
+        // is a defect or an undeclared failure. The server's own logger logs
+        // it, so this only reports it, as D14 asks of every entry point.
+        middleware: (effect) =>
+          Effect.onError(effect, (cause) => {
+            if (isQuiet(cause)) return Effect.void
+            hintMissingService(cause, key)
+            return report("api", cause, false)
+          }),
+      })
       // A layer that fails to build must not stay cached: dispose it and
       // reject, so `handle` evicts this mount and the next request rebuilds.
       return handler.ready().then(

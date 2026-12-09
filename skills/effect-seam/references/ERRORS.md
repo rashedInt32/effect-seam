@@ -67,7 +67,7 @@ For new code, prefer `Nav.*`: it stays a typed value until seam hands it over.
 - Routes and actions continue the caller's W3C `traceparent`. An invalid header starts a new trace.
 - Log lines inside an entry point carry `seam.entry`. Route logs also carry `http.request.method`.
 - A route failure nobody handled is logged at error level through the app's logger, with its cause, and answers 500.
-- `Seam.ErrorReporter` receives `{ entry, cause }` for every failure nobody handled. Navigation, Next.js control flow, interruption, declared action errors and bad input are never reported. Provide it in the app layer:
+- `Seam.ErrorReporter` receives `{ entry, cause }` for every failure nobody handled, from every entry point including `App.api` (entry `"api"`). Navigation, Next.js control flow, interruption, declared action errors and bad input are never reported. Provide it in the app layer:
 
 ```ts
 const ReporterLive = Layer.succeed(Seam.ErrorReporter, {

@@ -27,6 +27,7 @@ The handlers live in a second file, on your app's services:
 - **It takes any routes layer.** `App.api` accepts an `HttpApi` layer, or any `HttpRouter` routes layer.
 - **Handlers get app services.** They read the request through Effect's `HttpServerRequest`, not `Seam.header`.
 - **Your tracer and logger see each request.** A tracer or logger in your app layer gets the server's request span and its access log.
+- **Defects reach your error reporter.** `HttpApi` turns declared errors into responses. A defect or an undeclared failure answers 500 and goes to `Seam.ErrorReporter` as entry `"api"`.
 
 ## Calling it from a client component
 
