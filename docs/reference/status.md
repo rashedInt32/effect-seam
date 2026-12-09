@@ -38,7 +38,7 @@ seam 0.1, with the 0.2 features on top. I haven't published any version to npm y
 
 ## How it is tested
 
-- **231 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
+- **233 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
 - **Type tests** run `tsc` on code that must fail to compile, and check the `seam:` message it gives.
 - **46 end-to-end checks** drive a real app through `next dev` with Turbopack and with webpack, and through `next build` plus `next start`. They cover every entry point, dev reloads, draining, streaming, `Seam.after`, `Seam.cached` and the job queue.
 - **11 pack checks** install the packed tarball into a clean app outside the repo, then build it, serve it and measure the overhead. seam adds 0.01 to 0.02 ms per request over a hand-wired `runtime.runPromise`.

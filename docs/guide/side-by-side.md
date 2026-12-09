@@ -1,105 +1,50 @@
 # Next.js, Effect and seam side by side
 
-This page builds one feature three ways:
+This page builds one job page three ways. Each version is a single file you can read top to bottom.
 
-1. Next.js alone.
-2. Next.js with Effect, wired by hand.
-3. Next.js with Effect, through seam.
+The page reads a job id from the URL, loads the job, and answers 404 when the job doesn't exist. Comments mark the parts that would live in their own file in a real app. The highlighted lines are where the three versions differ.
 
-The feature is a job page and a form that submits a job.
+::: code-group
 
-- The page sends a visitor without a session to `/login`. It answers 404 for an unknown job.
-- The form action checks its input, queues the job, and tells the form when the queue is full.
+<<< @/snippets/compare/job-next.tsx{11-14} [Next.js]
 
-Every sample on this page compiles.
+<<< @/snippets/compare/job-effect.tsx{36-39,45-51} [Next.js + Effect]
 
-## 1. Next.js alone
+<<< @/snippets/compare/job-seam.tsx{36,39-45} [seam]
 
-The data layer is plain async functions:
+:::
 
-<<< @/snippets/lib/db.ts
+All three compile, and a test checks that they render the same page and the same 404.
 
-The page reads the cookie, then calls `redirect()` or `notFound()`:
+## What each one asks of you
 
-<<< @/snippets/compare/next-page.tsx
+**Next.js alone** is the shortest. For a page like this, it is all you need.
 
-The action checks each field, then returns a state type you write yourself:
+**Next.js and Effect, wired by hand** gives you a typed service and a typed `JobNotFound`. You also look after:
 
-<<< @/snippets/compare/next-actions.ts
+- the runtime on `globalThis`. After you edit a service in `next dev`, it keeps running the old code until you restart.
+- `runtime.runPromise` in every page, and a check on each result.
+- `notFound()` and `redirect()` outside the Effect, because they work by throwing.
 
-This is the simplest of the three, and for many apps it is all you need.
+**seam** keeps the typed service and error, and takes care of the rest:
 
-As the app grows, a few things need more care. Each action checks its input by hand, and each form state type must match those checks. Errors are classes you catch with `instanceof`, and the compiler doesn't track which ones a call can throw.
+- `Seam.make` owns the runtime. After a service edit, the next request runs the new code, and the old runtime finishes its open requests first.
+- `params` decode through a schema. With a stricter schema, such as a number, a bad id is a 404 with no extra code.
+- `Nav.notFound` works inside the Effect, so the page reads as one program.
 
-## 2. Next.js and Effect, wired by hand
+## At a glance
 
-The services are Effect now. `Jobs` is the same service as in [Getting started](./getting-started#_2-write-a-service).
-
-The runtime lives on `globalThis`, so dev reloads don't build a new one each time:
-
-<<< @/snippets/lib/runtime.ts
-
-The layer builds once and can't see a request. So the session service takes the token as an argument:
-
-<<< @/snippets/lib/token-sessions.ts
-
-The page reads the cookie, runs the Effect, then maps each failure to a Next.js call:
-
-<<< @/snippets/compare/effect-page.tsx
-
-The action needs a second schema for the form's strings, and a state type:
-
-<<< @/snippets/compare/effect-actions.ts
-
-You get typed errors and schemas. You also write and keep this by hand:
-
-- The runtime on `globalThis`. After you edit a service in `next dev`, the old runtime keeps serving until you restart.
-- `runtime.runPromise` and `Effect.result` around every handler, then an `if` for each error.
-- `redirect()` and `notFound()` outside the Effect, because a catch-all inside it would swallow them.
-- The cookie, read in every page and passed down.
-- A form schema next to each input schema, and a state type for each form.
-
-## 3. Next.js and Effect, through seam
-
-The runtime is one call:
-
-<<< @/snippets/lib/app.ts
-
-The session service reads the cookie itself. Its type says it needs the request:
-
-<<< @/snippets/lib/sessions.ts
-
-The page is one Effect. Redirect and 404 are typed failures:
-
-<<< @/snippets/compare/seam-page.tsx
-
-The action declares its input and its errors. The result type follows from them:
-
-<<< @/snippets/compare/seam-actions.ts
-
-What seam does here:
-
-- `Seam.make` builds the runtime. In `next dev`, an edit to a service swaps in a new runtime. The old one is disposed once its requests finish.
-- `Nav.redirect` and `Nav.notFound` are typed failures. They pass through `catchTag` and need no code after the Effect.
-- `input: NewJob` decodes data calls and form posts with one schema. Form strings decode to numbers on their own.
-- The form's state type comes from the action. `ActionResult.fieldErrors(state)` keys messages by field, and the keys are typed.
-- A service the app layer lacks fails to compile. So does an error the action doesn't list.
-
-The form that reads this action is in [Server actions](./actions#_3-with-useactionstate).
-
-## The three at a glance
-
-| | Next.js alone | Effect by hand | seam |
+| | Next.js | Next.js + Effect | seam |
 | --- | --- | --- | --- |
-| Runtime | none | `ManagedRuntime` on `globalThis`, stale after a service edit | `Seam.make`, swapped on edit |
-| Request data | `cookies()` in each page | read in the page, passed to services | `Seam.cookie` inside a service |
-| Form input | checked field by field | a second schema for strings | the action's `input` schema |
-| Form state type | written by hand | written by hand | inferred, as `ActionResult.StateOf` |
-| Redirect and 404 | `redirect()` and `notFound()` | only outside the Effect | `Nav.redirect` and `Nav.notFound`, anywhere |
-| Missing service | not applicable | fails at run time | fails to compile |
+| Runtime | none | `ManagedRuntime` on `globalThis` | `Seam.make` |
+| After a service edit in dev | new code | old code until restart | new code |
+| Route params | `await props.params` | `await props.params` | decoded by a schema |
+| Unknown job | `notFound()` | `notFound()`, after the Effect | `Nav.notFound`, inside the Effect |
 
 ## Which one to pick
 
 - If you don't use Effect, plain Next.js is the right choice. It is the simplest of the three.
 - If you use Effect in one or two route handlers, hand wiring works well.
 - If Effect runs through most of your server code, seam saves you the wiring and keeps the types.
+
+Forms and server actions have their own page: [Server actions](./actions).
