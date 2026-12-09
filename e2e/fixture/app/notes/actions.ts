@@ -2,7 +2,7 @@
 
 // Written by a fresh agent from skills/seam alone (SPEC criterion 22). Kept as written.
 
-import { Nav } from "@rashed.parvez/seam"
+import { Nav } from "effect-seam"
 import { Effect } from "effect"
 import { App } from "@/lib/app"
 import { DuplicateNote, NewNote, Notes } from "@/lib/notes"

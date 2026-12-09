@@ -82,7 +82,7 @@ Decision: yes.
 **Q11. Name.** Keep the name in few places: `package.json`, README, skill and
 fixture imports. A rename is then a find and replace. Working package name is
 `@rashed.parvez/seam`.
-Decision: yes.
+Decision: yes. The user later picked `effect-seam`.
 
 **Q12. Runtime floor.** Use `engines.node >=20.9`, the same as Next 16.
 `AsyncLocalStorage.snapshot` exists there.

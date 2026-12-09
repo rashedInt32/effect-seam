@@ -1,4 +1,4 @@
-import { Seam } from "@rashed.parvez/seam"
+import { Seam } from "effect-seam"
 import { Context, Effect, Layer, Ref } from "effect"
 
 export class Counter extends Context.Service<Counter, { readonly next: Effect.Effect<number> }>()("pack/Counter") {}

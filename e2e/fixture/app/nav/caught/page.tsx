@@ -1,4 +1,4 @@
-import { Nav } from "@rashed.parvez/seam"
+import { Nav } from "effect-seam"
 import { Effect } from "effect"
 import { App } from "@/lib/app"
 import { Secret } from "@/lib/services"

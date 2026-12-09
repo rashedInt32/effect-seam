@@ -1,6 +1,6 @@
 "use client"
 
-import { ActionResult } from "@rashed.parvez/seam/client"
+import { ActionResult } from "effect-seam/client"
 import { Option, Schema } from "effect"
 import { useActionState, useEffect, useState } from "react"
 import { type Job, JobJson, type JobStatus } from "@/lib/job"

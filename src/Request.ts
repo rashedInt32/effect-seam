@@ -57,7 +57,7 @@ export interface CookieOptions {
 export class RequestContext extends Context.Service<RequestContext, {
   readonly headers: Effect.Effect<ReadonlyHeaders>
   readonly cookies: Effect.Effect<ReadonlyArray<RequestCookie>>
-}>()("@rashed.parvez/seam/RequestContext") {}
+}>()("effect-seam/RequestContext") {}
 
 /**
  * Write access to response cookies. Provided only to server actions and route
@@ -68,7 +68,7 @@ export class RequestContext extends Context.Service<RequestContext, {
 export class CookieWriter extends Context.Service<CookieWriter, {
   readonly set: (name: string, value: string, options?: CookieOptions) => Effect.Effect<void>
   readonly delete: (name: string, options?: DeleteCookieOptions) => Effect.Effect<void>
-}>()("@rashed.parvez/seam/CookieWriter") {}
+}>()("effect-seam/CookieWriter") {}
 
 /**
  * Where the cookie to delete was set. A cookie set with a `path` or `domain`

@@ -4,7 +4,7 @@
  *
  * @example
  * "use client"
- * import { ActionResult } from "@rashed.parvez/seam/client"
+ * import { ActionResult } from "effect-seam/client"
  *
  * @since 0.1.0
  */

@@ -34,8 +34,8 @@ interface Mounted {
   retired: boolean
 }
 
-/** Per slot: which mount last served each path. Dev only. */
-const OWNERS = Symbol("seam/api-owners")
+/** Per slot: which mount last served each path. Dev only. Shared by every copy of seam. */
+const OWNERS = Symbol.for("effect-seam/api-owners")
 
 /** Bounds the owner map over a long dev session with many distinct paths. */
 const MAX_OWNED_PATHS = 1000

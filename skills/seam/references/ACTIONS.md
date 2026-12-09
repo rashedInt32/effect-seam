@@ -43,7 +43,7 @@ export const submitJob = App.action(
 Options, all optional:
 
 - `input` decodes the argument. A `FormData` goes through `Schema.fromFormData`, so fields decode from strings (`Schema.Int` accepts `"3"`) and nested fields use bracket names (`address[zip]`). A mismatch returns `InvalidInput` listing up to 100 issues.
-- File fields use `Form.File` from `@rashed.parvez/seam/client` (or the main entry), not `Schema.File`: `Schema.Struct({ title: Schema.String, avatar: Form.File })`.
+- File fields use `Form.File` from `effect-seam/client` (or the main entry), not `Schema.File`: `Schema.Struct({ title: Schema.String, avatar: Form.File })`.
 - `errors` lists the `Schema.TaggedError` classes the browser receives as typed values.
 - `output` encodes the success value before it crosses to the browser. Plain data needs none. Use it when the value holds class instances such as `Option` or `DateTime`, which React cannot serialize. The browser then sees the encoded form.
 
@@ -51,14 +51,14 @@ An action with no input: `App.action(Effect.gen(function*() { ... }))`.
 
 ## Call it
 
-One export serves three call shapes. Client components import helpers from `@rashed.parvez/seam/client`.
+One export serves three call shapes. Client components import helpers from `effect-seam/client`.
 
 With data, from an event handler:
 
 ```tsx
 "use client"
 
-import { ActionResult } from "@rashed.parvez/seam/client"
+import { ActionResult } from "effect-seam/client"
 import { submitJob } from "./actions"
 
 export function QuickSubmit() {
@@ -82,7 +82,7 @@ With `useActionState`, which hands the result back as state:
 ```tsx
 "use client"
 
-import { ActionResult } from "@rashed.parvez/seam/client"
+import { ActionResult } from "effect-seam/client"
 import { useActionState } from "react"
 import { submitJob } from "./actions"
 
@@ -121,7 +121,7 @@ export function JobForm() {
 ```ts
 "use server"
 
-import { Nav, Seam } from "@rashed.parvez/seam"
+import { Nav, Seam } from "effect-seam"
 import { Effect, Schema } from "effect"
 import { revalidatePath } from "next/cache"
 import { App } from "@/lib/app"

@@ -197,7 +197,7 @@ Names below are the V1 contract. The Success Criteria define the behavior.
 
 ```ts
 // lib/app.ts: one per app
-import { Seam } from "@rashed.parvez/seam"
+import { Seam } from "effect-seam"
 export const App = Seam.make(AppLive)            // options: { key?: string }
 
 // app/jobs/[id]/page.tsx: a page

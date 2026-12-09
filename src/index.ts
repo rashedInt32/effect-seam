@@ -2,7 +2,7 @@
  * Server entry. Import from server components, server actions and route handlers.
  *
  * @example
- * import { Nav, Seam } from "@rashed.parvez/seam"
+ * import { Nav, Seam } from "effect-seam"
  *
  * @since 0.1.0
  */

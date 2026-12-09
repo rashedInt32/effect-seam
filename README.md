@@ -30,7 +30,7 @@ Effect 4 has no Next.js adapter yet, so I wrote one. seam owns the runtime, prov
 Not on npm yet, and the package name may change before the first release.
 
 ```sh
-npm install @rashed.parvez/seam effect next react react-dom
+npm install effect-seam effect next react react-dom
 ```
 
 Peers: `effect` 4.2 or later, `next` 16.5 or later, `react` 19.2 or later.
@@ -41,7 +41,7 @@ Create the app once, from your layer:
 
 ```ts
 // lib/app.ts
-import { Seam } from "@rashed.parvez/seam"
+import { Seam } from "effect-seam"
 import { Layer } from "effect"
 import { JobsLive } from "./jobs"
 
@@ -84,7 +84,7 @@ The same export works as `submitJob(data)`, as `<form action={submitJob}>`, and 
 ```tsx
 "use client"
 
-import { ActionResult } from "@rashed.parvez/seam/client"
+import { ActionResult } from "effect-seam/client"
 import { useActionState } from "react"
 import { submitJob } from "./actions"
 
@@ -176,7 +176,7 @@ The full port is in `e2e/fixture`, with checks for every path.
 - **Recover with `catchTag`.** A catch-all `Effect.catch` also catches navigation. Re-fail values where `Nav.isNavigation(error)` holds.
 - **`"use server"` files export only actions.** Next.js registers every export there as an action, so keep schemas and programs in `lib/`.
 - **File fields use `Form.File`**, not `Schema.File`, so a form post passes the `File` through.
-- **Client components import `@rashed.parvez/seam/client`.** The main entry is server code.
+- **Client components import `effect-seam/client`.** The main entry is server code.
 - **Two apps in one process** each need a key: `Seam.make(AdminLive, { key: "admin" })`.
 
 ## Testing
@@ -196,7 +196,7 @@ The package ships an agent skill, shaped like the `effect` skill, in `skills/sea
 
 ```sh
 mkdir -p .claude/skills
-ln -s ../../node_modules/@rashed.parvez/seam/skills/seam .claude/skills/seam
+ln -s ../../node_modules/effect-seam/skills/seam .claude/skills/seam
 ```
 
 ## Status

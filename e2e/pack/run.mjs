@@ -60,7 +60,7 @@ try {
     private: true,
     type: "module",
     dependencies: {
-      "@rashed.parvez/seam": `file:${tarball}`,
+      "effect-seam": `file:${tarball}`,
       effect: dev.effect,
       next: dev.next,
       react: dev.react,
@@ -86,10 +86,10 @@ try {
       return String(e.stderr).split("\n").find((l) => /Error/.test(l)) ?? "failed"
     }
   }
-  const clientImport = nodeImport("@rashed.parvez/seam/client")
-  check("18", "plain Node imports @rashed.parvez/seam/client", clientImport === "ok", clientImport)
-  const mainImport = nodeImport("@rashed.parvez/seam")
-  check("18", "plain Node imports @rashed.parvez/seam", mainImport === "ok", mainImport)
+  const clientImport = nodeImport("effect-seam/client")
+  check("18", "plain Node imports effect-seam/client", clientImport === "ok", clientImport)
+  const mainImport = nodeImport("effect-seam")
+  check("18", "plain Node imports effect-seam", mainImport === "ok", mainImport)
   let vitestOut
   try {
     vitestOut = sh(join(app, "node_modules/.bin/vitest"), ["run"], app)

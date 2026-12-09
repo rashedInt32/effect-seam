@@ -1,7 +1,7 @@
 ---
 name: seam
 description: |
-  Writing Next.js App Router code as Effect v4 programs with seam (`@rashed.parvez/seam`). Use when code imports `@rashed.parvez/seam`, or when wiring Effect into Next.js pages, layouts, server actions, route handlers or an HttpApi.
+  Writing Next.js App Router code as Effect v4 programs with seam (`effect-seam`). Use when code imports `effect-seam`, or when wiring Effect into Next.js pages, layouts, server actions, route handlers or an HttpApi.
 license: MIT
 compatibility: seam 0.1 with Effect 4.2+, Next.js 16.5+ (App Router, Node runtime) and React 19.2+.
 ---
@@ -39,7 +39,7 @@ export const NotesLive = Layer.effect(
 
 ```ts
 // lib/app.ts
-import { Seam } from "@rashed.parvez/seam"
+import { Seam } from "effect-seam"
 import { Layer } from "effect"
 import { MailerLive } from "./mailer"
 import { NotesLive } from "./notes"
@@ -75,7 +75,7 @@ A handler is an Effect, or a function from props to an Effect. `Effect.fn("Name"
 - Recover with `Effect.catchTag("Tag", ...)`. A catch-all recovery re-fails any value where `Nav.isNavigation(error)` holds.
 - Read the request with `Seam.header`, `Seam.headers`, `Seam.cookie` and `Seam.cookies`. Write cookies with `Seam.setCookie` and `Seam.deleteCookie`.
 - Start long-lived work (workers, subscriptions, pools) inside the layer with `Effect.forkScoped` or `Effect.acquireRelease`, so reloads and shutdown dispose it.
-- Client components import from `@rashed.parvez/seam/client`. The main entry is server code.
+- Client components import from `effect-seam/client`. The main entry is server code.
 - A `"use server"` file exports only `App.action(...)` results. Next.js registers every export there as an action, so schemas, errors and programs live in `lib/`.
 
 ## Branches

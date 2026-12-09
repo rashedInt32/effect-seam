@@ -1,4 +1,4 @@
-import { Seam } from "@rashed.parvez/seam"
+import { Seam } from "effect-seam"
 import { Effect } from "effect"
 import { App, Counter } from "@/lib/app"
 import { Bump } from "./Bump"

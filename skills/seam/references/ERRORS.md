@@ -3,7 +3,7 @@
 ## Navigation
 
 ```ts
-import { Nav } from "@rashed.parvez/seam"
+import { Nav } from "effect-seam"
 
 yield* Nav.redirect("/login")                       // 307, push
 yield* Nav.redirect("/login", { replace: true })    // 307, replace in the browser history

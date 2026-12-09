@@ -58,7 +58,7 @@ export interface MakeOptions {
  *
  * @example
  * // lib/app.ts
- * import { Seam } from "@rashed.parvez/seam"
+ * import { Seam } from "effect-seam"
  * export const App = Seam.make(AppLive)
  *
  * @since 0.1.0

@@ -15,7 +15,7 @@ An Effect v4 adapter for the Next.js App Router. `SPEC.md` is the contract: deci
 - Local git only. Ask before pushing, publishing to npm, making the repo public, adding a runtime dependency, or changing the separate `next-effect` repo.
 - Commit messages carry no Co-Authored-By or other Claude attribution.
 - Write the README in the user's first-person voice. Port ideas from `@mcrovero/effect-nextjs` only with credit, and copy none of its code.
-- `@rashed.parvez/seam` is a provisional name. A rename is a find-and-replace over about 30 files, including the registry `Symbol.for` key in `src/internal/runtime.ts` and the service ids in `src/Request.ts`.
+- The npm name is `effect-seam`. The `Symbol.for` keys in `src/internal/` and the service ids in `src/Request.ts` carry it too.
 
 ## Gotchas
 

@@ -35,7 +35,7 @@ export interface Slot {
   disposed: boolean
 }
 
-const REGISTRY = Symbol.for("@rashed.parvez/seam/registry")
+const REGISTRY = Symbol.for("effect-seam/registry")
 
 type Registry = Map<string, Slot>
 

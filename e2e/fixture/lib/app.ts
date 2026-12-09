@@ -1,4 +1,4 @@
-import { Seam } from "@rashed.parvez/seam"
+import { Seam } from "effect-seam"
 import { Layer } from "effect"
 import { JobsLive } from "./jobs"
 import { NotesLive } from "./notes"

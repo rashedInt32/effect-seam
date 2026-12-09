@@ -1,6 +1,6 @@
 "use client"
 
-import { ActionResult } from "@rashed.parvez/seam/client"
+import { ActionResult } from "effect-seam/client"
 import { useActionState } from "react"
 import { createJob } from "./actions"
 

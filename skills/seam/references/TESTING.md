@@ -4,7 +4,7 @@ Test the programs your entry points call, with layers. `Seam.testLayer` stands i
 
 ```ts
 // lib/greeting.ts
-import { Seam } from "@rashed.parvez/seam"
+import { Seam } from "effect-seam"
 import { Effect } from "effect"
 
 export const greeting = Effect.gen(function*() {
@@ -17,7 +17,7 @@ export const greeting = Effect.gen(function*() {
 ```ts
 // lib/greeting.test.ts
 import { describe, expect, it } from "@effect/vitest"
-import { Seam } from "@rashed.parvez/seam"
+import { Seam } from "effect-seam"
 import { Effect } from "effect"
 import { greeting } from "./greeting"
 

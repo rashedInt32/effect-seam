@@ -2,7 +2,7 @@
  * What a seam server action returns, plus helpers for client components.
  *
  * This module is client-safe: it imports nothing from Next.js or Node.js.
- * Import it from `@rashed.parvez/seam/client` in client components.
+ * Import it from `effect-seam/client` in client components.
  *
  * @since 0.1.0
  */

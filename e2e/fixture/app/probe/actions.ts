@@ -1,6 +1,6 @@
 "use server"
 
-import { Nav, Seam } from "@rashed.parvez/seam"
+import { Nav, Seam } from "effect-seam"
 import { Effect, Schema } from "effect"
 import { App } from "@/lib/app"
 import { log } from "@/lib/log"

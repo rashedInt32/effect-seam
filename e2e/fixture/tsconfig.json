@@ -24,10 +24,10 @@
       "@/*": [
         "./*"
       ],
-      "@rashed.parvez/seam": [
+      "effect-seam": [
         "../../src/index.ts"
       ],
-      "@rashed.parvez/seam/client": [
+      "effect-seam/client": [
         "../../src/client.ts"
       ]
     },
