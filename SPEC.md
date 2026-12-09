@@ -12,15 +12,19 @@ typed runtime built from your app layer.
 Who it is for: people building Next.js 16 apps with Effect 4. That includes my
 own next-effect and any future Effect app on Next.
 
-Why now: Effect 4 is stable (4.2.1, 2026-12-06) and nothing published connects
-it to Next.js. Checked on 2026-12-09:
+Why now: Effect 4 is stable (4.2.1, 2026-12-06), and nothing published covers
+every App Router surface with one managed runtime. Checked on 2026-12-09:
 
-- The only adapter, `@mcrovero/effect-nextjs` 0.32.1, requires `effect >=3.20.0 <4`.
+- `@mcrovero/effect-nextjs` 0.32.1 requires `effect >=3.20.0 <4`.
 - Its `effect-v4` branch is one commit from 2026-09-05. It has no PR, and its
   `0.33.0-rc.0` was never published to npm.
-- npm has nothing under `@effect/next`, `@effect/nextjs`, `effect-next`,
-  `next-effect` or `effect-nextjs`. npm text search and GitHub code search found
-  no other v4 adapter.
+- `@prb/effect-next` 2.1.0 supports Effect 4. It wraps handlers and actions,
+  builds one runtime per `Next.make` call, and never disposes it on a dev reload.
+- `@rpc-effect/next` 0.1.0, first published 2026-12-08, is tRPC-style RPC over
+  `effect/rpc` with TanStack Query.
+- The Effect team has no Next.js package, shipped or planned. The first search
+  missed the two above. `tasks/research/effect4-nextjs-landscape.md` has the
+  full comparison.
 - Effect core v4 ships HTTP, RPC, SQL, Schema, atoms and a web handler, but
   nothing for pages, server actions or Next navigation.
 
@@ -341,6 +345,61 @@ into `ResultOf`, for a data call, and `StateOf`, for `useActionState`. Both
 read the last overload by its shape, so the client entry imports no server
 types. Removing `Of` is breaking, which is fine before the first publish.
 
+**D23. Guards run before every entry of a derived app.** Added in V1.3, after
+reading `@prb/effect-next`, `@mcrovero/effect-nextjs` and `rpc-effect`, which
+all have handler middleware. Next's auth guide warns that a layout check does
+not protect its pages, so the check has to run in each page, action and route.
+`App.with(Service, make)` returns a derived app. Every entry of that app runs
+`make` first, then provides its value as `Service` to the handler.
+`App.with(check)` runs `check` first and provides nothing. Derived apps chain:
+`App.with(CurrentUser, signedIn).with(adminOnly)` runs `signedIn` first, so
+`adminOnly` can use `CurrentUser`.
+
+- A guard fails only with a `Nav` navigation, such as `Nav.redirect("/login")`
+  for a page or `Nav.unauthorized` for a route. Any other error is a named
+  compile error, like D20's. So a guard never turns into an action `Failure`
+  value or a typed route error, and the handler's own `catchTag` never sees it.
+- A guard needs only the parent app's services and `RequestContext`, so one
+  guard fits pages, layouts, components, actions, routes, `fn` and `run`.
+- The guard runs inside the entry's span and request services, and before
+  anything reads input: params, query, the route body, the action input. An
+  anonymous caller gets the navigation, never `InvalidInput` or a 413.
+- A guard defect fails closed: the handler never runs, and the entry fails as
+  it would for a handler defect.
+- Each call runs its guards afresh. Nothing is shared across requests. A page,
+  its layout and its components each run the guard, so a costly lookup goes
+  through `Seam.cached`.
+- A derived app has no `api`. An `HttpApi` has its own middleware, which runs
+  per request inside the router.
+
+Threat model. The asset is whatever the guard protects. The abuse cases, each
+a test: a handler that runs after its guard failed; a guard defect that lets
+the handler run; input decoded, or a body read, before the guard; a handler's
+blanket catch that swallows the guard's redirect; one request's user seen by
+another. A page exported from the base `App` instead of the guarded one is
+unguarded. Types cannot catch that, so the docs put each section's pages on
+its guarded app.
+
+**D24. `App.dispose` runs the layer's finalizers.** Added in V1.3. `next
+start` closes the server on `SIGTERM` and exits without disposing anything, so
+a layer's finalizers never ran in production. `prb/effect-next` disposes on
+signals itself. seam cannot, because Next's own handler calls `process.exit`
+when its cleanup ends, and the two would race. Next lets an app take over
+signals with `NEXT_MANUAL_SIG_HANDLE`, so seam gives that handler something to
+call. `App.dispose()` stops new calls, ends held event streams, waits for
+in-flight calls, held bodies and `after` tasks, then disposes the runtime. It
+resolves once the finalizers ran. Calls after it fail with a message naming
+the key. Calling it twice returns the same wait. A dev reload replaces a
+disposed slot like any other.
+
+**D25. `Seam.cacheControl` builds the header from typed parts.** Added in
+V1.3, after `@prb/effect-next`'s builders. Visibility is required, so a
+private response is never cached as public by omission. `sMaxAge` exists only
+on public responses. Ages are Effect durations, such as `"1 minute"`, never
+bare numbers, since Effect reads a number as milliseconds and HTTP as seconds.
+A negative or infinite age throws when called. The result is a plain string
+for a `Response` header, with no parsing and no strings from the caller in it.
+
 ## API
 
 Names below are the V1 contract. The Success Criteria define the behavior. V1.1
@@ -348,7 +407,8 @@ adds the options in D11 to D13, `Seam.ErrorReporter` in D14 and
 `effect-seam/testing` in D15, cache helpers in D16, `Seam.after` in D17, and
 `Seam.sse` with the client `Sse` in D18, `Seam.cached`, `Seam.connection`
 and `Seam.prerenderClock` in D19, and `ActionResult.ResultOf` and `StateOf`,
-which replace `Of`, in D22.
+which replace `Of`, in D22. V1.3 adds `App.with` in D23, `App.dispose` in D24
+and `Seam.cacheControl` in D25.
 
 ```ts
 // lib/app.ts: one per app
@@ -560,6 +620,21 @@ API, shape and docs:
 22. The agent skill exists at `skills/effect-seam/SKILL.md` with references. A fresh
     agent given only the skill writes a working page, action and route on the
     first try in the fixture.
+
+V1.3:
+
+23. 50 concurrent requests to a cold production server, half to a page and
+    half to a route, each read their own header while the layer builds. Zero
+    wrong reads, and the layer builds once.
+24. A guarded page without a session redirects, and with one it renders that
+    session's user. A guarded route without a session answers 401. Under 20
+    concurrent requests with different sessions, each sees its own user. The
+    handler of a failed guard never runs.
+25. With `NEXT_MANUAL_SIG_HANDLE`, `SIGTERM` calls `App.dispose()` from
+    `instrumentation.ts`, and the layer's finalizer runs before the process
+    exits.
+26. A route that sets `Seam.cacheControl(...)` serves that `Cache-Control`
+    header from `next start`.
 
 ## Out of Scope (Deferred)
 
