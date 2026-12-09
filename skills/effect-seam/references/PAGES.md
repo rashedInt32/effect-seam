@@ -54,7 +54,7 @@ export default App.page(
 
 ## Layouts
 
-`App.layout` takes the same shape. The only option is `params`, and the props carry `children`.
+`App.layout` takes the same shape. Its options are `params` and `slots`, and the props carry `children`. For parallel routes, list the `@folder` names in `slots`, without the `@`, and each arrives as a `ReactNode` prop: `App.layout({ slots: ["team"] }, ({ children, team }) => ...)`.
 
 ```tsx
 // app/(app)/layout.tsx

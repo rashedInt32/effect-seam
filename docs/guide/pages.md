@@ -34,11 +34,19 @@ Declaring `searchParams` makes the page dynamic.
 
 ## Layouts
 
-`App.layout` has the same shape. The only option is `params`, and the props carry `children`.
+`App.layout` has the same shape. Its options are `params` and `slots`, and the props carry `children`.
 
 <<< @/snippets/pages/app-layout.tsx
 
 This layout guards every page under `app/(signed-in)/`. A visitor without a session goes to `/login`.
+
+### Parallel routes
+
+A layout with `@team` and `@analytics` folders gets each slot as a prop. List the slot names in `slots`:
+
+<<< @/snippets/pages/dashboard-layout.tsx
+
+Each slot is typed as a `ReactNode`. A slot you don't list never reaches the handler.
 
 ## Static or dynamic
 

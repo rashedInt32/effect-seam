@@ -36,7 +36,7 @@ Each bug gets a failing test first. typecheck and test run after every change. e
 - [x] A5 A single value decodes into an array field, in forms and search params.
 - [x] A6 Dev API retirement keys on the route's static prefix, not the full path.
 - [x] A7 Dev: log the schema issue before a params or searchParams 404.
-- [ ] A8 Layouts pass parallel-route slots, typed through a `slots` option.
+- [x] A8 Layouts pass parallel-route slots, typed through a `slots` option.
 - [ ] A9 Pages and layouts await params only when a params schema is declared.
 
 ## Phase B: features

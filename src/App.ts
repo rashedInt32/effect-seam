@@ -67,6 +67,24 @@ export interface PageOptions {
 }
 
 /**
+ * Options for `App.layout`.
+ *
+ * @since 0.2.0
+ */
+export interface LayoutOptions {
+  /** Decodes route params. A param that fails the schema renders `not-found`. */
+  readonly params?: Codec
+  /**
+   * The layout's parallel-route slots, by folder name without the `@`. Each
+   * one reaches the handler as a prop, next to `children`.
+   *
+   * @example
+   * App.layout({ slots: ["team", "analytics"] }, ({ children, team, analytics }) => ...)
+   */
+  readonly slots?: ReadonlyArray<string>
+}
+
+/**
  * @since 0.1.0
  */
 export interface PageProps<P, S> {
@@ -126,6 +144,9 @@ export interface Action<In, A, E> {
 }
 
 type ParamsOf<O> = O extends { readonly params: infer P extends Codec } ? P["Type"] : RawParams
+type SlotsOf<O> = O extends { readonly slots: ReadonlyArray<infer K extends string> }
+  ? { readonly [Slot in Exclude<K, "params" | "children">]: ReactNode }
+  : unknown
 type SearchOf<O> = O extends { readonly searchParams: infer S extends Codec } ? S["Type"] : undefined
 type InputOf<O> = O extends { readonly input: infer I extends Codec } ? I["Type"] : void
 type InputEncodedOf<O> = O extends { readonly input: infer I extends Codec } ? I["Encoded"] : void
@@ -136,7 +157,7 @@ type ErrorOf<O> =
   | (O extends { readonly input: Codec } ? ActionResult.InvalidInput : never)
 
 type NextPageProps = { readonly params: Promise<unknown>; readonly searchParams: Promise<unknown> }
-type NextLayoutProps = { readonly params: Promise<unknown>; readonly children: ReactNode }
+type NextLayoutProps = { readonly params: Promise<unknown>; readonly children: ReactNode; readonly [slot: string]: unknown }
 // Next checks each route export's second argument against its own
 // `{ params: Promise<SegmentParams> }`, so this must not admit `undefined`
 // and must accept any segment shape.
@@ -199,9 +220,9 @@ export interface App<R, ER> {
     <A extends ReactNode, E, R2 extends R | RequestContext>(
       handler: Handler<LayoutProps<RawParams>, A, E, R2>,
     ): (props: NextLayoutProps) => Promise<ReactNode>
-    <const O extends Pick<PageOptions, "params">, A extends ReactNode, E, R2 extends R | RequestContext>(
+    <const O extends LayoutOptions, A extends ReactNode, E, R2 extends R | RequestContext>(
       options: O,
-      handler: Handler<LayoutProps<ParamsOf<O>>, A, E, R2>,
+      handler: Handler<LayoutProps<ParamsOf<O>> & SlotsOf<O>, A, E, R2>,
     ): (props: NextLayoutProps) => Promise<ReactNode>
   }
 
@@ -436,19 +457,22 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
   }
 
   const layout = (
-    optionsOrHandler: PageOptions | Handler<any, ReactNode, unknown, unknown>,
+    optionsOrHandler: LayoutOptions | Handler<any, ReactNode, unknown, unknown>,
     maybeHandler?: Handler<any, ReactNode, unknown, unknown>,
   ) => {
     const [options, handler] = maybeHandler === undefined
-      ? [{} as PageOptions, optionsOrHandler as Handler<any, ReactNode, unknown, unknown>]
-      : [optionsOrHandler as PageOptions, maybeHandler]
+      ? [{} as LayoutOptions, optionsOrHandler as Handler<any, ReactNode, unknown, unknown>]
+      : [optionsOrHandler as LayoutOptions, maybeHandler]
     const decodeParams = paramsDecoder(options.params, "params")
+    const slots = (options.slots ?? []).filter((name) => name !== "params" && name !== "children")
     return async (props: NextLayoutProps): Promise<ReactNode> => {
       const snap = snapshot()
       const rawParams = await props.params
       const program = Effect.gen(function*() {
         const params = yield* decodeParams(rawParams ?? {})
-        return yield* toEffect(handler, { params, children: props.children })
+        const layoutProps: Record<string, unknown> = { params, children: props.children }
+        for (const name of slots) layoutProps[name] = props[name]
+        return yield* toEffect(handler, layoutProps)
       }).pipe(Effect.provideService(RequestContext, liveRequestContext(snap)))
       return runOrThrow(key, program)
     }

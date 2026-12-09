@@ -418,3 +418,26 @@ describe("a params mismatch in dev", () => {
     }
   })
 })
+
+// Audit A8: layouts dropped parallel-route slots, so `@team` never rendered.
+describe("a layout with parallel-route slots", () => {
+  it("passes each declared slot to the handler", async () => {
+    const App = Seam.make(GreeterLive)
+    const Layout = App.layout(
+      { slots: ["team", "analytics"] },
+      ({ children, team, analytics }) => Effect.succeed(`${String(children)}|${String(team)}|${String(analytics)}`),
+    )
+    const props = { params: Promise.resolve({}), children: "main", team: "T", analytics: "A" }
+    expect(await inRequest({}, () => Layout(props))).toBe("main|T|A")
+  })
+
+  it("types slots alongside params", async () => {
+    const App = Seam.make(GreeterLive)
+    const Layout = App.layout(
+      { params: Schema.Struct({ id: Schema.Int }), slots: ["modal"] },
+      ({ params, modal }) => Effect.succeed(`${params.id + 1}:${String(modal)}`),
+    )
+    const props = { params: Promise.resolve({ id: "1" }), children: null, modal: "M" }
+    expect(await inRequest({}, () => Layout(props))).toBe("2:M")
+  })
+})

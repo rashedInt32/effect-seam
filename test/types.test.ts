@@ -4,8 +4,8 @@
  */
 import { describe, expect, expectTypeOf, it } from "@effect/vitest"
 import { Context, Effect, Layer, Schema } from "effect"
-import { HttpRouter } from "effect/http"
-import { useActionState } from "react"
+import { HttpRouter, HttpServerResponse } from "effect/http"
+import { type ReactNode, useActionState } from "react"
 import { ActionResult, Seam } from "../src/index.ts"
 
 class Jobs extends Context.Service<Jobs, { readonly count: Effect.Effect<number> }>()("types/Jobs") {}
@@ -99,6 +99,20 @@ const typeChecks = () => {
   const segment: { params: Promise<{ id: string }> } = null as unknown as SecondArg<typeof ItemGET>
   void plain
   void segment
+
+  // App.api handlers take Next's route context too, required like App.route's.
+  const api = App.api(HttpRouter.add("GET", "/*", Effect.succeed(HttpServerResponse.text("ok"))))
+  const apiContext: { params: Promise<{ path: string[] }> } = null as unknown as SecondArg<typeof api.GET>
+  void apiContext
+
+  // Layout slots are typed props next to children.
+  App.layout({ slots: ["team"] }, ({ children, team }) => {
+    expectTypeOf(team).toEqualTypeOf<ReactNode>()
+    expectTypeOf(children).toEqualTypeOf<ReactNode>()
+    return Effect.succeed(null)
+  })
+  // @ts-expect-error a slot the options don't declare
+  App.layout({ slots: ["team"] }, ({ analytics }) => Effect.succeed(analytics))
 }
 
 describe("types", () => {
