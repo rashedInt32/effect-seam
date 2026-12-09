@@ -2,7 +2,7 @@
  * Regression tests for the pre-release review. Each block names the finding.
  */
 import { afterEach, describe, expect, it, vi } from "@effect/vitest"
-import { Context, Deferred, Effect, Layer, Schema, Stream } from "effect"
+import { Context, Deferred, Effect, Layer, Logger, Schema, Stream, Tracer } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import * as Runtime from "../src/internal/runtime.ts"
 import { ActionResult, Form, Seam } from "../src/index.ts"
@@ -293,5 +293,32 @@ describe("a route body nobody reads", () => {
     Seam.make(GreeterLive, { key: "abort" })
     controller.abort()
     await vi.waitFor(() => expect(events).toEqual(["disposed"]), { timeout: 500 })
+  })
+})
+
+// Audit A4: Layer.provide hid the app context from the HTTP server's own fibers,
+// so the app's tracer and logger never saw the request span or access log.
+describe("an API mounted on an app with its own tracer and logger", () => {
+  it("records the HTTP server span and access log there", async () => {
+    const spans: Array<string> = []
+    const logs: Array<string> = []
+    const tracer = Tracer.make({
+      span(options) {
+        const span = new Tracer.NativeSpan(options)
+        spans.push(span.name)
+        return span
+      },
+    })
+    const Observed = Layer.mergeAll(
+      GreeterLive,
+      Layer.succeed(Tracer.Tracer, tracer),
+      Logger.layer([Logger.make(({ message }) => logs.push(String(message)))]),
+    )
+    const App = Seam.make(Observed, { key: "api-observed" })
+    const { GET } = App.api(HttpRouter.add("GET", "/*", HttpServerResponse.text("ok")))
+    const response = await inRequest({}, () => GET(new Request("http://x/v1/hello")))
+    expect(await response.text()).toBe("ok")
+    expect(spans.some((name) => name.includes("GET"))).toBe(true)
+    expect(logs.some((line) => line.includes("Sent HTTP response"))).toBe(true)
   })
 })

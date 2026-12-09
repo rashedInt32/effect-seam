@@ -20,6 +20,7 @@ This is plain Effect. Nothing here is seam-specific.
 - **More specific folders still win.** `app/api/jobs/stream/route.ts` handles its own path, and the catch-all handles the rest.
 - **It takes any routes layer.** `App.api` accepts an `HttpApi` layer, or any `HttpRouter` routes layer.
 - **Handlers get app services.** They read the request through Effect's `HttpServerRequest`, not `Seam.header`.
+- **Your tracer and logger see each request.** A tracer or logger in your app layer gets the server's request span and its access log.
 
 ## In development
 

@@ -2,7 +2,8 @@
  * Mounting a core HttpApi on the app runtime. See SPEC D5.
  *
  * The routes layer is provided with the runtime's already-built context, so
- * app services are never built twice. Each `App.api` call is one mount, with
+ * app services are never built twice. The context is merged into the
+ * handler's, so the app's tracer and logger see each request. Each `App.api` call is one mount, with
  * one web handler cached per runtime and disposed with the slot.
  *
  * In dev, an edit to the routes module evaluates `App.api` again without
@@ -74,9 +75,11 @@ export const mountApi = <E, RA>(
   const build = (slot: Runtime.Slot, runtime: Runtime.AnyRuntime): Mounted => {
     const built = runtime.context().then((context) => {
       // The App.api signature limits RA to app services plus what these layers provide.
+      // provideMerge, not provide: the server's own fibers must see the app's
+      // tracer and logger, or the request span and access log go elsewhere.
       const app = (routes as Layer.Layer<never, unknown, HttpRouter.HttpRouter>).pipe(
         Layer.provide(HttpServer.layerServices),
-        Layer.provide(Layer.succeedContext(context)),
+        Layer.provideMerge(Layer.succeedContext(context)),
       )
       const handler = HttpRouter.toWebHandler(app)
       // A layer that fails to build must not stay cached: dispose it and
