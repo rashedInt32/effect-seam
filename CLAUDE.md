@@ -1,0 +1,30 @@
+# seam
+
+An Effect v4 adapter for the Next.js App Router. `SPEC.md` is the contract: decisions D1 to D10 and 22 success criteria. Read the decision that covers the code you touch before changing it. `README.md` is the user-facing story, and `skills/seam/` is the agent skill that ships in the package.
+
+## Checks
+
+- `npm run typecheck` and `npm test` run in seconds. Run both after every change.
+- `npm run test:e2e` takes about 10 minutes. It drives a real `next dev` (Turbopack and webpack) and a `next build` plus `next start` against `e2e/fixture`. Run it after any change to `src/`.
+- `npm run test:pack` takes about 3 minutes. It packs seam, installs it offline into a temp app outside the repo, then builds, serves and benchmarks it.
+- `test/docs.test.ts` compiles the README and skill snippets. When you change a snippet in either one, change its copy there too.
+
+## Rules
+
+- Use Effect v4 APIs only. Check them against `node_modules/effect/dist/*.d.ts`. Next.js 16 docs are in `node_modules/next/dist/docs/`.
+- Local git only. Ask before pushing, publishing to npm, making the repo public, adding a runtime dependency, or changing the separate `next-effect` repo.
+- Commit messages carry no Co-Authored-By or other Claude attribution.
+- Write the README in the user's first-person voice. Port ideas from `@mcrovero/effect-nextjs` only with credit, and copy none of its code.
+- `@rashed.parvez/seam` is a provisional name. A rename is a find-and-replace over about 30 files, including the registry `Symbol.for` key in `src/internal/runtime.ts` and the service ids in `src/Request.ts`.
+
+## Gotchas
+
+- `src/` imports Next only through `#next/navigation` and `#next/headers`, which the `imports` map in `package.json` resolves.
+  - Next's server bundles match `react-server` and get the bare specifier, which Next aliases per layer.
+  - Node and vitest get the `.js` file.
+  - A bare `next/navigation` import breaks vitest for users. A `.js` import breaks Turbopack route handlers.
+- Route exports take a required context argument. Next's generated route types reject one that is optional or admits `undefined`.
+- `e2e/fixture` compiles seam from `../../src` through tsconfig `paths`, and shares the repo's `node_modules`.
+- The e2e harness edits `lib/version.ts` and `app/probe/page.tsx` in the fixture, then restores them. Edit fixture files only while no e2e run is going.
+- `next dev` regenerates `e2e/fixture/AGENTS.md`. It is committed on purpose.
+- The fixture's notes feature (`lib/notes.ts`, `app/notes/`, `app/api/notes/`) was written by a fresh agent from the skill alone, for criterion 22. Leave it as written.
