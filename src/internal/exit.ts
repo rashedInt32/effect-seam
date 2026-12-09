@@ -1,7 +1,7 @@
 /**
  * Turning a failed Exit into Next.js behavior. See SPEC D2 and D7.
  */
-import { Cause } from "effect"
+import { Cause, Context } from "effect"
 // `#next/...` is mapped in package.json. Next's server bundles match the
 // `react-server` condition and get the bare specifier, which Next aliases per
 // layer. Node and vitest get the `.js` file, which plain ESM can resolve.
@@ -17,6 +17,28 @@ export const causeValues = (cause: Cause.Cause<unknown>): ReadonlyArray<unknown>
     else if (Cause.isDieReason(reason)) values.push(reason.defect)
   }
   return values
+}
+
+const HINTED = Symbol.for("effect-seam/hinted")
+
+/**
+ * Rewrites Effect's "Service not found" defect to name the app key and the
+ * fix. The types check each App's layer, so at run time the likely cause is
+ * two `Seam.make` calls sharing a key. The defect is a fresh error per
+ * lookup, so editing it in place reaches the log, the reporter and the throw.
+ */
+export const hintMissingService = (cause: Cause.Cause<unknown>, key: string): void => {
+  for (const reason of cause.reasons) {
+    if (!Cause.isDieReason(reason)) continue
+    const error = reason.defect
+    if (!Context.isServiceNotFoundError(error) || !(error instanceof Error) || HINTED in error) continue
+    const before = error.message
+    error.message = `seam: the runtime for the key "${key}" has no ${String(error.key)}. ` +
+      `If your types passed, another Seam.make call shares the key "${key}". ` +
+      `Give each app its own key: Seam.make(layer, { key: "admin" }).`
+    if (error.stack !== undefined) error.stack = error.stack.replace(before, error.message)
+    Object.defineProperty(error, HINTED, { value: true })
+  }
 }
 
 /** The first typed failure, ignoring defects and interruptions. */

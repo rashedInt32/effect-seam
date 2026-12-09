@@ -305,7 +305,10 @@ option. React's own error names neither. Plain objects, arrays, `Date`, `Map`,
 `Set` and the other values React can send pass. The walk stops at depth 8 or
 2000 values. A plain `<form action>` post, which is one `FormData` argument,
 drops its result, so a Failure there logs a `console.warn` that points to
-`useActionState`. Production skips both.
+`useActionState`. Production skips both. In every mode, Effect's `Service not
+found` defect is rewritten in place to name the app key. The types check each
+App's layer, so at run time the likely cause is two `Seam.make` calls sharing
+a key. The rewrite runs only on failure, so it costs nothing per request.
 
 ## API
 

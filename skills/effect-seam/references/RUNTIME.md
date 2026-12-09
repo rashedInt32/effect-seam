@@ -76,4 +76,4 @@ readonly current: Effect.Effect<User, Unauthenticated, RequestContext>
 
 ## Several apps in one process
 
-Give each one a key: `Seam.make(AdminLive, { key: "admin" })`. One app needs none.
+Give each one a key: `Seam.make(AdminLive, { key: "admin" })`. One app needs none. Two apps that share a key share one runtime. A defect starting `seam: the runtime for the key "..." has no` means exactly that, since the types already checked each app's layer.

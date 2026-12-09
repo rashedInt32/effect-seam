@@ -636,7 +636,7 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
           ? undefined
           : yield* decodeSearch(rawSearch ?? {})
         return yield* toEffect(handler, { params, searchParams })
-      }).pipe(observe("page", { span: "seam.page" }))
+      }).pipe(observe("page", { key, span: "seam.page" }))
       return runOrThrow(key, snap, program)
     }
   }
@@ -658,7 +658,7 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
         const layoutProps: Record<string, unknown> = { params, children: props.children }
         for (const name of slots) layoutProps[name] = props[name]
         return yield* toEffect(handler, layoutProps)
-      }).pipe(observe("layout", { span: "seam.layout" }))
+      }).pipe(observe("layout", { key, span: "seam.layout" }))
       return runOrThrow(key, snap, program)
     }
   }
@@ -703,7 +703,7 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
               Effect.catchCause(() => Effect.succeed(null)),
             )
             : null
-          return yield* observe("action", { span: () => ({ name: "seam.action", parent: parentFrom(traceparent) }), expected })(body)
+          return yield* observe("action", { key, span: () => ({ name: "seam.action", parent: parentFrom(traceparent) }), expected })(body)
         })
       )
       const exit = await runExit(key, snap, program, "action")
@@ -773,7 +773,7 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
       }).pipe(
         Effect.catchIf((error): error is RouteInputFailure => error instanceof RouteInputFailure, (refused) =>
           Effect.succeed(refused.response)),
-        observe("route", {
+        observe("route", { key,
           span: () => {
             const path = new URL(request.url).pathname
             const pattern = routeKey(path, rawParams)
@@ -813,7 +813,7 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
       key,
       snap,
       toEffect(handler, props).pipe(
-        observe("component", { span: "seam.component" }),
+        observe("component", { key, span: "seam.component" }),
       ),
     )
   }
@@ -823,7 +823,7 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
     return runOrThrow(
       key,
       snap,
-      effect.pipe(observe("run", { span: "seam.run" })),
+      effect.pipe(observe("run", { key, span: "seam.run" })),
     )
   }
 
@@ -839,7 +839,7 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
           key,
           snap,
           Effect.suspend(() => handler(...args)).pipe(
-            observe("fn", { span: "seam.fn" }),
+            observe("fn", { key, span: "seam.fn" }),
           ),
         )
       }
@@ -860,7 +860,7 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
       return runOrThrow(
         key,
         snap,
-        program.pipe(observe("fn", { span: "seam.fn" })),
+        program.pipe(observe("fn", { key, span: "seam.fn" })),
       )
     }
   }

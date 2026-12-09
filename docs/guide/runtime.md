@@ -78,3 +78,5 @@ One app needs no key. Two apps each need their own:
 export const App = Seam.make(AppLive)
 export const Admin = Seam.make(AdminLive, { key: "admin" })
 ```
+
+Two apps with the same key share one runtime, so one of them loses its services. The types can't see this. At run time the error starts with `seam: the runtime for the key "app" has no`, and names the missing service.

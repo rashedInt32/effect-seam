@@ -48,6 +48,10 @@ React can't serialize class instances such as `Option` or `DateTime`. In dev, se
 
 A plain `<form action={action}>` drops the result. In dev, seam warns `seam: a plain <form action> dropped a Failure`. Read the result with `useActionState` to show it. See [Calling an action](../guide/actions#_3-with-useactionstate).
 
+### The error says `the runtime for the key "app" has no` a service
+
+Two `Seam.make` calls share that key, so they share one runtime. The types check each app's layer, so they can't see this. Give each app its own key. See [Several apps](../guide/runtime#several-apps-in-one-process).
+
 ### My in-memory data reset in dev
 
 Each edit to a service installs a fresh runtime, and the first request in each module graph does too. Keep data you care about outside the process. See [Lifecycle](../guide/runtime#lifecycle).

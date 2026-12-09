@@ -4,7 +4,7 @@
  */
 import { Cause, Effect, References, Tracer } from "effect"
 import { type Entry, ErrorReporter } from "../ErrorReporter.ts"
-import { findNavigation, rethrowNextErrors } from "./exit.ts"
+import { findNavigation, hintMissingService, rethrowNextErrors } from "./exit.ts"
 
 /** W3C trace context, version 00: lowercase hex, fixed lengths. */
 const TRACEPARENT = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/
@@ -44,6 +44,8 @@ export interface SpanSpec {
 }
 
 export interface ObserveOptions {
+  /** The app key, named in the hint for a service missing at run time. */
+  readonly key?: string | undefined
   /** The span, or a function that builds it only when a tracer backend will read it. */
   readonly span: string | (() => SpanSpec)
   /** Log annotations. Include `"seam.entry"`. Defaults to just that. */
@@ -77,9 +79,11 @@ export const observe = (entry: Entry, options: ObserveOptions) =>
 <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => {
   const observed = effect.pipe(
     // onError, not tapCause: it runs uninterruptibly, so a failure that raced a disconnect is still reported.
-    Effect.onError((cause) =>
-      isQuiet(cause) || options.expected?.(cause) === true ? Effect.void : report(entry, cause, options.log === true)
-    ),
+    Effect.onError((cause) => {
+      if (isQuiet(cause) || options.expected?.(cause) === true) return Effect.void
+      if (options.key !== undefined) hintMissingService(cause, options.key)
+      return report(entry, cause, options.log === true)
+    }),
     Effect.annotateLogs(options.annotations ?? { "seam.entry": entry }),
   )
   return whenTracing((tracing) => {
