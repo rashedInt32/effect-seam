@@ -41,19 +41,24 @@ export const cached = <Args extends ReadonlyArray<unknown>, A, E, R>(
       // seam call's own context: a fiber may resume in another request's.
       const snap = Option.isSome(request) ? snapshotOf(request.value) : undefined
       const slot = snap === undefined ? slotFor(...args) : snap(() => slotFor(...args))
-      const pending = slot.deferred
-      if (pending !== undefined) {
-        // The first caller was interrupted: run it again for this one.
-        return Effect.catchCause(
-          Deferred.await(pending),
-          (cause) => Cause.hasInterruptsOnly(cause) ? call(args) : Effect.failCause(cause),
-        )
-      }
-      const deferred = Deferred.makeUnsafe<A, E>()
-      slot.deferred = deferred
-      return Effect.onExit(f(...args), (exit) => {
-        if (Exit.hasInterrupts(exit)) slot.deferred = undefined
-        return Deferred.done(deferred, exit)
+      // Check, claim and arm the exit hook with no interrupt in between, so a
+      // claimed slot always completes and waiters never hang.
+      return Effect.uninterruptibleMask((restore) => {
+        const pending = slot.deferred
+        if (pending !== undefined) {
+          // The first caller was interrupted: run it again for this one.
+          return restore(Effect.catchCause(
+            Deferred.await(pending),
+            (cause) => Cause.hasInterruptsOnly(cause) ? call(args) : Effect.failCause(cause),
+          ))
+        }
+        const deferred = Deferred.makeUnsafe<A, E>()
+        slot.deferred = deferred
+        // suspend: a function that throws before returning its Effect still completes the slot.
+        return Effect.onExit(restore(Effect.suspend(() => f(...args))), (exit) => {
+          if (Exit.hasInterrupts(exit)) slot.deferred = undefined
+          return Deferred.done(deferred, exit)
+        })
       })
     })
   return (...args) => call(args)

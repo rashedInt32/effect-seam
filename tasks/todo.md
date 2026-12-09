@@ -61,3 +61,32 @@ Each bug gets a failing test first. typecheck and test run after every change. e
 ## Phase D: docs
 - [x] D1 Warn that request batching mixes callers' contexts.
 - [x] D2 Correct SPEC's note that Atom hydration can be thin.
+
+# Todo: V1.2, the 2026-12-09 code review
+
+Three independent reviews: modularity, simplification, quality. Each bug gets a failing test first. typecheck and test run after every change. e2e runs at the end of each batch.
+
+## Batch 1: bugs
+- [x] B1 Seam.cached: a function that throws before returning its Effect hangs later callers.
+- [ ] B2a Route body with no Content-Type answers 415 instead of parsing as JSON.
+- [ ] B2b Route form bodies from another site answer 403: Origin must match Host, as Next checks for actions.
+- [ ] B3 Dev check: a declared action error with a Defect, Unknown or Any field. Docs say every declared field reaches the client.
+- [ ] B4 A navigation no longer hides another defect in the same cause.
+- [ ] B5 maxBodySize must be a finite number of zero or more.
+- [ ] B6 FormData is checked with instanceof, so a fake one is plain input.
+- [ ] B7 Dev: a reload closes held event streams, so EventSource reconnects to the new runtime.
+- [ ] B8 fieldErrors survives fields named like Object.prototype keys.
+- [ ] B9 App.api is observed: handler defects reach ErrorReporter.
+- [ ] B10 A declared action error that fails to encode is reported (fixed by R2).
+
+## Batch 1: refactors
+- [ ] R4 Effect v4 built-ins: Service.use, Effect.failSync, Cause.findError, Effect.ignoreCause, Promise.finally.
+- [ ] R6 Dead code: Runtime.currentSlot, the unused ER parameter. ActionResult.success and failure are public.
+- [ ] R5 Named service sets per scope, shared Next export types, no Request and Cache type cycle.
+- [ ] R1 Input decoding moves to internal/decode.ts.
+- [ ] R2 Action failures become results inside the program.
+- [ ] R3 One runner for page, layout, component, fn and run. One D11 helper. One options-or-handler split.
+
+## Batch 2: refactors
+- [ ] R7 One drain primitive for slots and API mounts. Slot is opaque outside runtime.ts.
+- [ ] R8 One Host module is the only importer of #next/*.

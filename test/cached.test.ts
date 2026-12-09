@@ -77,6 +77,22 @@ describe("Seam.cached", () => {
     expect(runs).toBe(1)
   })
 
+  it("shares a throw that happens before the Effect exists, instead of hanging", async () => {
+    // Review B1: the slot was claimed before f ran, so a sync throw left it pending forever.
+    const load = Seam.cached((raw: string) => Effect.succeed(JSON.parse(raw) as unknown))
+    const App = Seam.make(Layer.empty)
+    const outcomes = await inRequest({}, async () => {
+      const settle = (p: Promise<unknown>) => p.then(() => "resolved", () => "rejected")
+      const first = await settle(App.run(load("{bad")))
+      const second = await Promise.race([
+        settle(App.run(load("{bad"))),
+        new Promise((resolve) => setTimeout(() => resolve("hung"), 500)),
+      ])
+      return [first, second]
+    })
+    expect(outcomes).toEqual(["rejected", "rejected"])
+  })
+
   it("reruns for a waiter when the first caller is interrupted", async () => {
     const { runs, load } = counted()
     const App = Seam.make(Layer.empty)
