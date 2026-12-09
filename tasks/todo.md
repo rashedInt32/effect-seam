@@ -85,7 +85,7 @@ Three independent reviews: modularity, simplification, quality. Each bug gets a 
 - [x] R5 Named service sets per scope, shared Next export types, no Request and Cache type cycle.
 - [x] R1 Input decoding moves to internal/decode.ts.
 - [x] R2 Action failures become results inside the program.
-- [ ] R3 One runner for page, layout, component, fn and run. One D11 helper. One options-or-handler split.
+- [x] R3 One runner for page, layout, component, fn and run. One D11 helper. One options-or-handler split.
 
 ## Batch 2: refactors
 - [ ] R7 One drain primitive for slots and API mounts. Slot is opaque outside runtime.ts.

@@ -508,35 +508,59 @@ const runExit = <A, E, R>(
       withRequestServices(effect, scope, snap, slot),
     ))
 
-const runOrThrow = async <A, E, R>(key: string, snap: Snapshot, effect: Effect.Effect<A, E, R>): Promise<A> => {
-  const exit = await runExit(key, snap, effect)
-  if (Exit.isSuccess(exit)) return exit.value
-  return throwFailure(exit.cause)
+/** An entry point's two call shapes: `(handler)` or `(options, handler)`. */
+const split = <O, H>(optionsOrHandler: O | H, maybeHandler: H | undefined): readonly [O, H] =>
+  maybeHandler === undefined ? [{} as O, optionsOrHandler as H] : [optionsOrHandler as O, maybeHandler]
+
+/**
+ * The `params` and `searchParams` an entry point declares, per SPEC D11. Each
+ * is awaited only when declared, since awaiting one makes the segment
+ * dynamic. The returned Effect decodes them, and a mismatch renders
+ * not-found. An undeclared one is `undefined`.
+ */
+const declaredProps = (options: { readonly params?: Codec | undefined; readonly searchParams?: Codec | undefined }) => {
+  const decodeParams = Decode.paramsDecoder(options.params, "params")
+  const decodeSearch = Decode.paramsDecoder(options.searchParams, "searchParams")
+  return async (props: { readonly params?: Promise<unknown>; readonly searchParams?: Promise<unknown> | undefined }) => {
+    const rawParams = options.params === undefined ? undefined : await props.params
+    const rawSearch = options.searchParams === undefined ? undefined : await props.searchParams
+    return Effect.gen(function*() {
+      const params = options.params === undefined ? undefined : yield* decodeParams(rawParams ?? {})
+      const searchParams = options.searchParams === undefined ? undefined : yield* decodeSearch(rawSearch ?? {})
+      return { params, searchParams }
+    })
+  }
 }
 
 /** @internal */
 export const makeApp = <R>(key: string): App<R> => {
+  /**
+   * The runner for an entry point that renders: its span and failure report,
+   * then Next's behavior for a failure. Take the snapshot before any await.
+   */
+  const renderer = (entry: "page" | "layout" | "component" | "fn" | "run") => {
+    const observed = observe(entry, { key, span: `seam.${entry}` })
+    return async <A, E, R2>(snap: Snapshot, effect: Effect.Effect<A, E, R2>): Promise<A> => {
+      const exit = await runExit(key, snap, observed(effect))
+      return Exit.isSuccess(exit) ? exit.value : throwFailure(exit.cause)
+    }
+  }
+  const renderPage = renderer("page")
+  const renderLayout = renderer("layout")
+  const renderComponent = renderer("component")
+  const renderFn = renderer("fn")
+  const renderRun = renderer("run")
+
   const page = (
     optionsOrHandler: PageOptions | Handler<any, ReactNode, unknown, unknown>,
     maybeHandler?: Handler<any, ReactNode, unknown, unknown>,
   ) => {
-    const [options, handler] = maybeHandler === undefined
-      ? [{} as PageOptions, optionsOrHandler as Handler<any, ReactNode, unknown, unknown>]
-      : [optionsOrHandler as PageOptions, maybeHandler]
-    const decodeParams = Decode.paramsDecoder(options.params, "params")
-    const decodeSearch = Decode.paramsDecoder(options.searchParams, "searchParams")
+    const [options, handler] = split<PageOptions, Handler<any, ReactNode, unknown, unknown>>(optionsOrHandler, maybeHandler)
+    const declared = declaredProps(options)
     return async (props: NextPageProps): Promise<ReactNode> => {
       const snap = snapshot()
-      const rawParams = options.params === undefined ? undefined : await props.params
-      const rawSearch = options.searchParams === undefined ? undefined : await props.searchParams
-      const program = Effect.gen(function*() {
-        const params = options.params === undefined ? undefined : yield* decodeParams(rawParams ?? {})
-        const searchParams = options.searchParams === undefined
-          ? undefined
-          : yield* decodeSearch(rawSearch ?? {})
-        return yield* toEffect(handler, { params, searchParams })
-      }).pipe(observe("page", { key, span: "seam.page" }))
-      return runOrThrow(key, snap, program)
+      const decoded = await declared(props)
+      return renderPage(snap, Effect.flatMap(decoded, (pageProps) => toEffect(handler, pageProps)))
     }
   }
 
@@ -544,21 +568,20 @@ export const makeApp = <R>(key: string): App<R> => {
     optionsOrHandler: LayoutOptions | Handler<any, ReactNode, unknown, unknown>,
     maybeHandler?: Handler<any, ReactNode, unknown, unknown>,
   ) => {
-    const [options, handler] = maybeHandler === undefined
-      ? [{} as LayoutOptions, optionsOrHandler as Handler<any, ReactNode, unknown, unknown>]
-      : [optionsOrHandler as LayoutOptions, maybeHandler]
-    const decodeParams = Decode.paramsDecoder(options.params, "params")
+    const [options, handler] = split<LayoutOptions, Handler<any, ReactNode, unknown, unknown>>(optionsOrHandler, maybeHandler)
+    const declared = declaredProps({ params: options.params })
     const slots = (options.slots ?? []).filter((name) => name !== "params" && name !== "children")
     return async (props: NextLayoutProps): Promise<ReactNode> => {
       const snap = snapshot()
-      const rawParams = options.params === undefined ? undefined : await props.params
-      const program = Effect.gen(function*() {
-        const params = options.params === undefined ? undefined : yield* decodeParams(rawParams ?? {})
-        const layoutProps: Record<string, unknown> = { params, children: props.children }
-        for (const name of slots) layoutProps[name] = props[name]
-        return yield* toEffect(handler, layoutProps)
-      }).pipe(observe("layout", { key, span: "seam.layout" }))
-      return runOrThrow(key, snap, program)
+      const decoded = await declared(props)
+      return renderLayout(
+        snap,
+        Effect.flatMap(decoded, ({ params }) => {
+          const layoutProps: Record<string, unknown> = { params, children: props.children }
+          for (const name of slots) layoutProps[name] = props[name]
+          return toEffect(handler, layoutProps)
+        }),
+      )
     }
   }
 
@@ -566,9 +589,7 @@ export const makeApp = <R>(key: string): App<R> => {
     optionsOrHandler: ActionOptions | Handler<any, unknown, unknown, unknown>,
     maybeHandler?: Handler<any, unknown, unknown, unknown>,
   ) => {
-    const [options, handler] = maybeHandler === undefined
-      ? [{} as ActionOptions, optionsOrHandler as Handler<any, unknown, unknown, unknown>]
-      : [optionsOrHandler as ActionOptions, maybeHandler]
+    const [options, handler] = split<ActionOptions, Handler<any, unknown, unknown, unknown>>(optionsOrHandler, maybeHandler)
     const declared = (options.errors ?? []).map((schema) => ({ fields: schema.fields, struct: Schema.Struct(schema.fields) }))
     if (Runtime.currentMode() === "development") {
       for (const { fields } of declared) {
@@ -641,9 +662,7 @@ export const makeApp = <R>(key: string): App<R> => {
     optionsOrHandler: RouteOptions | Effect.Effect<Response, unknown, unknown> | RouteFn,
     maybeHandler?: Effect.Effect<Response, unknown, unknown> | RouteFn,
   ) => {
-    const isOptions = maybeHandler !== undefined
-    const options = (isOptions ? optionsOrHandler : {}) as RouteOptions
-    const handler = (isOptions ? maybeHandler : optionsOrHandler) as Effect.Effect<Response, unknown, unknown> | RouteFn
+    const [options, handler] = split<RouteOptions, Effect.Effect<Response, unknown, unknown> | RouteFn>(optionsOrHandler, maybeHandler)
     const decodeParams = Decode.paramsDecoder(options.params, "params")
     const decodeSearch = options.searchParams === undefined ? undefined : Decode.queryDecoder(options.searchParams)
     const decodeBody = options.body === undefined ? undefined : Decode.inputDecoder(options.body)
@@ -711,61 +730,23 @@ export const makeApp = <R>(key: string): App<R> => {
     }
   }
 
-  const component = (handler: Handler<unknown, ReactNode, unknown, unknown>) => (props: unknown): Promise<ReactNode> => {
-    const snap = snapshot()
-    return runOrThrow(
-      key,
-      snap,
-      toEffect(handler, props).pipe(
-        observe("component", { key, span: "seam.component" }),
-      ),
-    )
-  }
+  const component = (handler: Handler<unknown, ReactNode, unknown, unknown>) => (props: unknown): Promise<ReactNode> =>
+    renderComponent(snapshot(), toEffect(handler, props))
 
-  const run = <A, E, R2>(effect: Effect.Effect<A, E, R2>): Promise<A> => {
-    const snap = snapshot()
-    return runOrThrow(
-      key,
-      snap,
-      effect.pipe(observe("run", { key, span: "seam.run" })),
-    )
-  }
+  const run = <A, E, R2>(effect: Effect.Effect<A, E, R2>): Promise<A> => renderRun(snapshot(), effect)
 
-  const fn = (
-    optionsOrHandler: PageOptions | ((...args: ReadonlyArray<unknown>) => Effect.Effect<unknown, unknown, unknown>),
-    maybeHandler?: (props: unknown, ...rest: ReadonlyArray<unknown>) => Effect.Effect<unknown, unknown, unknown>,
-  ) => {
-    if (typeof optionsOrHandler === "function") {
-      const handler = optionsOrHandler
-      return (...args: ReadonlyArray<unknown>): Promise<unknown> => {
-        const snap = snapshot()
-        return runOrThrow(
-          key,
-          snap,
-          Effect.suspend(() => handler(...args)).pipe(
-            observe("fn", { key, span: "seam.fn" }),
-          ),
-        )
-      }
+  type FnHandler = (...args: ReadonlyArray<any>) => Effect.Effect<unknown, unknown, unknown>
+  const fn = (optionsOrHandler: PageOptions | FnHandler, maybeHandler?: FnHandler) => {
+    const [options, handler] = split<PageOptions, FnHandler>(optionsOrHandler, maybeHandler)
+    // Without options every argument passes through as is.
+    if (maybeHandler === undefined) {
+      return (...args: ReadonlyArray<unknown>): Promise<unknown> => renderFn(snapshot(), Effect.suspend(() => handler(...args)))
     }
-    const options = optionsOrHandler
-    const handler = maybeHandler!
-    const decodeParams = Decode.paramsDecoder(options.params, "params")
-    const decodeSearch = Decode.paramsDecoder(options.searchParams, "searchParams")
+    const declared = declaredProps(options)
     return async (props: NextFnProps, ...rest: ReadonlyArray<unknown>): Promise<unknown> => {
       const snap = snapshot()
-      const rawParams = options.params === undefined ? undefined : await props.params
-      const rawSearch = options.searchParams === undefined ? undefined : await props.searchParams
-      const program = Effect.gen(function*() {
-        const params = options.params === undefined ? undefined : yield* decodeParams(rawParams ?? {})
-        const searchParams = options.searchParams === undefined ? undefined : yield* decodeSearch(rawSearch ?? {})
-        return yield* handler({ ...props, params, searchParams }, ...rest)
-      })
-      return runOrThrow(
-        key,
-        snap,
-        program.pipe(observe("fn", { key, span: "seam.fn" })),
-      )
+      const decoded = await declared(props)
+      return renderFn(snap, Effect.flatMap(decoded, (fnProps) => handler({ ...props, ...fnProps }, ...rest)))
     }
   }
 
