@@ -150,4 +150,6 @@ Import from `effect-seam/client` in client components.
 
 | Name | What |
 | --- | --- |
-| `Form.File` | a schema for a `File` field in form data. Use it instead of `Schema.File` |
+| `Form.File` | a schema for a `File` field in form data. Use it instead of `Schema.File`. A file input with no file chosen fails |
+| `Form.Checkbox` | a checkbox: `true` when posted, `false` when missing |
+| `Form.Optional(schema)` | a field the user may leave empty: missing, `""` or an untouched file input decode to `undefined` |

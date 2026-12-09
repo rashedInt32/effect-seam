@@ -173,7 +173,7 @@ The full port is in `e2e/fixture`, with checks for every path.
 - **`Nav.forbidden` and `Nav.unauthorized`** need `experimental: { authInterrupts: true }` in `next.config`.
 - **Recover with `catchTag`.** A catch-all `Effect.catch` also catches navigation. Re-fail values where `Nav.isNavigation(error)` holds.
 - **`"use server"` files export only actions.** Next.js registers every export there as an action, so keep schemas and programs in `lib/`.
-- **File fields use `Form.File`**, not `Schema.File`, so a form post passes the `File` through.
+- **Form fields browsers send in their own way.** Use `Form.File` for files, not `Schema.File`. Use `Form.Checkbox` for checkboxes and `Form.Optional(schema)` for fields the user may leave empty.
 - **Client components import `effect-seam/client`.** The main entry is server code.
 - **Two apps in one process** each need a key: `Seam.make(AdminLive, { key: "admin" })`.
 

@@ -43,7 +43,7 @@ Each bug gets a failing test first. typecheck and test run after every change. e
 - [x] B1 App.route decodes searchParams and body, with a 400 InvalidInput and a body size cap.
 - [x] B2 A span and log annotations per entry point, traceparent for routes and actions, ErrorReporter and logError for failures.
 - [x] B3 effect-seam/testing: SeamTest.page, action and route with a fake request.
-- [ ] B4 Form.Checkbox and Form.Optional. An untouched file input counts as absent.
+- [x] B4 Form.Checkbox and Form.Optional. An untouched file input counts as absent.
 - [ ] B5 App.component for async server components.
 - [ ] B6 App.fn with a params schema, for metadata and image routes.
 - [ ] B7 Typed cache helpers: updateTag and refresh in actions only, revalidatePath and revalidateTag in actions and routes.

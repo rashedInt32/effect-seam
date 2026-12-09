@@ -29,15 +29,19 @@ When the browser posts a form, the input is a `FormData`. seam decodes it with y
 - Fields decode from strings. `Schema.Int` accepts `"3"`.
 - Nested fields use bracket names, like `address[zip]` or `tags[0]`.
 - An array field takes one value or many. One checked box named `tags` still decodes as `["a"]`.
-- File fields use `Form.File`, not `Schema.File`:
 
-```ts
-import { Form } from "effect-seam"
+Browsers send some fields in their own way. `Form` has a schema for each:
 
-const Upload = Schema.Struct({ title: Schema.String, avatar: Form.File })
-```
+| Field | The browser sends | Use |
+| --- | --- | --- |
+| checkbox | its value when checked, nothing when not | `Form.Checkbox`, a `boolean` |
+| text input left empty | `""` | `Form.Optional(schema)`, which gives `undefined` |
+| file input | a `File` | `Form.File`, not `Schema.File` |
+| file input with no file chosen | an empty file with no name | `Form.Optional(Form.File)`, which gives `undefined` |
 
-`Form.File` only proves the field is a file. Check its `type` and `size` in your handler before you store it.
+<<< @/snippets/actions/profile-schema.ts
+
+A required `Form.File` rejects a file input with no file chosen. `Form.File` only proves the field is a file. Check its `type` and `size` in your handler before you store it.
 
 ## Call it three ways
 

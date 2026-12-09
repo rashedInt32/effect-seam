@@ -6,7 +6,7 @@ import { describe, expect, expectTypeOf, it } from "@effect/vitest"
 import { Context, Effect, Layer, Schema } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { type ReactNode, useActionState } from "react"
-import { ActionResult, Seam } from "../src/index.ts"
+import { ActionResult, Form, Seam } from "../src/index.ts"
 
 class Jobs extends Context.Service<Jobs, { readonly count: Effect.Effect<number> }>()("types/Jobs") {}
 class Missing extends Context.Service<Missing, { readonly x: number }>()("types/Missing") {}
@@ -128,6 +128,14 @@ const typeChecks = () => {
     expectTypeOf(searchParams).toEqualTypeOf<undefined>()
     return Effect.succeed(new Response())
   })
+
+  // Form fields type as the browser sends them, decoded.
+  const Fields = Schema.Struct({ agree: Form.Checkbox, age: Form.Optional(Schema.Int), avatar: Form.Optional(Form.File) })
+  expectTypeOf<typeof Fields.Type>().toEqualTypeOf<{
+    readonly agree: boolean
+    readonly age?: number | undefined
+    readonly avatar?: File | undefined
+  }>()
 }
 
 describe("types", () => {

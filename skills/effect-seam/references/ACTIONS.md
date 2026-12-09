@@ -43,7 +43,11 @@ export const submitJob = App.action(
 Options, all optional:
 
 - `input` decodes the argument. A `FormData` goes through `Schema.fromFormData`, so fields decode from strings (`Schema.Int` accepts `"3"`) and nested fields use bracket names (`address[zip]`). An array field accepts a single value, so one checked box still decodes into an array. A mismatch returns `InvalidInput` listing up to 100 issues, or only the first issue when the input holds more than 1,000 values.
-- File fields use `Form.File` from `effect-seam/client` (or the main entry), not `Schema.File`: `Schema.Struct({ title: Schema.String, avatar: Form.File })`.
+- `Form` (from `effect-seam/client` or the main entry) has schemas for fields browsers send in their own way:
+  - `Form.File` for a file field, not `Schema.File`. It rejects a file input with no file chosen.
+  - `Form.Checkbox` for a checkbox: `true` when posted, `false` when the field is missing.
+  - `Form.Optional(schema)` for a field the user may leave empty: a missing field or `""` gives `undefined`, and so does an untouched file input under `Form.Optional(Form.File)`.
+  - Example: `Schema.Struct({ age: Form.Optional(Schema.Int), newsletter: Form.Checkbox, avatar: Form.Optional(Form.File) })`.
 - `errors` lists the `Schema.TaggedError` classes the browser receives as typed values.
 - `output` encodes the success value before it crosses to the browser. Plain data needs none. Use it when the value holds class instances such as `Option` or `DateTime`, which React cannot serialize. The browser then sees the encoded form.
 
