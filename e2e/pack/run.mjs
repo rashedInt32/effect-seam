@@ -46,7 +46,7 @@ try {
   const tarball = join(work, packed.filename)
   const files = packed.files.map((f) => f.path)
   info(`${packed.filename}: ${files.length} files, ${(packed.size / 1024).toFixed(1)} kB packed`)
-  const required = ["dist/index.js", "dist/index.d.ts", "dist/client.js", "dist/client.d.ts", "README.md", "skills/seam/SKILL.md"]
+  const required = ["dist/index.js", "dist/index.d.ts", "dist/client.js", "dist/client.d.ts", "README.md", "skills/effect-seam/SKILL.md"]
   const missing = required.filter((f) => !files.includes(f))
   const stray = files.filter((f) => /^(test|e2e|tasks)\//.test(f))
   check("18", "tarball holds dist, README and the skill, and no tests", missing.length === 0 && stray.length === 0,

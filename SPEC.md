@@ -288,7 +288,7 @@ e2e/
   fixture/         Next 16 app on seam, ports the next-effect job pipeline
   run.mjs          harness: every e2e Success Criterion
   pack/            tarball smoke test
-skills/seam/       agent skill, symlinked into ~/.claude/skills/seam
+skills/effect-seam/ agent skill, symlinked into ~/.claude/skills/effect-seam
 SPEC.md  GRILL.md  README.md
 tasks/plan.md  tasks/todo.md
 ```
@@ -399,7 +399,7 @@ API, shape and docs:
     `runtime.runPromise`. Measured over 200 production requests.
 21. The fixture ports next-effect's job pipeline with no `any`, no input casts
     and a decoded request body. The README shows the before and after.
-22. The agent skill exists at `skills/seam/SKILL.md` with references. A fresh
+22. The agent skill exists at `skills/effect-seam/SKILL.md` with references. A fresh
     agent given only the skill writes a working page, action and route on the
     first try in the fixture.
 

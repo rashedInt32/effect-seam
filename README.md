@@ -192,11 +192,11 @@ it.effect("greets the caller", () =>
 
 ## For coding agents
 
-The package ships an agent skill, shaped like the `effect` skill, in `skills/seam`. Link it into your agent's skills folder:
+The package ships an agent skill, shaped like the `effect` skill, in `skills/effect-seam`. Link it into your agent's skills folder:
 
 ```sh
 mkdir -p .claude/skills
-ln -s ../../node_modules/effect-seam/skills/seam .claude/skills/seam
+ln -s ../../node_modules/effect-seam/skills/effect-seam .claude/skills/effect-seam
 ```
 
 ## Status

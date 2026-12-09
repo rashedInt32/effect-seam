@@ -1,5 +1,5 @@
 ---
-name: seam
+name: effect-seam
 description: |
   Writing Next.js App Router code as Effect v4 programs with seam (`effect-seam`). Use when code imports `effect-seam`, or when wiring Effect into Next.js pages, layouts, server actions, route handlers or an HttpApi.
 license: MIT

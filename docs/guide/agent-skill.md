@@ -1,6 +1,6 @@
 # Coding agents
 
-seam ships an agent skill inside the package, in `skills/seam`. It teaches coding agents such as Claude Code to write seam code the way these docs describe.
+seam ships an agent skill inside the package, in `skills/effect-seam`. It teaches coding agents such as Claude Code to write seam code the way these docs describe.
 
 ## Why it exists
 
@@ -28,7 +28,7 @@ The skill comes with the package, so its version always matches your seam versio
 
 ```sh
 mkdir -p .claude/skills
-ln -s ../../node_modules/effect-seam/skills/seam .claude/skills/seam
+ln -s ../../node_modules/effect-seam/skills/effect-seam .claude/skills/effect-seam
 ```
 
 Commit the link. Everyone on the team, and every agent, then gets the same skill.
@@ -36,7 +36,7 @@ Commit the link. Everyone on the team, and every agent, then gets the same skill
 Claude Code loads skills from `.claude/skills/` on its own. It uses this one when your code imports `effect-seam`, or when you ask it to wire Effect into a page, action or route.
 
 ::: tip Pair it with the effect skill
-The seam skill covers only the boundary with Next.js. For services, layers, schemas and streams, give the agent an Effect skill too.
+The effect-seam skill covers only the boundary with Next.js. For services, layers, schemas and streams, give the agent an Effect skill too.
 :::
 
 ## How I tested it
