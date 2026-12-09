@@ -278,10 +278,19 @@ const toEffect = <Props, A, E, R>(handler: Handler<Props, A, E, R>, props: Props
 const notFoundOnError = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, Nav.Navigation, R> =>
   Effect.catch(effect, () => Nav.notFound)
 
-const decodeParams = (schema: Codec | undefined, raw: unknown): Effect.Effect<unknown, Nav.Navigation> =>
-  schema === undefined
-    ? Effect.succeed(raw)
-    : notFoundOnError(Schema.decodeUnknownEffect(Schema.toCodecStringTree(schema))(raw))
+/**
+ * Reads a schema from strings, the way URLs and forms carry values. A single
+ * value also fills an array field, since `?tag=a` and one checked box send no
+ * array. Plain data keeps the schema as written.
+ */
+const fromStrings = (schema: Codec): Codec => Schema.toCodecArrayFromSingle(Schema.toCodecStringTree(schema))
+
+/** Decodes params or searchParams, with a 404 on a mismatch. Built once per entry point. */
+const paramsDecoder = (schema: Codec | undefined): (raw: unknown) => Effect.Effect<unknown, Nav.Navigation> => {
+  if (schema === undefined) return Effect.succeed
+  const decode = Schema.decodeUnknownEffect(fromStrings(schema))
+  return (raw) => notFoundOnError(decode(raw))
+}
 
 const isFormData = (u: unknown): u is FormData =>
   (typeof FormData !== "undefined" && u instanceof FormData) ||
@@ -342,7 +351,7 @@ const hasAtMostValues = (raw: unknown, limit: number): boolean => {
 /** Decoders for one action's input, built once when the action is defined. */
 const inputDecoder = (schema: Codec) => {
   const forData = schema
-  const forForm = Schema.fromFormData(Schema.toCodecStringTree(schema))
+  const forForm = Schema.fromFormData(fromStrings(schema))
   const decoders = (codec: Codec) => ({
     first: Schema.decodeUnknownEffect(codec, { errors: "first" }),
     all: Schema.decodeUnknownExit(codec, { errors: "all" }),
@@ -395,15 +404,17 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
     const [options, handler] = maybeHandler === undefined
       ? [{} as PageOptions, optionsOrHandler as Handler<any, ReactNode, unknown, unknown>]
       : [optionsOrHandler as PageOptions, maybeHandler]
+    const decodeParams = paramsDecoder(options.params)
+    const decodeSearch = paramsDecoder(options.searchParams)
     return async (props: NextPageProps): Promise<ReactNode> => {
       const snap = snapshot()
       const rawParams = await props.params
       const rawSearch = options.searchParams === undefined ? undefined : await props.searchParams
       const program = Effect.gen(function*() {
-        const params = yield* decodeParams(options.params, rawParams ?? {})
+        const params = yield* decodeParams(rawParams ?? {})
         const searchParams = options.searchParams === undefined
           ? undefined
-          : yield* decodeParams(options.searchParams, rawSearch ?? {})
+          : yield* decodeSearch(rawSearch ?? {})
         return yield* toEffect(handler, { params, searchParams })
       }).pipe(Effect.provideService(RequestContext, liveRequestContext(snap)))
       return runOrThrow(key, program)
@@ -417,11 +428,12 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
     const [options, handler] = maybeHandler === undefined
       ? [{} as PageOptions, optionsOrHandler as Handler<any, ReactNode, unknown, unknown>]
       : [optionsOrHandler as PageOptions, maybeHandler]
+    const decodeParams = paramsDecoder(options.params)
     return async (props: NextLayoutProps): Promise<ReactNode> => {
       const snap = snapshot()
       const rawParams = await props.params
       const program = Effect.gen(function*() {
-        const params = yield* decodeParams(options.params, rawParams ?? {})
+        const params = yield* decodeParams(rawParams ?? {})
         return yield* toEffect(handler, { params, children: props.children })
       }).pipe(Effect.provideService(RequestContext, liveRequestContext(snap)))
       return runOrThrow(key, program)
@@ -480,11 +492,12 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
     const isOptions = maybeHandler !== undefined
     const options = (isOptions ? optionsOrHandler : {}) as PageOptions
     const handler = (isOptions ? maybeHandler : optionsOrHandler) as Effect.Effect<Response, unknown, unknown> | RouteFn
+    const decodeParams = paramsDecoder(options.params)
     return async (request: Request, context?: NextRouteContext): Promise<Response> => {
       const snap = snapshot()
       const rawParams = await context?.params
       const program = Effect.gen(function*() {
-        const params = yield* decodeParams(options.params, rawParams ?? {})
+        const params = yield* decodeParams(rawParams ?? {})
         return yield* (Effect.isEffect(handler) ? handler : Effect.suspend(() => handler(request, { params })))
       }).pipe(
         Effect.provideService(RequestContext, liveRequestContext(snap)),

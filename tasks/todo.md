@@ -33,7 +33,7 @@ Each bug gets a failing test first. typecheck and test run after every change. e
 - [x] A2 App.api: a routes layer that fails to build is evicted and rebuilt on the next request.
 - [x] A3 Dev: HEAD and aborted requests release the body hold.
 - [x] A4 App.api: provideMerge, so the app tracer and logger see the HTTP span and access log.
-- [ ] A5 A single value decodes into an array field, in forms and search params.
+- [x] A5 A single value decodes into an array field, in forms and search params.
 - [ ] A6 Dev API retirement keys on the route's static prefix, not the full path.
 - [ ] A7 Dev: log the schema issue before a params or searchParams 404.
 - [ ] A8 Layouts pass parallel-route slots, typed through a `slots` option.

@@ -322,3 +322,33 @@ describe("an API mounted on an app with its own tracer and logger", () => {
     expect(logs.some((line) => line.includes("Sent HTTP response"))).toBe(true)
   })
 })
+
+// Audit A5: a single value for an array field failed with "Expected array" in
+// actions, and gave a 404 for `?tag=a` on a page.
+describe("a single value for an array field", () => {
+  const Tags = Schema.Struct({ tag: Schema.Array(Schema.String), n: Schema.optional(Schema.Array(Schema.Int)) })
+
+  it("decodes from a form post", async () => {
+    const App = Seam.make(GreeterLive)
+    const save = App.action({ input: Tags }, (input) => Effect.succeed(input))
+    const form = new FormData()
+    form.append("tag", "a")
+    form.append("n", "3")
+    const state = await inRequest({}, () => save(ActionResult.initial, form))
+    expect(state).toEqual({ _tag: "Success", value: { tag: ["a"], n: [3] } })
+  })
+
+  it("decodes from search params", async () => {
+    const App = Seam.make(GreeterLive)
+    const Page = App.page({ searchParams: Tags }, ({ searchParams }) => Effect.succeed(searchParams.tag.join(",")))
+    const html = await inRequest({}, () => Page({ params: Promise.resolve({}), searchParams: Promise.resolve({ tag: "a" }) }))
+    expect(html).toBe("a")
+  })
+
+  it("still needs an array in plain data", async () => {
+    const App = Seam.make(GreeterLive)
+    const save = App.action({ input: Tags }, (input) => Effect.succeed(input))
+    const state = await inRequest({}, () => save({ tag: "a" } as never))
+    expect(state).toMatchObject({ _tag: "Failure", error: { _tag: "InvalidInput" } })
+  })
+})

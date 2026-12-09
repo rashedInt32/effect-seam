@@ -23,6 +23,7 @@ Next.js gives you strings. Your schema decodes from that string form.
 - `Schema.Int` accepts `"42"` and gives you `42`.
 - `Schema.Literals(["open", "closed"])` accepts either word.
 - A catch-all segment `[...slug]` decodes with `Schema.Array(Schema.String)`.
+- An array query key takes one value or many. `?tag=a` and `?tag=a&tag=b` both decode with `Schema.Array(Schema.String)`.
 - Mark optional query keys with `Schema.optional`.
 - A value that fails its schema renders the nearest `not-found.tsx`. A bad URL is a 404, never a crash.
 

@@ -28,6 +28,7 @@ When the browser posts a form, the input is a `FormData`. seam decodes it with y
 
 - Fields decode from strings. `Schema.Int` accepts `"3"`.
 - Nested fields use bracket names, like `address[zip]` or `tags[0]`.
+- An array field takes one value or many. One checked box named `tags` still decodes as `["a"]`.
 - File fields use `Form.File`, not `Schema.File`:
 
 ```ts

@@ -32,6 +32,7 @@ export default App.page(Effect.gen(function*() {
 
 - Both arrive as strings. The schema decodes from that string form, so `Schema.Int` accepts `"42"` and `Schema.Literals(["open", "closed"])` accepts either word.
 - A catch-all segment `[...slug]` decodes with `Schema.Array(Schema.String)`.
+- An array query key takes one value or many: `?tag=a` decodes with `Schema.Array(Schema.String)` too.
 - Mark optional query keys with `Schema.optional`.
 - A value that fails its schema renders the nearest `not-found`. Bad URLs are a 404, never a crash.
 - Declaring `searchParams` makes the page dynamic.
