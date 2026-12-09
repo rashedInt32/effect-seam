@@ -25,6 +25,6 @@ An Effect v4 adapter for the Next.js App Router. `SPEC.md` is the contract: deci
   - A bare `next/navigation` import breaks vitest for users. A `.js` import breaks Turbopack route handlers.
 - Route exports take a required context argument. Next's generated route types reject one that is optional or admits `undefined`.
 - `e2e/fixture` compiles seam from `../../src` through tsconfig `paths`, and shares the repo's `node_modules`.
-- The e2e harness edits `lib/version.ts` and `app/probe/page.tsx` in the fixture, then restores them. Edit fixture files only while no e2e run is going.
+- The e2e harness edits `lib/version.ts`, `lib/api.ts` and `app/probe/page.tsx` in the fixture, then restores them. Edit fixture files only while no e2e run is going.
 - `next dev` regenerates `e2e/fixture/AGENTS.md`. It is committed on purpose.
 - The fixture's notes feature (`lib/notes.ts`, `app/notes/`, `app/api/notes/`) was written by a fresh agent from the skill alone, for criterion 22. Leave it as written.

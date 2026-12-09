@@ -129,15 +129,20 @@ export const withSlot = async <A>(key: string, f: (slot: Slot, runtime: AnyRunti
 /**
  * In dev, holds the slot until a response body finishes, so a reload never
  * disposes the runtime under a live stream. Production never replaces a
- * runtime, so it returns the response untouched.
+ * runtime, so it returns the response untouched. `onDone` runs once, when
+ * the hold ends, or at once when there is nothing to hold.
  */
-export const holdForBody = (slot: Slot, response: Response): Response => {
-  if (currentMode() === "production" || response.body === null) return response
+export const holdForBody = (slot: Slot, response: Response, onDone?: () => void): Response => {
+  if (currentMode() === "production" || response.body === null) {
+    onDone?.()
+    return response
+  }
   slot.inflight++
   let held = true
   const release = () => {
     if (!held) return
     held = false
+    onDone?.()
     slot.inflight--
     if (slot.retired && slot.inflight === 0) void disposeSlot(slot)
   }

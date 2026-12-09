@@ -2,7 +2,8 @@
  * Regression tests for the pre-release review. Each block names the finding.
  */
 import { afterEach, describe, expect, it, vi } from "@effect/vitest"
-import { Context, Effect, Layer, Schema } from "effect"
+import { Context, Deferred, Effect, Layer, Schema, Stream } from "effect"
+import { HttpRouter, HttpServerResponse } from "effect/http"
 import * as Runtime from "../src/internal/runtime.ts"
 import { ActionResult, Form, Seam } from "../src/index.ts"
 import { cookieDeletes, inRequest } from "./helpers.ts"
@@ -156,5 +157,70 @@ describe("an aborted route", () => {
     expect((await pending).status).toBe(499)
     expect(spy).not.toHaveBeenCalled()
     spy.mockRestore()
+  })
+})
+
+describe("finding 9: a routes-only edit in dev", () => {
+  const enc = (text: string) => new TextEncoder().encode(text)
+
+  const routesFor = (events: Array<string>, label: string, body?: Stream.Stream<Uint8Array>) =>
+    Layer.merge(
+      HttpRouter.add("GET", "/*", body ? HttpServerResponse.stream(body) : HttpServerResponse.text(label)),
+      Layer.effectDiscard(Effect.gen(function*() {
+        events.push(`build ${label}`)
+        yield* Effect.addFinalizer(() => Effect.sync(() => events.push(`dispose ${label}`)))
+      })),
+    )
+
+  const get = (handler: (request: Request) => Promise<Response>, path: string) =>
+    inRequest({}, () => handler(new Request(`http://x${path}`)))
+
+  it("disposes the old API handler once the new one serves the same path", async () => {
+    const events: Array<string> = []
+    const App = Seam.make(GreeterLive, { key: "api-edit" })
+    const before = App.api(routesFor(events, "a"))
+    expect(await (await get(before.GET, "/v1/hello")).text()).toBe("a")
+    const after = App.api(routesFor(events, "b"))
+    expect(await (await get(after.GET, "/v1/hello")).text()).toBe("b")
+    await vi.waitFor(() => expect(events).toEqual(["build a", "build b", "dispose a"]))
+  })
+
+  it("keeps two mounts that serve different paths", async () => {
+    const events: Array<string> = []
+    const App = Seam.make(GreeterLive, { key: "api-two" })
+    const one = App.api(routesFor(events, "a"))
+    const two = App.api(routesFor(events, "b"))
+    await get(one.GET, "/v1/hello")
+    await get(two.GET, "/admin/hello")
+    await get(one.GET, "/v1/hello")
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(events).toEqual(["build a", "build b"])
+  })
+
+  it("never lets an older mount retire a newer one", async () => {
+    const events: Array<string> = []
+    const App = Seam.make(GreeterLive, { key: "api-order" })
+    const older = App.api(routesFor(events, "a"))
+    const newer = App.api(routesFor(events, "b"))
+    await get(newer.GET, "/v1/hello")
+    await get(older.GET, "/v1/hello")
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(events).toEqual(["build b", "build a"])
+  })
+
+  it("holds the old handler until its streaming body ends", async () => {
+    const events: Array<string> = []
+    const gate = Effect.runSync(Deferred.make<void>())
+    const body = Stream.make(enc("a")).pipe(Stream.concat(Stream.fromEffect(Deferred.await(gate).pipe(Effect.as(enc("b"))))))
+    const App = Seam.make(GreeterLive, { key: "api-stream" })
+    const before = App.api(routesFor(events, "a", body))
+    const streaming = await get(before.GET, "/v1/hello")
+    const after = App.api(routesFor(events, "b"))
+    await get(after.GET, "/v1/hello")
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(events).toEqual(["build a", "build b"])
+    Effect.runSync(Deferred.succeed(gate, undefined))
+    expect(await streaming.text()).toBe("ab")
+    await vi.waitFor(() => expect(events).toEqual(["build a", "build b", "dispose a"]))
   })
 })

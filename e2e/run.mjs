@@ -30,6 +30,8 @@ const versionFile = join(fixture, "lib/version.ts")
 const setVersion = (v) => writeFileSync(versionFile, `export const VERSION = "${v}"\n`)
 const pageFile = join(fixture, "app/probe/page.tsx")
 const pageSource = readFileSync(pageFile, "utf8")
+const apiFile = join(fixture, "lib/api.ts")
+const apiSource = readFileSync(apiFile, "utf8")
 
 class Server {
   constructor(scenario, mode, bundler = "turbopack") {
@@ -279,7 +281,24 @@ const devScenario = async (scenario, bundler) => {
     const bg = server.events().filter((e) => e.ev === "bg-fetch" || e.ev === "bg-fetch-error")
     check(scenario, "16", "background fetch after the first request works",
       bg.length > 0 && bg.every((e) => e.ev === "bg-fetch" && e.status === 200), `${bg.length} background fetches`)
+    // A routes-only edit: the new API handler takes over and the old one is disposed.
+    server.mark("api1")
+    const api1 = await server.get("/v1/probe/hello")
+    await wait(1200)
+    writeFileSync(apiFile, apiSource + "\n// touched by e2e\n")
+    await wait(2500)
+    const api2 = await server.get("/v1/probe/hello")
+    await wait(1000)
+    server.mark("api-end")
+    const apiEvents = between(server.events(), "api1", "api-end")
+    const apiBuilt = apiEvents.filter((e) => e.ev === "api-build").map((e) => e.id)
+    const apiDisposed = apiEvents.filter((e) => e.ev === "api-dispose").map((e) => e.id)
+    const apiAlive = apiBuilt.filter((id) => !apiDisposed.includes(id))
+    check(scenario, "17", "a routes-only edit disposes the old API handler",
+      api1.status === 200 && api2.status === 200 && apiBuilt.length === 2 && apiAlive.length === 1 && apiAlive[0] === apiBuilt[1],
+      `http=${api1.status},${api2.status} built=${apiBuilt.join(",")} disposed=${apiDisposed.join(",")}`)
   } finally {
+    writeFileSync(apiFile, apiSource)
     writeFileSync(pageFile, pageSource)
     setVersion("v1")
     server.stop()
@@ -508,6 +527,7 @@ try {
 } finally {
   setVersion("v1")
   writeFileSync(pageFile, pageSource)
+  writeFileSync(apiFile, apiSource)
 }
 const failed = results.filter((r) => !r.pass)
 console.log(`\n${results.length - failed.length}/${results.length} checks passed`)

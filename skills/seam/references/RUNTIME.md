@@ -10,7 +10,7 @@
 - Turbopack dev keeps two module graphs, so an edit to a service can build the layer twice. Webpack builds it once. Keep construction cheap and idempotent.
 - The first request in each module graph also installs a runtime, so in-memory state can reset once after `next dev` starts, with no edit. Keep state you care about outside the process.
 - A page-only edit keeps the existing runtime.
-- An edit that touches only the `App.api` routes module builds a fresh API handler. The old one stops with the next edit to the app layer.
+- An edit that touches only the `App.api` routes module keeps the runtime and builds a fresh API handler. The old handler is disposed when the new one first serves a path it served, once its own requests finish.
 - A layer build that fails, say because the database is briefly down, fails that request. The next request builds the layer again, in production too.
 - A streaming response holds its runtime until the body ends, so a reload never cuts a live stream.
 

@@ -1,5 +1,6 @@
 import { Effect, Layer, Schema } from "effect"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
+import { log } from "./log"
 import { Probe } from "./services"
 
 class ProbeGroup extends HttpApiGroup.make("probe")
@@ -24,4 +25,11 @@ const ProbeHandlers = HttpApiBuilder.group(
   }),
 )
 
-export const ApiRoutes = HttpApiBuilder.layer(FixtureApi).pipe(Layer.provide(ProbeHandlers))
+// One build of the API handler. The harness checks that a routes-only edit disposes the old one.
+const Tracked = Layer.effectDiscard(Effect.gen(function*() {
+  const id = crypto.randomUUID().slice(0, 6)
+  log({ ev: "api-build", id })
+  yield* Effect.addFinalizer(() => Effect.sync(() => log({ ev: "api-dispose", id })))
+}))
+
+export const ApiRoutes = HttpApiBuilder.layer(FixtureApi).pipe(Layer.provide(ProbeHandlers), Layer.merge(Tracked))
