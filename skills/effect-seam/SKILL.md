@@ -77,7 +77,7 @@ A handler is an Effect, or a function from props to an Effect. `Effect.fn("Name"
 - Share a lookup between a page, its layout and `generateMetadata` with `Seam.cached`.
 - Recover with `Effect.catchTag("Tag", ...)`. A catch-all recovery re-fails any value where `Nav.isNavigation(error)` holds.
 - Read the request with `Seam.header`, `Seam.headers`, `Seam.cookie` and `Seam.cookies`. Write cookies with `Seam.setCookie` and `Seam.deleteCookie`.
-- Start long-lived work (workers, subscriptions, pools) inside the layer with `Effect.forkScoped` or `Effect.acquireRelease`, so reloads and shutdown dispose it.
+- Start long-lived work (workers, subscriptions, pools) inside the layer with `Effect.forkScoped` or `Effect.acquireRelease`, so a dev reload disposes it. In production, finalizers don't run at exit.
 - Client components import from `effect-seam/client`: `ActionResult`, `Form` and `Sse`. The main entry is server code.
 - A `"use server"` file exports only `App.action(...)` results. Next.js registers every export there as an action, so schemas, errors and programs live in `lib/`.
 

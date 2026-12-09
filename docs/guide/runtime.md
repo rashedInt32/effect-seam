@@ -13,7 +13,8 @@ The layer must be fully provided: `Layer<R, E, never>`.
 ### In production
 
 - The layer builds on the first request that needs it.
-- One runtime serves the process until shutdown.
+- One runtime serves the process until it exits.
+- On `SIGTERM`, `next start` waits for open requests, then exits. seam doesn't dispose the runtime first, so layer finalizers don't run at exit. Pools and sockets close with the process. Don't rely on a finalizer for work that must finish, like flushing a queue.
 - If the build fails, say because the database is briefly down, that request fails. The next request builds again.
 
 ### In `next dev`
@@ -50,8 +51,8 @@ yield* Effect.gen(function*() {
 }).pipe(Effect.forever, Effect.forkScoped)
 ```
 
-- `Effect.forkScoped` ties the worker to the runtime. A dev reload or shutdown interrupts it.
-- Open connections and pools with `Effect.acquireRelease` in the layer, so disposal closes them.
+- `Effect.forkScoped` ties the worker to the runtime. A dev reload interrupts it.
+- Open connections and pools with `Effect.acquireRelease` in the layer, so a dev reload closes them.
 - Handlers hand work to such services, for example by offering to a queue. They don't fork fibers of their own. A handler's fibers end with its request.
 
 ## Work after the response

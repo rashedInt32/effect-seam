@@ -7,7 +7,7 @@ I write the server side of my Next.js apps with Effect. Every app grew the same 
 - request bodies cast to a type instead of decoded,
 - a broad catch that quietly swallowed `redirect()`.
 
-Effect 4 had no Next.js adapter, so I wrote one.
+I wanted to write that wiring once, so I wrote seam.
 
 ## Before
 
@@ -61,3 +61,10 @@ export async function POST(req: NextRequest) {
 ## Credits
 
 [`@mcrovero/effect-nextjs`](https://github.com/mcrovero/effect-nextjs) showed what an Effect adapter for Next.js can look like on Effect 3. seam is a separate design for Effect 4 and shares no code with it.
+
+## Other options
+
+Two other libraries bring Effect 4 to Next.js, each with its own focus:
+
+- [`@prb/effect-next`](https://github.com/PaulRBerg/prb-effect/tree/main/next) wraps route handlers and server actions, and adds middleware, caching helpers and client hooks.
+- [`rpc-effect`](https://github.com/rpc-effect/rpc-effect) gives you tRPC-style calls on Effect RPC, with TanStack Query.
