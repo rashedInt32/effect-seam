@@ -8,7 +8,7 @@ You write each page, layout, server action and route handler as an Effect. seam 
 
 seam is for you if you already use Effect, or plan to, on the server side of a Next.js app.
 
-If you don't use Effect, seam adds nothing. Plain Next.js is simpler.
+If you don't use Effect, plain Next.js is the better fit. It is simpler, and everything seam offers builds on Effect. Curious about Effect? [effect.website](https://effect.website) is a good place to start.
 
 ## What you get when you install it
 
@@ -19,16 +19,16 @@ If you don't use Effect, seam adds nothing. Plain Next.js is simpler.
 
 ## What it does for you
 
-Every app that mixes Effect and Next.js grows the same hand wiring. seam replaces it.
+Apps that mix Effect and Next.js tend to need the same wiring code. seam takes care of it.
 
 | Without seam | With seam |
 | --- | --- |
-| A `ManagedRuntime` pinned on `globalThis`, typed `any` | `Seam.make(layer)`, fully typed |
+| A `ManagedRuntime` kept on `globalThis` | `Seam.make(layer)`, fully typed |
 | `runtime.runPromise(...)` in every handler | `App.page(...)`, `App.action(...)`, `App.route(...)` |
 | `await req.json()` cast to a type | Input decoded with your `Schema` |
-| A broad `catch` that swallows `redirect()` | `yield* Nav.redirect(url)` as a typed failure |
+| A `catch` that must let `redirect()` through | `yield* Nav.redirect(url)` as a typed failure |
 | `headers()` and `cookies()` threaded through props | `yield* Seam.header("x-id")` anywhere |
-| Old runtimes leaking on every dev edit | Old runtimes drain, then dispose |
+| An old runtime that keeps serving after a dev edit | Old runtimes drain, then dispose |
 
 [Side by side](./side-by-side) builds one feature three ways: Next.js alone, Effect wired by hand, and seam.
 

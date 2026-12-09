@@ -147,12 +147,34 @@ body {
   box-shadow: 0 12px 28px -10px rgb(106 76 240 / 0.85);
 }
 
+/* Home: a quiet text link under the hero buttons. */
+.seam-hero-compare {
+  margin: 20px 0 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.seam-hero-compare a {
+  color: var(--vp-c-text-2);
+  text-decoration: underline;
+  text-decoration-color: var(--vp-c-brand-soft);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+  transition: color 0.25s, text-decoration-color 0.25s;
+}
+
+.seam-hero-compare a:hover {
+  color: var(--vp-c-brand-1);
+  text-decoration-color: var(--vp-c-brand-1);
+}
+
 /* Home: the hero and the cards rise in, one after another. */
 @media (prefers-reduced-motion: no-preference) {
   .VPHero .name,
   .VPHero .text,
   .VPHero .tagline,
   .VPHero .actions,
+  .seam-hero-compare,
   .VPFeatures .item {
     animation: seam-rise 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both;
   }
@@ -160,6 +182,7 @@ body {
   .VPHero .text { animation-delay: 0.08s; }
   .VPHero .tagline { animation-delay: 0.16s; }
   .VPHero .actions { animation-delay: 0.24s; }
+  .seam-hero-compare { animation-delay: 0.3s; }
 
   .VPHero .image {
     animation: seam-settle 1.2s cubic-bezier(0.2, 0.7, 0.2, 1) 0.1s both;

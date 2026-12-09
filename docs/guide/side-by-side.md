@@ -27,9 +27,9 @@ The action checks each field, then returns a state type you write yourself:
 
 <<< @/snippets/compare/next-actions.ts
 
-This is the simplest of the three. If you don't use Effect, stop here. seam adds nothing for you.
+This is the simplest of the three, and for many apps it is all you need.
 
-The cost grows with the app. Each action checks its input by hand. Each form state type must match those checks. Errors are classes you catch with `instanceof`, and the compiler can't tell you which ones a call throws.
+As the app grows, a few things need more care. Each action checks its input by hand, and each form state type must match those checks. Errors are classes you catch with `instanceof`, and the compiler doesn't track which ones a call can throw.
 
 ## 2. Next.js and Effect, wired by hand
 
@@ -100,6 +100,6 @@ The form that reads this action is in [Server actions](./actions#_3-with-useacti
 
 ## Which one to pick
 
-- You don't use Effect: use Next.js alone.
-- You use Effect in one or two route handlers: hand wiring is fine.
-- Effect runs through most of your server code: use seam. It removes the wiring and keeps the types.
+- If you don't use Effect, plain Next.js is the right choice. It is the simplest of the three.
+- If you use Effect in one or two route handlers, hand wiring works well.
+- If Effect runs through most of your server code, seam saves you the wiring and keeps the types.
