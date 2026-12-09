@@ -90,7 +90,13 @@ The main entry is server code. The client entry has no Next.js server or Node.js
 | fails with a listed error | `{ _tag: "Failure", error }`, with the error's fields and `_tag` |
 | gets bad input | `{ _tag: "Failure", error: { _tag: "InvalidInput", issues } }` |
 | yields `Nav.redirect` | a redirect |
-| fails any other way, or dies | a throw to the nearest error boundary. Production shows only a digest |
+| dies | a throw to the nearest error boundary. Production shows only a digest |
+
+An action can't fail with an error you didn't list: that's a compile error. Add the error to `errors` so the browser gets it, or wrap the call in `Effect.orDie` to keep it on the server:
+
+```ts
+const user = yield* users.find(id).pipe(Effect.orDie)
+```
 
 ## After a mutation
 

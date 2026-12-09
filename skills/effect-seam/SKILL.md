@@ -70,7 +70,8 @@ A handler is an Effect, or a function from props to an Effect. `Effect.fn("Name"
 
 - Keep entry points thin: decode, read the request, call a service, return JSX or a `Response`. Business rules live in services.
 - Decode every input where it enters: `params` and `searchParams` options on pages, `input` on actions, `params`, `searchParams` and `body` on routes.
-- Model expected failures as `Schema.TaggedError`. List the ones the browser should see in the action's `errors`.
+- Model expected failures as `Schema.TaggedError`. List the ones the browser should see in the action's `errors`, and `Effect.orDie` the rest. An unlisted action error doesn't compile.
+- A type error whose last line starts with `seam:` names the mistake: a service missing from the app layer, a cookie or cache write outside an action or route, or an unlisted action error.
 - Navigate with `yield* Nav.redirect(url)`, `Nav.notFound`, `Nav.forbidden` or `Nav.unauthorized`. They are typed failures that return `never`.
 - A page that reads no request data is prerendered once by `next build`. Give a page that shows live data, such as service state or database rows, `export const dynamic = "force-dynamic"`. Under `cacheComponents: true`, use `yield* Seam.connection` and merge `Seam.prerenderClock` into the app layer instead. See PAGES.md.
 - Share a lookup between a page, its layout and `generateMetadata` with `Seam.cached`.

@@ -22,7 +22,7 @@ export const createJob = App.action(
   { input: NewJob, errors: [QueueFull] },
   Effect.fn("createJob")(function*(input) {
     if (input.count > 10) return yield* new QueueFull({ retryAfterMs: 500 })
-    if (input.count === 7) return yield* new Secret({ detail: "secret-detail-123" })
+    if (input.count === 7) return yield* Effect.die(new Secret({ detail: "secret-detail-123" }))
     if (input.count === 9) return yield* Nav.redirect("/")
     const probe = yield* Probe
     yield* Seam.setCookie("last-job", `${input.type}-${input.count}`)

@@ -52,8 +52,8 @@ Each bug gets a failing test first. typecheck and test run after every change. e
 - [x] B10 Seam.cached on React cache, Seam.connection, and the opt-in Seam.prerenderClock. A cacheComponents build confirmed the clock fix.
 
 ## Phase C: type and DX polish
-- [ ] C1 Undeclared action errors must be listed or hidden with Effect.orDie.
-- [ ] C2 Short requirement errors that name the problem.
+- [x] C1 Undeclared action errors must be listed or hidden with Effect.orDie.
+- [x] C2 Requirement and error mistakes end in one line that names them, such as "seam: the app layer does not provide".
 - [ ] C3 Dev: action returning a class instance throws a clear error. A plain form action that drops a Failure warns.
 - [ ] C4 A key hint on "Service not found" defects.
 - [ ] C5 Typed fieldErrors keys. ActionResult.Of splits into ResultOf and StateOf.

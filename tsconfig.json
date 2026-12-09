@@ -17,5 +17,7 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["src", "test"]
+  "include": ["src", "test"],
+  // Cases that must fail to compile. test/type-errors.test.ts checks them.
+  "exclude": ["test/type-errors"]
 }

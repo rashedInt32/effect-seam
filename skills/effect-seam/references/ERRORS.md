@@ -28,7 +28,7 @@ export default { experimental: { authInterrupts: true } }
 | `Nav.*` | Next.js navigates | browser navigates | 307, 308, 404, 403 or 401 response |
 | declared in `errors` | not applicable | `{ _tag: "Failure", error }` | not applicable |
 | input fails its schema | `params`: 404 | `InvalidInput` failure | `params`: 404 |
-| any other failure or defect | thrown to `error.tsx` | thrown to the error boundary | 500, cause logged |
+| any other failure or defect | thrown to `error.tsx` | a compile error for failures; a defect throws to the error boundary | 500, cause logged |
 
 In production, Next.js hides the message of anything thrown and shows a digest. The full error stays in the server log.
 

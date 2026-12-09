@@ -28,9 +28,17 @@ Client components import `effect-seam/client`. The main entry is server code.
 
 `Nav.forbidden` and `Nav.unauthorized` need `experimental: { authInterrupts: true }` in `next.config`.
 
-### `setCookie` doesn't compile in my page
+### My handler doesn't compile, and the error starts with `seam:`
 
-That's on purpose. Next.js forbids cookie writes while rendering. Write cookies in an action or a route handler.
+The last line of the error names the problem:
+
+| Last line names | Means | Fix |
+| --- | --- | --- |
+| `seam: the app layer does not provide` | the handler needs a service your app layer lacks | add its layer to `Seam.make` |
+| `seam: cookie writes need an action or a route handler` | a page or layout calls `Seam.setCookie` | Next.js forbids cookie writes while rendering. Move the write to an action or a route |
+| `seam: cache invalidation needs an action or a route handler` | a page calls `Seam.revalidatePath` or `revalidateTag` | move it to an action or a route |
+| `seam: updateTag and refresh need an action` | a route or page calls `Seam.updateTag` or `Seam.refresh` | move it to an action |
+| ``seam: list this error in `errors`, or hide it with Effect.orDie`` | an action can fail with an error it doesn't declare | add it to `errors`, or `Effect.orDie` it |
 
 ### My action returns an `Option` and the browser gets an error
 

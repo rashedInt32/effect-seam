@@ -283,6 +283,20 @@ default. A throwaway `cacheComponents: true` build confirmed both: the page
 fails without the clock and builds static with it, and a `Seam.connection`
 component builds as a partial prerender.
 
+**D20. Mistakes in handlers fail to compile with a named message.** Added in
+V1.1. Each entry point leaves `R2` and `E` unconstrained and intersects the
+Effect the handler returns with message types: `Needs` names a service the
+app layer lacks, a cookie or cache write outside an action or route, or
+`updateTag` outside an action, and `Listed` names an action error that is
+neither declared nor navigation. A plain constraint gave eight lines ending in
+`RequestContext`. The checks sit on the returned Effect, not the handler,
+because a check on the handler makes TypeScript fix `R2` to `unknown` before a
+handler that destructures its props is typed. Errors are four lines, with the
+message last. `test/type-errors.test.ts` runs `tsc` on cases that must fail,
+since TypeScript 7 has no JS API. An undeclared action error used to reach
+the browser as a bare digest. Now it must be declared or turned into a defect
+with `Effect.orDie`, which is the one breaking change in V1.1.
+
 ## API
 
 Names below are the V1 contract. The Success Criteria define the behavior. V1.1

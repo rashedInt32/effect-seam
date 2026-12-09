@@ -29,7 +29,9 @@ export default { experimental: { authInterrupts: true } }
 | `Nav.*` | Next.js navigates | the browser navigates | 307, 308, 404, 403 or 401 |
 | listed in the action's `errors` | n/a | `{ _tag: "Failure", error }` | n/a |
 | input fails its schema | `params`: 404 | `InvalidInput` failure | `params`: 404 |
-| any other failure, or a defect | thrown to `error.tsx` | thrown to the error boundary | 500, cause logged |
+| any other failure, or a defect | thrown to `error.tsx` | a defect only: thrown to the error boundary | 500, cause logged |
+
+An action's other failures don't compile. List them in `errors`, or hide them with `Effect.orDie`.
 
 In production, Next.js hides the message of anything thrown and shows a digest instead. The full error stays in the server log. Users never see your internals.
 

@@ -117,7 +117,8 @@ export function JobForm() {
 
 - Success: `{ _tag: "Success", value }`.
 - A declared error or `InvalidInput`: `{ _tag: "Failure", error }`. The error arrives as plain fields with its `_tag`, so narrow on `error._tag`.
-- Anything else, an undeclared error or a defect, throws. The browser shows the nearest error boundary, and production hides the message behind a digest. Next.js logs the detail on the server.
+- A defect throws. The browser shows the nearest error boundary, and production hides the message behind a digest. Next.js logs the detail on the server.
+- An undeclared error doesn't compile: the type error ends in "seam: list this error in `errors`, or hide it with Effect.orDie". Declare it, or call `Effect.orDie` on the step that fails with it.
 - `Nav.redirect` redirects the browser.
 
 ## After a mutation

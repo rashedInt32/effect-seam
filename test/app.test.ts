@@ -97,7 +97,7 @@ describe("App.action", () => {
       { input: NewJob, errors: [QueueFull] },
       Effect.fn(function*(input) {
         if (input.count > 10) return yield* new QueueFullCopy({ retryAfterMs: 500 })
-        if (input.count === 7) return yield* new Secret({ detail: "internal" })
+        if (input.count === 7) return yield* Effect.die(new Secret({ detail: "internal" }))
         if (input.count === 9) return yield* Nav.redirect("/jobs")
         const greeter = yield* Greeter
         return greeter.greet(`${input.type} x${input.count}`)
