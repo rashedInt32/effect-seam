@@ -30,6 +30,8 @@ export interface Slot {
   /** Per-slot cache for resources derived from the runtime, such as API handlers. */
   readonly derived: Map<unknown, unknown>
   readonly cleanups: Array<() => Promise<void>>
+  /** Run when the slot is retired: they end held event streams, which would otherwise never finish. */
+  readonly closers: Set<() => void>
   inflight: number
   retired: boolean
   disposed: boolean
@@ -83,6 +85,7 @@ export const install = <R, ER>(key: string, layer: Layer.Layer<R, ER, never>, mo
     runtime: makeRuntime(anyLayer),
     derived: new Map(),
     cleanups: [],
+    closers: new Set(),
     inflight: 0,
     retired: false,
     disposed: false,
@@ -90,6 +93,8 @@ export const install = <R, ER>(key: string, layer: Layer.Layer<R, ER, never>, mo
   reg.set(key, slot)
   if (previous !== undefined) {
     previous.retired = true
+    // An event stream never ends on its own, so end it: the browser reconnects to the new runtime.
+    for (const close of [...previous.closers]) close()
     if (previous.inflight === 0) void disposeSlot(previous)
   }
   return slot
@@ -141,6 +146,9 @@ export const hold = (slot: Slot): (() => void) => {
   }
 }
 
+const isEventStream = (response: Response): boolean =>
+  (response.headers.get("content-type") ?? "").toLowerCase().startsWith("text/event-stream")
+
 /**
  * In dev, holds the slot until a response body finishes, so a reload never
  * disposes the runtime under a live stream. Production never replaces a
@@ -150,6 +158,10 @@ export const hold = (slot: Slot): (() => void) => {
  * Next answers HEAD with the GET handler and never reads the body, and it
  * may drop the body of a client that already left. So a HEAD request gets no
  * hold, and an aborted request releases it and cancels the body.
+ *
+ * An event stream never ends, so it would hold a replaced runtime forever and
+ * keep serving its old services. A reload ends it instead, and `EventSource`
+ * reconnects to the new runtime.
  */
 export const holdForBody = (
   slot: Slot,
@@ -170,6 +182,7 @@ export const holdForBody = (
     if (!held) return
     held = false
     request?.signal.removeEventListener("abort", onAbort)
+    slot.closers.delete(closeOnReload)
     onDone?.()
     releaseSlot()
   }
@@ -179,22 +192,41 @@ export const holdForBody = (
     reader.cancel(request?.signal.reason).catch(() => undefined)
   }
   request?.signal.addEventListener("abort", onAbort, { once: true })
+  let ended = false
+  let out: ReadableStreamDefaultController<Uint8Array> | undefined
+  const end = (finish: (controller: ReadableStreamDefaultController<Uint8Array>) => void) => {
+    if (ended) return
+    ended = true
+    if (out !== undefined) finish(out)
+  }
+  const closeOnReload = () => {
+    end((controller) => controller.close())
+    slot.closers.delete(closeOnReload)
+    // Release once the stream's own cleanup ran, so it still sees its services.
+    void reader.cancel("seam: the app runtime was replaced").catch(() => undefined).then(release)
+  }
+  if (isEventStream(response)) slot.closers.add(closeOnReload)
   const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      out = controller
+    },
     async pull(controller) {
       try {
         const chunk = await reader.read()
+        if (ended) return
         if (chunk.done) {
-          controller.close()
+          end(() => controller.close())
           release()
         } else {
           controller.enqueue(chunk.value)
         }
       } catch (error) {
-        controller.error(error)
+        end(() => controller.error(error))
         release()
       }
     },
     cancel(reason) {
+      ended = true
       release()
       return reader.cancel(reason)
     },

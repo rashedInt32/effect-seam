@@ -144,6 +144,55 @@ describe("streaming route bodies in dev", () => {
     expect(await response.text()).toBe("ab")
     await vi.waitFor(() => expect(events).toEqual(["disposed"]))
   })
+
+  it("close an event stream on reload, so the browser reconnects to the new runtime (review B7)", async () => {
+    const events: Array<string> = []
+    const Tracked = Layer.effect(
+      Greeter,
+      Effect.gen(function*() {
+        yield* Effect.addFinalizer(() => Effect.sync(() => events.push("disposed")))
+        return Greeter.of({ greet: (name) => name })
+      }),
+    )
+    const App = Seam.make(Tracked, { key: "sse-reload" })
+    const Tick = Schema.Struct({ n: Schema.Number })
+    const GET = App.route(Effect.gen(function*() {
+      yield* Greeter
+      const ticks = Stream.concat(Stream.make({ n: 1 }), Stream.never).pipe(
+        Stream.ensuring(Effect.sync(() => events.push("unsubscribed"))),
+      )
+      return yield* Seam.sse(ticks, Tick)
+    }))
+    const response = await inRequest({}, () => GET(new Request("http://x/"), { params: Promise.resolve({}) }))
+    const reader = response.body!.getReader()
+    await reader.read()
+    Seam.make(GreeterLive, { key: "sse-reload" })
+    const end = await Promise.race([
+      (async () => {
+        for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {}
+        return "closed"
+      })(),
+      new Promise((resolve) => setTimeout(() => resolve("still open"), 1000)),
+    ])
+    expect(end).toBe("closed")
+    await vi.waitFor(() => expect(events).toEqual(["unsubscribed", "disposed"]))
+  })
+
+  it("keep a plain stream open on reload", async () => {
+    const App = Seam.make(GreeterLive, { key: "plain-reload" })
+    const GET = App.route(Effect.succeed(new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("a"))
+        setTimeout(() => {
+          controller.enqueue(new TextEncoder().encode("b"))
+          controller.close()
+        }, 30)
+      },
+    }), { headers: { "content-type": "application/octet-stream" } })))
+    const response = await inRequest({}, () => GET(new Request("http://x/"), { params: Promise.resolve({}) }))
+    Seam.make(GreeterLive, { key: "plain-reload" })
+    expect(await response.text()).toBe("ab")
+  })
 })
 
 describe("an aborted route", () => {

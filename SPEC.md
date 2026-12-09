@@ -129,7 +129,10 @@ Added after the T12 review: a failed layer build is retried on the next call
 in both modes, and the failed runtime is disposed. In dev, a route's response
 body holds its slot until the body ends, so a reload never disposes the
 runtime under a live stream. A finalizer that fails during disposal is logged,
-not left as an unhandled rejection.
+not left as an unhandled rejection. Since the 2026-12-09 review, a
+`text/event-stream` body is the exception: it never ends, so it would hold
+the old runtime and its services forever. A reload closes it once its
+cleanup runs, and `EventSource` reconnects to the new runtime.
 
 **D2. Navigation is a typed failure.** `Nav.redirect`, `Nav.permanentRedirect`,
 `Nav.notFound`, `Nav.forbidden` and `Nav.unauthorized` fail with a `Navigation`

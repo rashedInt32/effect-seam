@@ -71,6 +71,7 @@ Each value goes out as one `data:` line with its JSON encoding. The body keeps r
 
 - **No lost updates.** `jobs.subscribe` has the type `Effect<Stream<Job>, never, Scope>`. `Seam.sse` runs it first, then sends an opening comment that flushes the headers. So a client that has the headers is already subscribed.
 - **Disconnects clean up.** A client that leaves cancels the body. That interrupts the stream and runs its finalizers, which ends the subscription.
+- **A dev edit ends the stream.** The browser reconnects to the new code.
 - **Failures end the stream.** The response has already started, so seam logs the failure, reports it as entry `"route"`, and closes the stream. The browser reconnects on its own.
 - **Edits don't cut it off.** In `next dev`, a live stream keeps its runtime alive until it ends.
 
