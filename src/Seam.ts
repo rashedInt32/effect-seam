@@ -21,6 +21,7 @@ export type {
   RawParams,
   RouteContext,
 } from "./App.ts"
+export { type Entry, type ErrorReport, ErrorReporter } from "./ErrorReporter.ts"
 export {
   cookie,
   type CookieOptions,

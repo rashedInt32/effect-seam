@@ -162,7 +162,8 @@ The full port is in `e2e/fixture`, with checks for every path.
 - **Decoded input.** `params` and `searchParams` on pages, `input` on actions, `body` and `searchParams` on routes. A bad URL is a 404. Bad action input returns `InvalidInput` with every issue and its field path. A bad route body or query answers 400 with the same `InvalidInput`.
 - **Typed action results.** Declared errors reach the browser as typed values. Anything undeclared stays hidden behind Next's digest.
 - **Navigation as values.** `yield* Nav.redirect(url)`, `Nav.notFound`, `Nav.forbidden`, `Nav.unauthorized`. Finalizers run before Next.js navigates, and Next's own `redirect()` still works inside `Effect.tryPromise`.
-- **Route failures.** Navigation becomes 307, 308, 404, 403 or 401. Other failures become a 500 with the cause in the server log. A client that disconnects interrupts the Effect.
+- **Route failures.** Navigation becomes 307, 308, 404, 403 or 401. Other failures become a 500, logged with the full cause through your app's logger. A client that disconnects interrupts the Effect.
+- **Tracing and error reports.** With a tracer in your layer, each entry point runs in a span, and routes and actions join the caller's `traceparent`. Logs carry `seam.entry`. `Seam.ErrorReporter` gets every failure nobody handled.
 - **HttpApi.** `App.api` serves an Effect `HttpApi` from a catch-all route, on the same services.
 
 ## Things to know

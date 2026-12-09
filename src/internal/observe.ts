@@ -1,0 +1,90 @@
+/**
+ * Spans, log annotations and failure reporting for each entry point. See
+ * SPEC D14.
+ */
+import { Cause, Effect, References, Tracer } from "effect"
+import { type Entry, ErrorReporter } from "../ErrorReporter.ts"
+import { findNavigation, rethrowNextErrors } from "./exit.ts"
+
+/** W3C trace context, version 00: lowercase hex, fixed lengths. */
+const TRACEPARENT = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/
+const ALL_ZERO = /^0+$/
+
+/**
+ * The caller's span from a `traceparent` header, or `undefined` when the
+ * header is missing or invalid. Untrusted input: anything that is not exactly
+ * the W3C shape is ignored, as the spec requires.
+ */
+export const parentFrom = (header: string | null | undefined): Tracer.ExternalSpan | undefined => {
+  if (header === null || header === undefined) return undefined
+  const match = TRACEPARENT.exec(header.trim())
+  if (match === null) return undefined
+  const [, version, traceId, spanId, flags] = match as unknown as [string, string, string, string, string]
+  if (version === "ff" || ALL_ZERO.test(traceId) || ALL_ZERO.test(spanId)) return undefined
+  return Tracer.externalSpan({ traceId, spanId, sampled: (Number.parseInt(flags, 16) & 1) === 1 })
+}
+
+/** Navigation, Next.js control flow, or interruption: how a request ends, never a fault. */
+export const isQuiet = (cause: Cause.Cause<unknown>): boolean => {
+  if (Cause.hasInterruptsOnly(cause)) return true
+  if (findNavigation(cause) !== undefined) return true
+  try {
+    rethrowNextErrors(cause)
+  } catch {
+    return true
+  }
+  return false
+}
+
+export interface SpanSpec {
+  readonly name: string
+  readonly kind?: Tracer.SpanKind | undefined
+  readonly attributes?: Record<string, unknown> | undefined
+  readonly parent?: Tracer.AnySpan | undefined
+}
+
+export interface ObserveOptions {
+  /** The span, or a function that builds it only when a tracer backend will read it. */
+  readonly span: string | (() => SpanSpec)
+  /** Log annotations. Include `"seam.entry"`. Defaults to just that. */
+  readonly annotations?: Record<string, unknown> | undefined
+  /** Failures the entry point turns into a value, such as declared action errors. */
+  readonly expected?: ((cause: Cause.Cause<unknown>) => boolean) | undefined
+  /** Also log the failure. For routes, where seam answers 500 itself, so Next never sees it. */
+  readonly log?: boolean | undefined
+}
+
+const report = (entry: Entry, cause: Cause.Cause<unknown>, log: boolean): Effect.Effect<void> =>
+  Effect.gen(function*() {
+    // stderr for the default logger, as console.error was, since hosts grade stderr as errors.
+    if (log) yield* Effect.provideService(Effect.logError(`seam: ${entry} failed`, cause), References.LogToStderr, true)
+    const reporter = yield* ErrorReporter
+    yield* Effect.catchCause(Effect.suspend(() => reporter.report({ entry, cause })), () => Effect.void)
+  })
+
+/** True when a tracer backend is installed, so spans have a reader. */
+export const whenTracing = <A, E, R>(f: (tracing: boolean) => Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  Effect.withFiber((fiber) => f(fiber.getRef(Tracer.Tracer) !== Tracer.nativeTracer))
+
+/**
+ * Runs an entry point's program in its span, with its log annotations and
+ * failure report. The span opens only when a tracer backend is installed:
+ * with Effect's built-in tracer nothing could read it, and it costs about
+ * 1.5 µs per request.
+ */
+export const observe = (entry: Entry, options: ObserveOptions) =>
+<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => {
+  const observed = effect.pipe(
+    // onError, not tapCause: it runs uninterruptibly, so a failure that raced a disconnect is still reported.
+    Effect.onError((cause) =>
+      isQuiet(cause) || options.expected?.(cause) === true ? Effect.void : report(entry, cause, options.log === true)
+    ),
+    Effect.annotateLogs(options.annotations ?? { "seam.entry": entry }),
+  )
+  return whenTracing((tracing) => {
+    if (!tracing) return observed
+    const { name, ...spanOptions } = typeof options.span === "string" ? { name: options.span } : options.span()
+    // No stack capture: it costs microseconds per request, and the span is seam's own frame anyway.
+    return Effect.withSpan(name, spanOptions, { captureStackTrace: false })(observed)
+  })
+}

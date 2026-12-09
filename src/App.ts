@@ -7,8 +7,9 @@ import { Cause, Effect, Exit, type FileSystem, type Layer, type Path, Predicate,
 import type { Etag, HttpPlatform, HttpRouter } from "effect/http"
 import type { ReactNode } from "react"
 import * as ActionResult from "./ActionResult.ts"
-import { mountApi } from "./internal/api.ts"
+import { mountApi, routeKey } from "./internal/api.ts"
 import * as Body from "./internal/body.ts"
+import { observe, parentFrom, whenTracing } from "./internal/observe.ts"
 import {
   findNavigation,
   firstFailure,
@@ -500,7 +501,7 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
           ? undefined
           : yield* decodeSearch(rawSearch ?? {})
         return yield* toEffect(handler, { params, searchParams })
-      }).pipe(Effect.provideService(RequestContext, liveRequestContext(snap)))
+      }).pipe(observe("page", { span: "seam.page" }), Effect.provideService(RequestContext, liveRequestContext(snap)))
       return runOrThrow(key, program)
     }
   }
@@ -522,7 +523,7 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
         const layoutProps: Record<string, unknown> = { params, children: props.children }
         for (const name of slots) layoutProps[name] = props[name]
         return yield* toEffect(handler, layoutProps)
-      }).pipe(Effect.provideService(RequestContext, liveRequestContext(snap)))
+      }).pipe(observe("layout", { span: "seam.layout" }), Effect.provideService(RequestContext, liveRequestContext(snap)))
       return runOrThrow(key, program)
     }
   }
@@ -535,17 +536,38 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
       ? [{} as ActionOptions, optionsOrHandler as Handler<any, unknown, unknown, unknown>]
       : [optionsOrHandler as ActionOptions, maybeHandler]
     const declared = (options.errors ?? []).map((schema) => ({ fields: schema.fields, struct: Schema.Struct(schema.fields) }))
+    /** The declared error a failure matches, by its fields. */
+    const matchDeclared = (value: unknown) =>
+      declared.find(({ fields, struct }) => Schema.is(struct)(pickFields(value, fields)))
+    /** Bad input and declared errors become a Failure value, so they are not reported. */
+    const expected = (cause: Cause.Cause<unknown>): boolean => {
+      const failed = firstFailure(cause)
+      return failed !== undefined && (failed.value instanceof InvalidInputFailure || matchDeclared(failed.value) !== undefined)
+    }
     const decodeInput = options.input === undefined ? undefined : inputDecoder(options.input)
     return async (...args: ReadonlyArray<unknown>): Promise<ActionResult.ActionResult<unknown, unknown>> => {
       const snap = snapshot()
       const raw = pickInput(args)
-      const program = Effect.gen(function*() {
+      const body = Effect.gen(function*() {
         const input = decodeInput === undefined ? undefined : yield* decodeInput(raw)
         const value = yield* toEffect(handler, input)
         return options.output === undefined
           ? value
           : yield* Effect.orDie(Schema.encodeUnknownEffect(options.output)(value))
-      }).pipe(
+      })
+      // The caller's trace matters only to a tracer backend, so the header is read only then.
+      // An action called outside a request, as in a unit test, has no headers and no caller trace.
+      const program = whenTracing((tracing) =>
+        Effect.gen(function*() {
+          const traceparent = tracing
+            ? yield* (yield* RequestContext).headers.pipe(
+              Effect.map((headers) => headers.get("traceparent")),
+              Effect.catchCause(() => Effect.succeed(null)),
+            )
+            : null
+          return yield* observe("action", { span: () => ({ name: "seam.action", parent: parentFrom(traceparent) }), expected })(body)
+        })
+      ).pipe(
         Effect.provideService(RequestContext, liveRequestContext(snap)),
         Effect.provideService(CookieWriter, liveCookieWriter(snap)),
       )
@@ -559,11 +581,13 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
         if (failed.value instanceof InvalidInputFailure) {
           return ActionResult.failure({ _tag: "InvalidInput", issues: failed.value.issues })
         }
-        for (const { fields, struct } of declared) {
-          const props = pickFields(failed.value, fields)
-          if (!Schema.is(struct)(props)) continue
+        const match = matchDeclared(failed.value)
+        if (match !== undefined) {
           const encoded = await Effect.runPromiseExit(
-            Schema.encodeUnknownEffect(struct)(props) as Effect.Effect<unknown, Schema.SchemaError>,
+            Schema.encodeUnknownEffect(match.struct)(pickFields(failed.value, match.fields)) as Effect.Effect<
+              unknown,
+              Schema.SchemaError
+            >,
           )
           if (Exit.isSuccess(encoded)) return ActionResult.failure(encoded.value)
         }
@@ -599,7 +623,10 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
     return async (request: Request, context?: NextRouteContext): Promise<Response> => {
       const snap = snapshot()
       const rawParams = await context?.params
+      // False when the program never ran, such as when the app layer fails to build.
+      let ran = false
       const program = Effect.gen(function*() {
+        ran = true
         const params = yield* decodeParams(rawParams ?? {})
         const searchParams = decodeSearch === undefined
           ? undefined
@@ -611,6 +638,20 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
       }).pipe(
         Effect.catchIf((error): error is RouteInputFailure => error instanceof RouteInputFailure, (refused) =>
           Effect.succeed(refused.response)),
+        observe("route", {
+          span: () => {
+            const path = new URL(request.url).pathname
+            const pattern = routeKey(path, rawParams)
+            return {
+              name: `${request.method} ${pattern}`,
+              kind: "server",
+              attributes: { "http.request.method": request.method, "url.path": path, "http.route": pattern },
+              parent: parentFrom(request.headers.get("traceparent")),
+            }
+          },
+          annotations: { "seam.entry": "route", "http.request.method": request.method },
+          log: true,
+        }),
         Effect.provideService(RequestContext, liveRequestContext(snap)),
         Effect.provideService(CookieWriter, liveCookieWriter(snap)),
       )
@@ -624,19 +665,20 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
       const nav = findNavigation(exit.cause)
       if (nav) return navigationResponse(nav)
       rethrowNextErrors(exit.cause)
-      if (request.signal.aborted) {
-        // A disconnect is routine, but a failure that raced it still deserves a log line.
-        if (!Cause.hasInterruptsOnly(exit.cause)) console.error(Cause.pretty(exit.cause))
-        return new Response(null, { status: 499 })
-      }
-      console.error(Cause.pretty(exit.cause))
+      // The program logged its own failure through the app logger. One that
+      // never ran has no app logger to use.
+      if (!ran) console.error(Cause.pretty(exit.cause))
+      if (request.signal.aborted) return new Response(null, { status: 499 })
       return new Response("Internal Server Error", { status: 500 })
     }
   }
 
   const run = <A, E, R2>(effect: Effect.Effect<A, E, R2>): Promise<A> => {
     const snap = snapshot()
-    return runOrThrow(key, Effect.provideService(effect, RequestContext, liveRequestContext(snap)))
+    return runOrThrow(
+      key,
+      effect.pipe(observe("run", { span: "seam.run" }), Effect.provideService(RequestContext, liveRequestContext(snap))),
+    )
   }
 
   const fn = <Args extends ReadonlyArray<unknown>, A, E, R2>(
@@ -646,7 +688,10 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
     const snap = snapshot()
     return runOrThrow(
       key,
-      Effect.provideService(Effect.suspend(() => handler(...args)), RequestContext, liveRequestContext(snap)),
+      Effect.suspend(() => handler(...args)).pipe(
+        observe("fn", { span: "seam.fn" }),
+        Effect.provideService(RequestContext, liveRequestContext(snap)),
+      ),
     )
   }
 

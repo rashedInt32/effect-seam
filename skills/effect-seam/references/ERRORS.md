@@ -60,3 +60,19 @@ effect.pipe(
 Code that calls Next's own `redirect()` or `notFound()` inside `Effect.tryPromise`, `Effect.promise` or `Effect.sync` still works. seam finds those errors anywhere in the cause and rethrows them to Next.js. The same goes for the signal Next.js throws when a page reads request data during prerendering.
 
 For new code, prefer `Nav.*`: it stays a typed value until seam hands it over.
+
+## Tracing, logs and error reports
+
+- With a tracer in the app layer, each entry point runs in a span: `GET /jobs/[id]` for routes, `seam.page`, `seam.layout`, `seam.action`, `seam.fn`, `seam.run`. Without one, seam opens no span.
+- Routes and actions continue the caller's W3C `traceparent`. An invalid header starts a new trace.
+- Log lines inside an entry point carry `seam.entry`. Route logs also carry `http.request.method`.
+- A route failure nobody handled is logged at error level through the app's logger, with its cause, and answers 500.
+- `Seam.ErrorReporter` receives `{ entry, cause }` for every failure nobody handled. Navigation, Next.js control flow, interruption, declared action errors and bad input are never reported. Provide it in the app layer:
+
+```ts
+const ReporterLive = Layer.succeed(Seam.ErrorReporter, {
+  report: ({ entry, cause }) => Effect.sync(() => tracker.capture(Cause.squash(cause), { entry })),
+})
+```
+
+- A reporter that fails is ignored. seam waits for it before answering, so fork inside it if it is slow.

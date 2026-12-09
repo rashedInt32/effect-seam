@@ -1,0 +1,56 @@
+# Tracing, logs and error reports
+
+seam adds three things to every page, layout, action, route, `App.fn` and `App.run`: a span, log annotations, and a report for failures nobody handled. You install the backends in your app layer, as with any Effect program.
+
+## Spans
+
+When your app layer installs a tracer, such as Effect's OTLP exporter, each entry point runs in a span:
+
+| Entry point | Span name |
+| --- | --- |
+| route | the method and route pattern, like `GET /jobs/[id]` |
+| page, layout | `seam.page`, `seam.layout` |
+| action | `seam.action` |
+| `App.fn`, `App.run` | `seam.fn`, `seam.run` |
+
+Route spans are server spans. They carry `http.request.method`, `url.path` and `http.route`. Your own `Effect.fn("name")` spans nest inside.
+
+Without a tracer, seam opens no span, so you pay nothing for it.
+
+### Joining the caller's trace
+
+A route continues the trace in the request's `traceparent` header. An action does the same with the header on the action's POST. A header that is not exactly the W3C shape is ignored, and the span starts a new trace.
+
+`App.api` gets this from Effect's HTTP server, which reads `traceparent` and `b3` itself.
+
+## Log annotations
+
+Every log line inside an entry point carries `seam.entry`, such as `"page"` or `"route"`. Route logs also carry `http.request.method`. Use them to filter logs by entry point.
+
+## Failures nobody handled
+
+These are expected, so seam never reports them:
+
+- navigation, like `Nav.redirect` or `Nav.notFound`
+- Next.js's own control flow, like a redirect thrown inside `tryPromise`
+- interruption, such as a client that disconnects
+- an action's declared errors and its bad input
+
+Everything else is a failure nobody handled. seam then does two things:
+
+1. **Routes log it.** A route answers 500 itself, so Next.js never sees the error. seam logs it through your app's logger at error level, with the full cause. The default logger writes it to stderr.
+2. **Every entry point reports it.** seam calls `Seam.ErrorReporter` inside the request's span, before it answers.
+
+Pages, layouts and actions still throw to Next.js, which logs the error and shows your error boundary.
+
+### Send failures to an error tracker
+
+<<< @/snippets/observability/reporter.ts
+
+- The default reporter does nothing.
+- A reporter that fails or dies is ignored. It never changes the response.
+- seam waits for `report` before it answers. Fork inside it if your tracker is slow.
+
+::: tip Next.js's onRequestError misses routes
+Next.js's `onRequestError` hook in `instrumentation.ts` sees errors that pages and actions throw. A seam route turns its failure into a 500 response, so that hook never sees it. `Seam.ErrorReporter` sees all of them, with the full Effect cause.
+:::

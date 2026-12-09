@@ -3,7 +3,7 @@
  * from the API. Each block mirrors one snippet.
  */
 import { describe, expect, it } from "@effect/vitest"
-import { Context, Effect, Layer, Option, Ref, Schema } from "effect"
+import { Cause, Context, Effect, Layer, Option, Ref, Schema } from "effect"
 import { ActionResult, Nav, Seam } from "../src/index.ts"
 
 class QueueFull extends Schema.TaggedError<QueueFull>()("QueueFull", { retryAfterMs: Schema.Number }) {}
@@ -158,4 +158,11 @@ const snippets = () => {
       Effect.catch((error) => Nav.isNavigation(error) ? Effect.fail(error) : Effect.succeed("fallback")),
     ),
   )
+
+  // ERRORS.md: an error reporter in the app layer.
+  const tracker = { capture: (_error: unknown, _tags: Record<string, string>) => undefined }
+  const ReporterLive = Layer.succeed(Seam.ErrorReporter, {
+    report: ({ entry, cause }) => Effect.sync(() => tracker.capture(Cause.squash(cause), { entry })),
+  })
+  void ReporterLive
 }

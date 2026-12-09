@@ -36,6 +36,7 @@ export default defineConfig({
         items: [
           { text: "Headers and cookies", link: "/guide/request" },
           { text: "Redirects and errors", link: "/guide/errors" },
+          { text: "Tracing and error reports", link: "/guide/observability" },
           { text: "The app runtime", link: "/guide/runtime" },
           { text: "Testing", link: "/guide/testing" },
           { text: "Coding agents", link: "/guide/agent-skill" },

@@ -85,7 +85,7 @@ Read every reference that matches the task before writing code:
 - Pages, layouts, params, search params, metadata, static or dynamic rendering: [references/PAGES.md](references/PAGES.md)
 - Server actions, forms, `useActionState`, field errors: [references/ACTIONS.md](references/ACTIONS.md)
 - Route handlers, request bodies, streaming and SSE, `App.api` with HttpApi: [references/ROUTES.md](references/ROUTES.md)
-- Redirects, 404, 403, 401, error handling and what users see: [references/ERRORS.md](references/ERRORS.md)
+- Redirects, 404, 403, 401, error handling, what users see, tracing and error reports: [references/ERRORS.md](references/ERRORS.md)
 - Layer lifecycle, dev reloads, build-time construction, background work, several apps: [references/RUNTIME.md](references/RUNTIME.md)
 - Unit tests for code that reads the request: [references/TESTING.md](references/TESTING.md)
 

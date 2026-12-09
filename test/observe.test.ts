@@ -1,0 +1,189 @@
+// Audit B2: a span and log annotations per entry point, traceparent for routes
+// and actions, and an ErrorReporter for failures nobody handled.
+import { afterEach, describe, expect, it, vi } from "@effect/vitest"
+import { Effect, Layer, Logger, Option, References, Schema, Tracer } from "effect"
+import * as Runtime from "../src/internal/runtime.ts"
+import { ActionResult, Nav, Seam } from "../src/index.ts"
+import { inRequest, thrown } from "./helpers.ts"
+
+afterEach(() => Runtime.resetAll())
+
+class Busy extends Schema.TaggedError<Busy>()("Busy", {}) {}
+class Broken extends Schema.TaggedError<Broken>()("Broken", {}) {}
+
+const TRACE = "4bf92f3577b34da6a3ce929d0e0e4736"
+const PARENT = "00f067aa0ba902b7"
+
+const observed = () => {
+  const spans: Array<Tracer.NativeSpan> = []
+  const logs: Array<{ message: string; annotations: Record<string, unknown>; cause: string }> = []
+  const reports: Array<{ entry: string; cause: string }> = []
+  const tracer = Tracer.make({
+    span(options) {
+      const span = new Tracer.NativeSpan(options)
+      spans.push(span)
+      return span
+    },
+  })
+  const layer = Layer.mergeAll(
+    Layer.succeed(Tracer.Tracer, tracer),
+    Logger.layer([Logger.make(({ message, fiber, cause }) => {
+      logs.push({
+        message: String(message),
+        annotations: { ...fiber.getRef(References.CurrentLogAnnotations) },
+        cause: String(cause),
+      })
+    })]),
+    Layer.succeed(Seam.ErrorReporter, {
+      report: ({ entry, cause }) => Effect.sync(() => reports.push({ entry, cause: String(cause) })),
+    }),
+  )
+  return { spans, logs, reports, App: Seam.make(layer) }
+}
+
+const names = (spans: ReadonlyArray<Tracer.NativeSpan>) => spans.map((span) => span.name)
+
+describe("spans", () => {
+  it("wrap a route, named by method and route pattern", async () => {
+    const { spans, App } = observed()
+    const GET = App.route({ params: Schema.Struct({ id: Schema.Int }) }, () => Effect.succeed(new Response("ok")))
+    await inRequest({}, () => GET(new Request("http://x/jobs/7"), { params: Promise.resolve({ id: "7" }) }))
+    const span = spans.find((s) => s.name === "GET /jobs/[id]")
+    expect(span?.kind).toBe("server")
+    expect(span?.attributes.get("http.request.method")).toBe("GET")
+    expect(span?.attributes.get("url.path")).toBe("/jobs/7")
+  })
+
+  it("continue the caller's trace from a valid traceparent", async () => {
+    const { spans, App } = observed()
+    const GET = App.route(Effect.succeed(new Response("ok")))
+    const request = new Request("http://x/a", { headers: { traceparent: `00-${TRACE}-${PARENT}-01` } })
+    await inRequest({}, () => GET(request, { params: Promise.resolve({}) }))
+    const span = spans.find((s) => s.name === "GET /a")!
+    expect(span.traceId).toBe(TRACE)
+    expect(Option.getOrUndefined(span.parent)?.spanId).toBe(PARENT)
+  })
+
+  it.each([
+    ["garbage", "nope"],
+    ["an all-zero trace id", `00-${"0".repeat(32)}-${PARENT}-01`],
+    ["version ff", `ff-${TRACE}-${PARENT}-01`],
+    ["uppercase hex", `00-${TRACE.toUpperCase()}-${PARENT}-01`],
+  ])("ignore %s", async (_label, header) => {
+    const { spans, App } = observed()
+    const GET = App.route(Effect.succeed(new Response("ok")))
+    await inRequest({}, () => GET(new Request("http://x/a", { headers: { traceparent: header } }), { params: Promise.resolve({}) }))
+    const span = spans.find((s) => s.name === "GET /a")!
+    expect(span.traceId).not.toBe(TRACE)
+    expect(Option.isNone(span.parent)).toBe(true)
+  })
+
+  it("continue an action's trace from its traceparent header", async () => {
+    const { spans, App } = observed()
+    const act = App.action(Effect.succeed("ok"))
+    await inRequest({ headers: { traceparent: `00-${TRACE}-${PARENT}-01` } }, () => act())
+    const span = spans.find((s) => s.name === "seam.action")!
+    expect(span.traceId).toBe(TRACE)
+  })
+
+  it("start a fresh trace for an action called outside a request", async () => {
+    const { spans, App } = observed()
+    const act = App.action(Effect.succeed("ok"))
+    expect(await act()).toEqual(ActionResult.success("ok"))
+    expect(names(spans)).toEqual(["seam.action"])
+  })
+
+  it("wrap pages, layouts, fn and run", async () => {
+    const { spans, App } = observed()
+    const Page = App.page(() => Effect.succeed("p"))
+    const Layout = App.layout(() => Effect.succeed("l"))
+    const fn = App.fn(() => Effect.succeed("f"))
+    await inRequest({}, async () => {
+      await Page({ params: Promise.resolve({}), searchParams: Promise.resolve({}) })
+      await Layout({ params: Promise.resolve({}), children: null })
+      await fn()
+      await App.run(Effect.void)
+    })
+    expect(names(spans)).toEqual(["seam.page", "seam.layout", "seam.fn", "seam.run"])
+  })
+})
+
+describe("log annotations", () => {
+  it("name the entry point, and the route's method", async () => {
+    const { logs, App } = observed()
+    const route = App.route(Effect.as(Effect.log("inside"), new Response("ok")))
+    await inRequest({}, () => route(new Request("http://x/a"), { params: Promise.resolve({}) }))
+    const inside = logs.find((log) => log.message.includes("inside"))!
+    expect(inside.annotations).toEqual({ "seam.entry": "route", "http.request.method": "GET" })
+  })
+})
+
+describe("failures nobody handled", () => {
+  it("are logged with their cause and reported, for a route", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      const { logs, reports, App } = observed()
+      const GET = App.route(Effect.fail(new Broken()))
+      const response = await inRequest({}, () => GET(new Request("http://x/a"), { params: Promise.resolve({}) }))
+      expect(response.status).toBe(500)
+      expect(reports).toEqual([{ entry: "route", cause: expect.stringContaining("Broken") }])
+      const failed = logs.find((log) => log.message.includes("seam: route failed"))!
+      expect(failed.cause).toContain("Broken")
+      expect(error).not.toHaveBeenCalled()
+    } finally {
+      error.mockRestore()
+    }
+  })
+
+  it("are reported for a page, which still throws to Next", async () => {
+    const { reports, App } = observed()
+    const Page = App.page(() => Effect.fail(new Broken()))
+    await thrown(() => inRequest({}, () => Page({ params: Promise.resolve({}), searchParams: Promise.resolve({}) })))
+    expect(reports.map((r) => r.entry)).toEqual(["page"])
+  })
+
+  it("are reported for an action's undeclared error, not its declared one or bad input", async () => {
+    const { reports, App } = observed()
+    const declared = App.action({ errors: [Busy] }, Effect.fail(new Busy()))
+    const undeclared = App.action({ errors: [Busy] }, Effect.fail(new Broken()) as unknown as Effect.Effect<never, Busy>)
+    const strict = App.action({ input: Schema.Struct({ n: Schema.Int }) }, () => Effect.succeed(1))
+    await inRequest({}, async () => {
+      expect(await declared()).toMatchObject({ _tag: "Failure" })
+      expect(await strict({ n: "x" } as never)).toMatchObject({ _tag: "Failure", error: { _tag: "InvalidInput" } })
+      await thrown(() => undeclared())
+    })
+    expect(reports.map((r) => r.entry)).toEqual(["action"])
+  })
+
+  it("are not navigation or interruption", async () => {
+    const { reports, App } = observed()
+    const GET = App.route(Nav.notFound)
+    const controller = new AbortController()
+    const SLOW = App.route(Effect.never)
+    await inRequest({}, async () => {
+      expect((await GET(new Request("http://x/a"), { params: Promise.resolve({}) })).status).toBe(404)
+      const pending = SLOW(new Request("http://x/a", { signal: controller.signal }), { params: Promise.resolve({}) })
+      setTimeout(() => controller.abort(), 5)
+      expect((await pending).status).toBe(499)
+    })
+    expect(reports).toEqual([])
+  })
+
+  it("survive a reporter that dies", async () => {
+    const App = Seam.make(Layer.succeed(Seam.ErrorReporter, { report: () => Effect.die("reporter down") }))
+    const GET = App.route(Effect.fail(new Broken()))
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      const response = await inRequest({}, () => GET(new Request("http://x/a"), { params: Promise.resolve({}) }))
+      expect(response.status).toBe(500)
+    } finally {
+      error.mockRestore()
+    }
+  })
+
+  it("leave the action result shape alone", async () => {
+    const { App } = observed()
+    const act = App.action(Effect.succeed(1))
+    expect(await inRequest({}, () => act())).toEqual(ActionResult.success(1))
+  })
+})

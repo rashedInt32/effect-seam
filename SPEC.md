@@ -212,10 +212,20 @@ once it passes it. JSON and form bodies decode like action input. A mismatch
 answers 400 with the action's `InvalidInput` shape, other content types 415. A
 bad query is a 400 here, not a 404 as on pages, since an API caller sent it.
 
+**D14. Each entry point is observed.** Added in V1.1. Each entry point's
+program runs with a `seam.entry` log annotation and, when a tracer backend is
+installed, in a span. Routes name it by method and route pattern, and routes
+and actions continue a valid W3C `traceparent`. With Effect's built-in tracer
+seam opens no span, since nothing could read it, which keeps the per-call cost
+under a microsecond for pages. A failure that is not navigation, Next.js
+control flow, interruption, a declared action error or bad input goes to
+`Seam.ErrorReporter`. Routes also log it through the app logger, replacing
+`console.error`, since Next never sees a route's 500.
+
 ## API
 
 Names below are the V1 contract. The Success Criteria define the behavior. V1.1
-adds the options in D11 to D13.
+adds the options in D11 to D13 and `Seam.ErrorReporter` in D14.
 
 ```ts
 // lib/app.ts: one per app

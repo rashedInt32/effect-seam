@@ -48,6 +48,7 @@ Both need `CookieWriter`, which only actions and route handlers provide.
 
 - `Seam.RequestContext` reads the request.
 - `Seam.CookieWriter` writes response cookies.
+- `Seam.ErrorReporter` receives each failure nobody handled, as `{ entry, cause }`. Provide it in the app layer. The default does nothing.
 
 Name them in a service method's requirements when that method needs the request.
 
