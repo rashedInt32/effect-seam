@@ -26,6 +26,7 @@ seam 0.1, with the 0.2 features on top. I haven't published any version to npm y
 - `ActionResult.Of` is gone. Use `ActionResult.ResultOf` for a data call's result, and `ActionResult.StateOf` for `useActionState`.
 - The `App` type takes one parameter: `App<R>`. The second one checked nothing.
 - A route body with no content type answers 415, and a form posted from another site answers 403.
+- An action's declared error that shares its cause with a defect now throws, and the defect reaches `Seam.ErrorReporter`. It used to come back as a Failure. A declared error that fails to encode now reaches the reporter too.
 
 ## Tested with
 
@@ -37,7 +38,7 @@ seam 0.1, with the 0.2 features on top. I haven't published any version to npm y
 
 ## How it is tested
 
-- **200 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
+- **231 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
 - **Type tests** run `tsc` on code that must fail to compile, and check the `seam:` message it gives.
 - **46 end-to-end checks** drive a real app through `next dev` with Turbopack and with webpack, and through `next build` plus `next start`. They cover every entry point, dev reloads, draining, streaming, `Seam.after`, `Seam.cached` and the job queue.
 - **11 pack checks** install the packed tarball into a clean app outside the repo, then build it, serve it and measure the overhead. seam adds 0.01 to 0.02 ms per request over a hand-wired `runtime.runPromise`.
