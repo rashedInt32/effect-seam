@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect } from "effect"
 import * as Request from "../src/Request.ts"
+import { snapshot } from "../src/internal/snapshot.ts"
 import { inRequest } from "./helpers.ts"
 
 describe("testLayer", () => {
@@ -19,7 +20,7 @@ describe("testLayer", () => {
 describe("live request context", () => {
   it("reads lazily: nothing touches next/headers until asked", async () => {
     // Outside a request the mock throws, so building the context must not read it.
-    const snap = Request.snapshot()
+    const snap = snapshot()
     const context = Request.liveRequestContext(snap, () => Effect.void)
     expect(context).toBeDefined()
   })
@@ -27,7 +28,7 @@ describe("live request context", () => {
   it("50 concurrent requests each read their own header through fibers that yield and sleep", async () => {
     const results = await Promise.all(Array.from({ length: 50 }, (_, i) =>
       inRequest({ headers: { "x-id": String(i) } }, () => {
-        const snap = Request.snapshot()
+        const snap = snapshot()
         return Effect.runPromise(Effect.gen(function*() {
           yield* Effect.yieldNow
           yield* Effect.sleep(Math.floor(Math.random() * 5))
@@ -39,7 +40,7 @@ describe("live request context", () => {
 
   it("cookie writes land in the request that started the call", async () => {
     const jar = await inRequest({ cookies: { a: "1" } }, async () => {
-      const snap = Request.snapshot()
+      const snap = snapshot()
       await Effect.runPromise(Effect.gen(function*() {
         yield* Effect.sleep(1)
         yield* Request.setCookie("b", "2")

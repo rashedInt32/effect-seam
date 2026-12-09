@@ -8,7 +8,6 @@
  *
  * @since 0.1.0
  */
-import { AsyncLocalStorage } from "node:async_hooks"
 import { Context, Effect, Layer } from "effect"
 // `#next/...` is mapped in package.json. Next's server bundles match the
 // `react-server` condition and get the bare specifier, which Next aliases per
@@ -16,6 +15,7 @@ import { Context, Effect, Layer } from "effect"
 import { cookies as nextCookies, headers as nextHeaders } from "#next/headers"
 import { connection as nextConnection } from "#next/server"
 import { ActionResponse, CacheWriter } from "./Cache.ts"
+import type { Snapshot } from "./internal/snapshot.ts"
 import { testRequests } from "./internal/testStore.ts"
 
 /**
@@ -158,15 +158,6 @@ export const setCookie = (
  */
 export const deleteCookie = (name: string, options?: DeleteCookieOptions): Effect.Effect<void, never, CookieWriter> =>
   CookieWriter.use((writer) => writer.delete(name, options))
-
-/** Runs a function inside the async context captured when the seam call started. */
-export type Snapshot = <T>(fn: () => T) => T
-
-/** Captures the caller's async context. Call it synchronously at the start of a seam call. */
-export const snapshot = (): Snapshot => {
-  const run = AsyncLocalStorage.snapshot()
-  return (fn) => run(fn)
-}
 
 // A property on the service, not a WeakMap entry: a WeakMap set costs about 0.4 µs per request.
 const SNAPSHOT = Symbol.for("effect-seam/snapshot")

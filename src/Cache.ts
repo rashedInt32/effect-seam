@@ -14,7 +14,7 @@ import { Context, Effect } from "effect"
 // `#next/...` is mapped in package.json, like `#next/headers`.
 import * as NextCache from "#next/cache"
 import { type CacheCall, testRequests } from "./internal/testStore.ts"
-import type { Snapshot } from "./Request.ts"
+import type { Snapshot } from "./internal/snapshot.ts"
 
 export type { CacheCall } from "./internal/testStore.ts"
 

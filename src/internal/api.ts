@@ -18,16 +18,10 @@ import { Effect, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { hintMissingService } from "./exit.ts"
 import { isQuiet, report } from "./observe.ts"
+import type { Method, NextRouteContext, RouteExport } from "./exports.ts"
 import * as Runtime from "./runtime.ts"
 
-const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const
-
-type Method = (typeof METHODS)[number]
-
-/** Next's route handler context. Required, because Next's route types reject an optional one. */
-type Context = { readonly params: Promise<any> }
-
-type Handler = (request: Request, context: Context) => Promise<Response>
+const METHODS: ReadonlyArray<Method> = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
 
 type WebHandler = (request: Request) => Promise<Response>
 
@@ -118,7 +112,7 @@ const claim = (slot: Runtime.Slot, mount: Mount, route: string): void => {
 export const mountApi = <E, RA>(
   key: string,
   routes: Layer.Layer<never, E, RA>,
-): Record<Method, Handler> => {
+): Record<Method, RouteExport> => {
   const mount: Mount = { created: performance.now() }
 
   const build = (slot: Runtime.Slot, runtime: Runtime.AnyRuntime): Mounted => {
@@ -163,7 +157,7 @@ export const mountApi = <E, RA>(
     return { runtime, web, dispose, inflight: 0, retired: false }
   }
 
-  const handle = (request: Request, context: Context): Promise<Response> =>
+  const handle = (request: Request, context: NextRouteContext): Promise<Response> =>
     Runtime.withSlot(key, async (slot, runtime) => {
       let mounted = slot.derived.get(mount) as Mounted | undefined
       if (mounted?.runtime !== runtime) {
@@ -197,5 +191,5 @@ export const mountApi = <E, RA>(
       return Runtime.holdForBody(slot, response, release, request)
     })
 
-  return Object.fromEntries(METHODS.map((method) => [method, handle])) as Record<Method, Handler>
+  return Object.fromEntries(METHODS.map((method) => [method, handle])) as Record<Method, RouteExport>
 }

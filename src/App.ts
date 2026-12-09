@@ -24,7 +24,9 @@ import {
 import * as Runtime from "./internal/runtime.ts"
 import { findUnsendable, openFieldWarning, unsendableMessage } from "./internal/sendable.ts"
 import * as Nav from "./Nav.ts"
-import { CookieWriter, liveCookieWriter, liveRequestContext, RequestContext, type Snapshot, snapshot } from "./Request.ts"
+import type { Method, NextFnProps, NextLayoutProps, NextPageProps, NextRouteContext, RouteExport } from "./internal/exports.ts"
+import { type Snapshot, snapshot } from "./internal/snapshot.ts"
+import { CookieWriter, liveCookieWriter, liveRequestContext, RequestContext } from "./Request.ts"
 
 /**
  * Any schema that decodes and encodes without services.
@@ -205,6 +207,16 @@ type ErrorOf<O> =
   | (O extends { readonly input: Codec } ? ActionResult.InvalidInput<FieldsOf<InputEncodedOf<O>>> : never)
 
 /**
+ * The services each kind of entry point provides, on top of the app's `R`.
+ * `withRequestServices` adds the same sets at run time, by `Scope`.
+ */
+type InRender<R> = R | RequestContext
+type InRoute<R> = InRender<R> | CookieWriter | CacheWriter
+type InAction<R> = InRoute<R> | ActionResponse
+/** The services a page or layout lacks, each with its own message below. */
+type WriteServices = CookieWriter | CacheWriter | ActionResponse
+
+/**
  * Turns a requirement an entry point cannot meet into a short type error
  * that names the problem, instead of eight lines ending in an unrelated
  * service. `R2` stays unconstrained so it infers from the handler first.
@@ -217,8 +229,8 @@ type NeedsMessage<X> =
     : { readonly "seam: cache invalidation needs an action or a route handler": CacheWriter })
   & ([Extract<X, ActionResponse>] extends [never] ? unknown
     : { readonly "seam: updateTag and refresh need an action": ActionResponse })
-  & ([Exclude<X, CookieWriter | CacheWriter | ActionResponse>] extends [never] ? unknown
-    : { readonly "seam: the app layer does not provide": Exclude<X, CookieWriter | CacheWriter | ActionResponse> })
+  & ([Exclude<X, WriteServices>] extends [never] ? unknown
+    : { readonly "seam: the app layer does not provide": Exclude<X, WriteServices> })
 
 type DeclaredErrorOf<O> = O extends { readonly errors: ReadonlyArray<infer X extends ErrorCodec> } ? X["Type"] : never
 /**
@@ -236,19 +248,12 @@ type Listed<E, Declared> = [Exclude<E, Nav.Navigation | Declared>] extends [neve
  * infers `E` and `R2` before the checks run.
  */
 type Checked<A, E, R2, Allowed, Declared = unknown> = Effect.Effect<A, E, R2> & Needs<R2, Allowed> & Listed<E, Declared>
+type RouteHandler<Ctx, E, R2, Allowed> =
+  | Checked<Response, E, R2, Allowed>
+  | ((request: Request, context: Ctx) => Checked<Response, E, R2, Allowed>)
 type CheckedHandler<Props, A, E, R2, Allowed, Declared = unknown> =
   | Checked<A, E, R2, Allowed, Declared>
   | ((props: Props) => Checked<A, E, R2, Allowed, Declared>)
-
-type NextPageProps = { readonly params: Promise<unknown>; readonly searchParams: Promise<unknown> }
-// biome-ignore lint/suspicious/noExplicitAny: generateMetadata and image routes get per-route params from Next
-type NextFnProps = { readonly params: Promise<any>; readonly searchParams?: Promise<any> }
-type NextLayoutProps = { readonly params: Promise<unknown>; readonly children: ReactNode; readonly [slot: string]: unknown }
-// Next checks each route export's second argument against its own
-// `{ params: Promise<SegmentParams> }`, so this must not admit `undefined`
-// and must accept any segment shape.
-// biome-ignore lint/suspicious/noExplicitAny: mirrors Next's per-route params type
-type NextRouteContext = { readonly params: Promise<any> }
 
 /**
  * What `App.api` provides to a routes layer besides the app services: the
@@ -293,22 +298,22 @@ export interface App<R> {
    */
   readonly page: {
     <A extends ReactNode, E, R2>(
-      handler: CheckedHandler<PageProps<undefined, undefined>, A, E, R2, R | RequestContext>,
+      handler: CheckedHandler<PageProps<undefined, undefined>, A, E, R2, InRender<R>>,
     ): (props: NextPageProps) => Promise<ReactNode>
     <const O extends PageOptions, A extends ReactNode, E, R2>(
       options: O,
-      handler: CheckedHandler<PageProps<DeclaredParamsOf<O>, SearchOf<O>>, A, E, R2, R | RequestContext>,
+      handler: CheckedHandler<PageProps<DeclaredParamsOf<O>, SearchOf<O>>, A, E, R2, InRender<R>>,
     ): (props: NextPageProps) => Promise<ReactNode>
   }
 
   /** A layout. Returns the default export for `layout.tsx`. */
   readonly layout: {
     <A extends ReactNode, E, R2>(
-      handler: CheckedHandler<LayoutProps<undefined>, A, E, R2, R | RequestContext>,
+      handler: CheckedHandler<LayoutProps<undefined>, A, E, R2, InRender<R>>,
     ): (props: NextLayoutProps) => Promise<ReactNode>
     <const O extends LayoutOptions, A extends ReactNode, E, R2>(
       options: O,
-      handler: CheckedHandler<LayoutProps<DeclaredParamsOf<O>> & SlotsOf<O>, A, E, R2, R | RequestContext>,
+      handler: CheckedHandler<LayoutProps<DeclaredParamsOf<O>> & SlotsOf<O>, A, E, R2, InRender<R>>,
     ): (props: NextLayoutProps) => Promise<ReactNode>
   }
 
@@ -329,7 +334,7 @@ export interface App<R> {
    */
   readonly action: {
     <A, E, R2>(
-      handler: CheckedHandler<void, A, E, R2, R | RequestContext | CookieWriter | CacheWriter | ActionResponse, never>,
+      handler: CheckedHandler<void, A, E, R2, InAction<R>, never>,
     ): Action<void, A, never>
     <const O extends ActionOptions, A, E, R2>(
       options: O,
@@ -338,7 +343,7 @@ export interface App<R> {
         ReturnOf<O, A>,
         E,
         R2,
-        R | RequestContext | CookieWriter | CacheWriter | ActionResponse,
+        InAction<R>,
         DeclaredErrorOf<O>
       >,
     ): Action<InputEncodedOf<O>, ValueOf<O, A>, ErrorOf<O>>
@@ -349,23 +354,11 @@ export interface App<R> {
    * The request's abort signal interrupts the Effect.
    */
   readonly route: {
-    <E, R2>(
-      handler:
-        | Checked<Response, E, R2, R | RequestContext | CookieWriter | CacheWriter>
-        | ((
-          request: Request,
-          context: RouteContext<RawParams>,
-        ) => Checked<Response, E, R2, R | RequestContext | CookieWriter | CacheWriter>),
-    ): (request: Request, context: NextRouteContext) => Promise<Response>
+    <E, R2>(handler: RouteHandler<RouteContext<RawParams>, E, R2, InRoute<R>>): RouteExport
     <const O extends RouteOptions, E, R2>(
       options: O,
-      handler:
-        | Checked<Response, E, R2, R | RequestContext | CookieWriter | CacheWriter>
-        | ((
-          request: Request,
-          context: RouteContext<ParamsOf<O>, SearchOf<O>, BodyOf<O>>,
-        ) => Checked<Response, E, R2, R | RequestContext | CookieWriter | CacheWriter>),
-    ): (request: Request, context: NextRouteContext) => Promise<Response>
+      handler: RouteHandler<RouteContext<ParamsOf<O>, SearchOf<O>, BodyOf<O>>, E, R2, InRoute<R>>,
+    ): RouteExport
   }
 
   /**
@@ -378,13 +371,10 @@ export interface App<R> {
    */
   readonly api: <E, RA extends R | ApiProvided>(
     routes: Layer.Layer<never, E, RA>,
-  ) => Record<
-    "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS",
-    (request: Request, context: NextRouteContext) => Promise<Response>
-  >
+  ) => Record<Method, RouteExport>
 
   /** Runs an Effect on the app runtime with page semantics. For scripts and one-off server code. */
-  readonly run: <A, E, R2>(effect: Checked<A, E, R2, R | RequestContext>) => Promise<A>
+  readonly run: <A, E, R2>(effect: Checked<A, E, R2, InRender<R>>) => Promise<A>
 
   /**
    * An async server component, with page semantics. Render it from any
@@ -399,10 +389,10 @@ export interface App<R> {
    */
   readonly component: {
     <A extends ReactNode, E, R2>(
-      handler: Checked<A, E, R2, R | RequestContext>,
+      handler: Checked<A, E, R2, InRender<R>>,
     ): (props: {}) => Promise<ReactNode>
     <P, A extends ReactNode, E, R2>(
-      handler: (props: P) => Checked<A, E, R2, R | RequestContext>,
+      handler: (props: P) => Checked<A, E, R2, InRender<R>>,
     ): (props: P) => Promise<ReactNode>
   }
 
@@ -412,7 +402,7 @@ export interface App<R> {
    */
   readonly fn: {
     <Args extends ReadonlyArray<unknown>, A, E, R2>(
-      handler: (...args: Args) => Checked<A, E, R2, R | RequestContext>,
+      handler: (...args: Args) => Checked<A, E, R2, InRender<R>>,
     ): (...args: Args) => Promise<A>
     /**
      * With options, the first argument is Next's props, and its `params` and
@@ -429,7 +419,7 @@ export interface App<R> {
      */
     <const O extends PageOptions, Rest extends ReadonlyArray<unknown>, A, E, R2>(
       options: O,
-      handler: (props: PageProps<DeclaredParamsOf<O>, SearchOf<O>>, ...rest: Rest) => Checked<A, E, R2, R | RequestContext>,
+      handler: (props: PageProps<DeclaredParamsOf<O>, SearchOf<O>>, ...rest: Rest) => Checked<A, E, R2, InRender<R>>,
     ): (props: NextFnProps, ...rest: Rest) => Promise<A>
   }
 }

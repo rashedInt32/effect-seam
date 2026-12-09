@@ -10,7 +10,8 @@ import { after as nextAfter } from "#next/server"
 import { observe } from "./internal/observe.ts"
 import { hold, type Slot } from "./internal/runtime.ts"
 import { testRequests } from "./internal/testStore.ts"
-import { RequestContext, type Snapshot } from "./Request.ts"
+import type { Snapshot } from "./internal/snapshot.ts"
+import { RequestContext } from "./Request.ts"
 
 /**
  * Runs an Effect after the response is sent, or after a prerender finishes,

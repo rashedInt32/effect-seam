@@ -15,7 +15,8 @@
  */
 import type { ReactNode } from "react"
 import type * as ActionResult from "./ActionResult.ts"
-import type { Action } from "./App.ts"
+import type { Action, RawParams } from "./App.ts"
+import type { LayoutExport, PageExport, RouteExport } from "./internal/exports.ts"
 import { type CacheCall, isTestNavigation, testRequests } from "./internal/testStore.ts"
 import type { Navigation } from "./Nav.ts"
 
@@ -78,16 +79,7 @@ export interface RouteOutcome {
   readonly cache: ReadonlyArray<CacheCall>
 }
 
-type PageExport = (props: { readonly params: Promise<unknown>; readonly searchParams: Promise<unknown> }) => Promise<ReactNode>
-
-type LayoutExport = (
-  props: { readonly params: Promise<unknown>; readonly children: ReactNode; readonly [slot: string]: unknown },
-) => Promise<ReactNode>
-
-// biome-ignore lint/suspicious/noExplicitAny: matches App.route's context, as Next passes it
-type RouteExport = (request: Request, context: { readonly params: Promise<any> }) => Promise<Response>
-
-type Params = Readonly<Record<string, string | ReadonlyArray<string> | undefined>>
+type Params = RawParams
 
 const within = <T>(headers: Headers, init: RequestInit, f: () => Promise<T>) => {
   const jar = new Map(Object.entries(init.cookies ?? {}))
