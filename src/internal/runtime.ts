@@ -131,9 +131,21 @@ export const withSlot = async <A>(key: string, f: (slot: Slot, runtime: AnyRunti
  * disposes the runtime under a live stream. Production never replaces a
  * runtime, so it returns the response untouched. `onDone` runs once, when
  * the hold ends, or at once when there is nothing to hold.
+ *
+ * Next answers HEAD with the GET handler and never reads the body, and it
+ * may drop the body of a client that already left. So a HEAD request gets no
+ * hold, and an aborted request releases it and cancels the body.
  */
-export const holdForBody = (slot: Slot, response: Response, onDone?: () => void): Response => {
-  if (currentMode() === "production" || response.body === null) {
+export const holdForBody = (
+  slot: Slot,
+  response: Response,
+  onDone?: () => void,
+  request?: Request,
+): Response => {
+  if (
+    currentMode() === "production" || response.body === null || request?.method === "HEAD" ||
+    request?.signal.aborted === true
+  ) {
     onDone?.()
     return response
   }
@@ -142,11 +154,17 @@ export const holdForBody = (slot: Slot, response: Response, onDone?: () => void)
   const release = () => {
     if (!held) return
     held = false
+    request?.signal.removeEventListener("abort", onAbort)
     onDone?.()
     slot.inflight--
     if (slot.retired && slot.inflight === 0) void disposeSlot(slot)
   }
   const reader = response.body.getReader()
+  const onAbort = () => {
+    release()
+    reader.cancel(request?.signal.reason).catch(() => undefined)
+  }
+  request?.signal.addEventListener("abort", onAbort, { once: true })
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {

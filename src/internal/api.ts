@@ -131,7 +131,7 @@ export const mountApi = <E, RA>(
         release()
         throw error
       }
-      return Runtime.holdForBody(slot, response, release)
+      return Runtime.holdForBody(slot, response, release, request)
     })
 
   return Object.fromEntries(METHODS.map((method) => [method, handle])) as Record<Method, Handler>

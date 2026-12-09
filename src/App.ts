@@ -494,7 +494,7 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
         const exit = await runtime.runPromiseExit(program as Effect.Effect<Response, unknown, unknown>, {
           signal: request.signal,
         })
-        return Exit.isSuccess(exit) ? Exit.succeed(Runtime.holdForBody(slot, exit.value)) : exit
+        return Exit.isSuccess(exit) ? Exit.succeed(Runtime.holdForBody(slot, exit.value, undefined, request)) : exit
       })
       if (Exit.isSuccess(exit)) return exit.value
       const nav = findNavigation(exit.cause)

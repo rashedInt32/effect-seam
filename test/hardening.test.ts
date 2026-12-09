@@ -258,3 +258,40 @@ describe("a routes layer that fails to build", () => {
     expect(attempts).toBe(2)
   })
 })
+
+// Audit A3: Next answers HEAD with the GET handler and never reads the body,
+// so the dev body hold never ended and the old runtime was never disposed.
+describe("a route body nobody reads", () => {
+  const setup = (key: string) => {
+    const events: Array<string> = []
+    const Tracked = Layer.effect(
+      Greeter,
+      Effect.gen(function*() {
+        yield* Effect.addFinalizer(() => Effect.sync(() => events.push("disposed")))
+        return Greeter.of({ greet: (name) => name })
+      }),
+    )
+    const App = Seam.make(Tracked, { key })
+    const GET = App.route(Effect.gen(function*() {
+      yield* Greeter
+      return new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode("a")) }))
+    }))
+    return { events, GET }
+  }
+
+  it("does not hold the runtime for a HEAD request", async () => {
+    const { events, GET } = setup("head")
+    await inRequest({}, () => GET(new Request("http://x/", { method: "HEAD" }), { params: Promise.resolve({}) }))
+    Seam.make(GreeterLive, { key: "head" })
+    await vi.waitFor(() => expect(events).toEqual(["disposed"]), { timeout: 500 })
+  })
+
+  it("releases the runtime when the client disconnects", async () => {
+    const { events, GET } = setup("abort")
+    const controller = new AbortController()
+    await inRequest({}, () => GET(new Request("http://x/", { signal: controller.signal }), { params: Promise.resolve({}) }))
+    Seam.make(GreeterLive, { key: "abort" })
+    controller.abort()
+    await vi.waitFor(() => expect(events).toEqual(["disposed"]), { timeout: 500 })
+  })
+})
