@@ -1,7 +1,188 @@
 /*
  * Room for 80-column code samples. [class] matches the specificity of
- * VitePress's scoped rule, and this file loads after it.
+ * VitePress's scoped rules, and this file loads after them.
  */
 .VPDoc.has-aside .content-container[class] {
   max-width: 784px;
+}
+
+/*
+ * The look: two threads, violet and coral, stitched together.
+ */
+:root {
+  --seam-violet: #7c5cff;
+  --seam-coral: #ff7a59;
+  --seam-thread: linear-gradient(90deg, var(--seam-violet), var(--seam-coral));
+
+  --vp-c-brand-1: #5b3fd6;
+  --vp-c-brand-2: #6748e6;
+  --vp-c-brand-3: #7355f0;
+  --vp-c-brand-soft: rgb(124 92 255 / 0.14);
+
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(120deg, var(--seam-violet) 30%, var(--seam-coral));
+  --vp-home-hero-image-background-image: linear-gradient(-45deg, rgb(124 92 255 / 0.55) 50%, rgb(255 122 89 / 0.5) 50%);
+  --vp-home-hero-image-filter: blur(64px);
+
+  --vp-code-block-bg: #fbfaff;
+
+  --seam-glow-1: rgb(124 92 255 / 0.11);
+  --seam-glow-2: rgb(255 122 89 / 0.09);
+  --seam-stitch: rgb(124 92 255 / 0.32);
+  --seam-card-bg: rgb(255 255 255 / 0.72);
+  --seam-card-border: rgb(124 92 255 / 0.12);
+  --seam-shadow: 0 1px 2px rgb(30 20 60 / 0.04), 0 10px 28px -10px rgb(30 20 60 / 0.14);
+  --seam-shadow-lift: 0 2px 4px rgb(30 20 60 / 0.05), 0 20px 44px -14px rgb(91 63 214 / 0.3);
+}
+
+.dark {
+  --vp-c-brand-1: #a996ff;
+  --vp-c-brand-2: #8064ff;
+  --vp-c-brand-3: #6a4cf0;
+  --vp-c-brand-soft: rgb(124 92 255 / 0.18);
+
+  --vp-code-block-bg: #17161d;
+
+  --seam-glow-1: rgb(124 92 255 / 0.15);
+  --seam-glow-2: rgb(255 122 89 / 0.07);
+  --seam-stitch: rgb(169 150 255 / 0.28);
+  --seam-card-bg: rgb(37 36 46 / 0.55);
+  --seam-card-border: rgb(255 255 255 / 0.06);
+  --seam-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 32px -12px rgb(0 0 0 / 0.6);
+  --seam-shadow-lift: 0 2px 4px rgb(0 0 0 / 0.3), 0 22px 48px -16px rgb(124 92 255 / 0.38);
+}
+
+/* A soft glow behind every page. */
+body {
+  background:
+    radial-gradient(64rem 36rem at 15% -12%, var(--seam-glow-1), transparent 70%),
+    radial-gradient(48rem 30rem at 105% -6%, var(--seam-glow-2), transparent 70%),
+    var(--vp-c-bg);
+  background-attachment: fixed;
+}
+
+/*
+ * On pages with a sidebar, the nav bar paints only its middle, so the glow
+ * showed in its right padding. Paint that strip too.
+ */
+@media (min-width: 960px) {
+  .VPNavBar.has-sidebar:not(.home.top) .content-body::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 100%;
+    width: 50vw;
+    background-color: var(--vp-nav-bg-color);
+  }
+}
+
+::selection {
+  background-color: rgb(124 92 255 / 0.24);
+}
+
+/* Section breaks look like a line of stitches. */
+.vp-doc h2 {
+  border-top: 0;
+  background: repeating-linear-gradient(90deg, var(--seam-stitch) 0 10px, transparent 10px 18px)
+    top left / 100% 2px no-repeat;
+}
+
+/* Code blocks: a card with a thread along the top. */
+@media (min-width: 640px) {
+  .vp-doc div[class*="language-"] {
+    border: 1px solid var(--vp-c-divider);
+    border-radius: 12px;
+    box-shadow: var(--seam-shadow);
+    background-image: var(--seam-thread);
+    background-size: 100% 2px;
+    background-repeat: no-repeat;
+  }
+
+  .vp-code-group .blocks div[class*="language-"] {
+    border-top: 0;
+    border-radius: 0 0 12px 12px;
+    background-image: none;
+  }
+
+  .vp-code-group .tabs {
+    border: 1px solid var(--vp-c-divider);
+    border-bottom: 0;
+    border-radius: 12px 12px 0 0;
+  }
+}
+
+/* Home: feature cards. */
+.VPFeature[class] {
+  border-color: var(--seam-card-border);
+  background-color: var(--seam-card-bg);
+  box-shadow: var(--seam-shadow);
+  backdrop-filter: blur(8px);
+  transition:
+    transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1),
+    box-shadow 0.35s,
+    border-color 0.35s;
+}
+
+.VPFeature[class]:hover {
+  transform: translateY(-3px);
+  border-color: var(--vp-c-brand-soft);
+  box-shadow: var(--seam-shadow-lift);
+}
+
+.VPFeature .icon[class] {
+  background: linear-gradient(135deg, rgb(124 92 255 / 0.16), rgb(255 122 89 / 0.16));
+}
+
+/* Home: the main button glows a little. */
+.VPHero .VPButton.brand[class] {
+  box-shadow: 0 8px 24px -10px rgb(106 76 240 / 0.75);
+  transition:
+    color 0.25s,
+    background-color 0.25s,
+    transform 0.25s,
+    box-shadow 0.25s;
+}
+
+.VPHero .VPButton.brand[class]:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 28px -10px rgb(106 76 240 / 0.85);
+}
+
+/* Home: the hero and the cards rise in, one after another. */
+@media (prefers-reduced-motion: no-preference) {
+  .VPHero .name,
+  .VPHero .text,
+  .VPHero .tagline,
+  .VPHero .actions,
+  .VPFeatures .item {
+    animation: seam-rise 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+
+  .VPHero .text { animation-delay: 0.08s; }
+  .VPHero .tagline { animation-delay: 0.16s; }
+  .VPHero .actions { animation-delay: 0.24s; }
+
+  .VPHero .image {
+    animation: seam-settle 1.2s cubic-bezier(0.2, 0.7, 0.2, 1) 0.1s both;
+  }
+
+  .VPFeatures .item:nth-child(1) { animation-delay: 0.3s; }
+  .VPFeatures .item:nth-child(2) { animation-delay: 0.36s; }
+  .VPFeatures .item:nth-child(3) { animation-delay: 0.42s; }
+  .VPFeatures .item:nth-child(4) { animation-delay: 0.48s; }
+  .VPFeatures .item:nth-child(5) { animation-delay: 0.54s; }
+  .VPFeatures .item:nth-child(6) { animation-delay: 0.6s; }
+}
+
+@keyframes seam-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+@keyframes seam-settle {
+  from {
+    opacity: 0;
+    transform: scale(0.94) rotate(-2deg);
+  }
 }

@@ -5,8 +5,12 @@ export default defineConfig({
   description: "Write Next.js App Router pages, actions and routes as Effect v4 programs.",
   cleanUrls: true,
   srcExclude: ["snippets/**", "README.md"],
-  head: [["meta", { name: "theme-color", content: "#3c8772" }]],
+  head: [
+    ["meta", { name: "theme-color", content: "#6a4cf0" }],
+    ["link", { rel: "icon", type: "image/svg+xml", href: "/logo.svg" }],
+  ],
   themeConfig: {
+    logo: "/logo.svg",
     nav: [
       { text: "Guide", link: "/guide/what-is-seam" },
       { text: "Reference", link: "/reference/api" },
@@ -54,6 +58,6 @@ export default defineConfig({
     ],
     outline: [2, 3],
     search: { provider: "local" },
-    footer: { message: "MIT licensed" },
+    footer: { message: "MIT licensed. Stitched with care for Effect and Next.js." },
   },
 })
