@@ -28,6 +28,18 @@ describe("Seam.cacheControl (SPEC D25)", () => {
     expect(Seam.cacheControl({ visibility: "private", maxAge: "1500 millis" })).toBe("private, max-age=1")
   })
 
+  it("caps an age at 2^31 seconds, so the header stays digits only (RFC 9111 1.2.2)", () => {
+    expect(Seam.cacheControl({ visibility: "public", maxAge: Duration.seconds(1e21) }))
+      .toBe("public, max-age=2147483648")
+  })
+
+  it("throws a seam error for a bare number or an age it can't parse, naming the option", () => {
+    expect(() => Seam.cacheControl({ visibility: "public", maxAge: 60 as never }))
+      .toThrow(/seam: cacheControl maxAge must be a duration such as "1 minute", not a number/)
+    expect(() => Seam.cacheControl({ visibility: "public", staleIfError: "1e21 seconds" }))
+      .toThrow(/seam: cacheControl staleIfError/)
+  })
+
   it("says no-store alone", () => {
     expect(Seam.cacheControl({ noStore: true })).toBe("no-store")
   })

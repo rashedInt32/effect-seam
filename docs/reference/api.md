@@ -125,7 +125,7 @@ A `Layer<RequestContext | CookieWriter | CacheWriter | ActionResponse>` built fr
 
 A handler is an Effect, or a function from props to an Effect.
 
-A guard passed to `App.with` may fail only with a `Nav` navigation, and runs before any input is read. A `GuardedApp` has every `App` method except `api`, and chains with its own `with`. See [Guards and sign-in](../guide/guards).
+A guard passed to `App.with` may fail only with a `Nav` navigation, and runs before any input is read. A `GuardedApp` has every `App` method except `api` and `dispose`, and chains with its own `with`. See [Guards and sign-in](../guide/guards).
 
 ### Page options
 

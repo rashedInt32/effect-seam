@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
-import { Context, Deferred, Effect, Layer } from "effect"
+import { afterEach, describe, expect, it, vi } from "@effect/vitest"
+import { Context, Deferred, Effect, Layer, Schema, Stream } from "effect"
+import { HttpRouter, HttpServerResponse } from "effect/http"
 import * as Runtime from "../src/internal/runtime.ts"
 import { Seam } from "../src/index.ts"
+import { inRequest } from "./helpers.ts"
 
 class Probe extends Context.Service<Probe, { readonly id: number }>()("test/DisposeProbe") {}
 
@@ -153,4 +155,112 @@ describe("App.dispose (SPEC D24)", () => {
     expect(events).toEqual(["build a", "dispose a"])
     await expect(App.run(Effect.void)).rejects.toThrow(/the app "dispose-app" was disposed/)
   })
+})
+
+// Review of V1.3: next start runs in production, where bodies were never held.
+describe("App.dispose: response bodies", () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  const context = { params: Promise.resolve({}) }
+  const encode = (text: string) => new TextEncoder().encode(text)
+  const decode = new TextDecoder()
+
+  /** Reads a body to its end, and fails the test if it never ends. */
+  const readAll = async (reader: ReadableStreamDefaultReader<Uint8Array>) => {
+    let out = ""
+    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) out += decode.decode(chunk.value)
+    return out
+  }
+
+  const openEventStream = () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encode(": open\n\n"))
+        },
+      }),
+      { headers: { "content-type": "text/event-stream" } },
+    )
+
+  it("production: waits for a route's streaming body, then runs the finalizers", async () => {
+    vi.stubEnv("NODE_ENV", "production")
+    const { events, layer } = tracked()
+    const App = Seam.make(layer("a"), { key: "dispose-body" })
+    let source: ReadableStreamDefaultController<Uint8Array> | undefined
+    const GET = App.route(Effect.map(Probe, () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            source = controller
+          },
+        }),
+      )))
+    const response = await inRequest({}, () => GET(new Request("http://x/"), context))
+    let resolved = false
+    const disposing = App.dispose().then(() => {
+      resolved = true
+    })
+    await settle()
+    expect(resolved).toBe(false)
+    expect(events).toEqual(["build a"])
+    source!.enqueue(encode("done"))
+    source!.close()
+    expect(await response.text()).toBe("done")
+    await disposing
+    expect(events).toEqual(["build a", "dispose a"])
+  })
+
+  it("production: ends an open Seam.sse stream, then runs the finalizers", async () => {
+    vi.stubEnv("NODE_ENV", "production")
+    const { events, layer } = tracked()
+    const App = Seam.make(layer("a"), { key: "dispose-sse" })
+    const GET = App.route(Seam.sse(Stream.concat(Stream.make(1), Stream.never), Schema.Number))
+    const response = await inRequest({}, () => GET(new Request("http://x/"), context))
+    const reader = response.body!.getReader()
+    await reader.read()
+    await App.dispose()
+    await readAll(reader)
+    expect(events).toEqual(["build a", "dispose a"])
+  })
+
+  it("production: waits for an App.api streaming body", async () => {
+    vi.stubEnv("NODE_ENV", "production")
+    const { events, layer } = tracked()
+    const gate = Effect.runSync(Deferred.make<void>())
+    const body = Stream.make(encode("a")).pipe(
+      Stream.concat(Stream.fromEffect(Deferred.await(gate).pipe(Effect.as(encode("b"))))),
+    )
+    const App = Seam.make(layer("a"), { key: "dispose-api" })
+    const { GET } = App.api(HttpRouter.add("GET", "/*", HttpServerResponse.stream(body)))
+    const response = await inRequest({}, () =>
+      GET(new Request("http://x/v1/x"), { params: Promise.resolve({ path: ["x"] }) }))
+    let resolved = false
+    const disposing = App.dispose().then(() => {
+      resolved = true
+    })
+    await settle()
+    expect(resolved).toBe(false)
+    Effect.runSync(Deferred.succeed(gate, undefined))
+    expect(await response.text()).toBe("ab")
+    await disposing
+    expect(events).toEqual(["build a", "dispose a"])
+  })
+
+  for (const mode of ["development", "production"] as const) {
+    it(`${mode}: ends an event stream that a call returns after dispose started`, async () => {
+      vi.stubEnv("NODE_ENV", mode)
+      const { layer } = tracked()
+      Runtime.install("k", layer("a"), mode)
+      const gate = Effect.runSync(Deferred.make<void>())
+      const pending = Runtime.withSlot("k", async (slot, runtime) => {
+        await runtime.runPromise(Deferred.await(gate) as Effect.Effect<void, never, unknown>)
+        return Runtime.holdForBody(slot, openEventStream())
+      })
+      await settle()
+      const disposing = Runtime.dispose("k")
+      Effect.runSync(Deferred.succeed(gate, undefined))
+      await readAll((await pending).body!.getReader())
+      await disposing
+    })
+  }
 })

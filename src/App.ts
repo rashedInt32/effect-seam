@@ -469,15 +469,24 @@ export interface App<R> {
 
 /**
  * What `App.with` returns: the same app with a guard in front of every entry.
- * It has no `api`, because an `HttpApi` has its own middleware.
+ * It has no `api`, because an `HttpApi` has its own middleware. It has no
+ * `dispose` either: the runtime is the base app's, so dispose that.
  *
  * @since 0.2.0
  */
-export interface GuardedApp<R> extends Omit<App<R>, "api"> {}
+export interface GuardedApp<R> extends Omit<App<R>, "api" | "dispose"> {}
 
 /** Runs an app's guards around an entry's Effect. The base app has none. */
 type Guards = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, unknown, unknown>
 const unguarded: Guards = (effect) => effect
+
+/**
+ * The types let a guard fail only with a navigation. A wrongly typed service
+ * could still fail otherwise at run time, so that becomes a defect: it must
+ * never reach an action's declared errors as a value.
+ */
+const onlyNavigation = <A, R>(guard: Effect.Effect<A, unknown, R>): Effect.Effect<A, unknown, R> =>
+  Effect.catch(guard, (error) => Nav.isNavigation(error) ? Effect.fail(error) : Effect.die(error))
 
 const toEffect = <Props, A, E, R>(handler: Handler<Props, A, E, R>, props: Props): Effect.Effect<A, E, R> =>
   Effect.isEffect(handler) ? handler : Effect.suspend(() => handler(props))
@@ -822,11 +831,13 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
 
   /** A guard with a service provides it. A check runs first and provides nothing. */
   const withGuard = (serviceOrCheck: unknown, make?: Effect.Effect<unknown, unknown, unknown>) => {
+    const guard = onlyNavigation(make ?? serviceOrCheck as Effect.Effect<unknown, unknown, unknown>)
     const own: Guards = make === undefined
-      ? (effect) => Effect.andThen(serviceOrCheck as Effect.Effect<unknown, unknown, unknown>, effect)
-      : (effect) => Effect.provideServiceEffect(effect, serviceOrCheck as Context.Key<unknown, unknown>, make)
+      ? (effect) => Effect.andThen(guard, effect)
+      : (effect) => Effect.provideServiceEffect(effect, serviceOrCheck as Context.Key<unknown, unknown>, guard)
     const derived = makeApp<unknown>(key, (effect) => guards(own(effect))) as unknown as Record<string, unknown>
     delete derived.api
+    delete derived.dispose
     return derived
   }
 

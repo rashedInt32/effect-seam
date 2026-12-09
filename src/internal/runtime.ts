@@ -77,6 +77,8 @@ interface State {
   /** Run when the slot is retired: they end held event streams, which would otherwise never finish. */
   readonly closers: Set<() => void>
   readonly drain: Drain
+  /** Set by `retire`: an event stream that a call returns later ends at once. */
+  retired: boolean
   disposed: boolean
   /** Set by `dispose`: calls that start now are refused. */
   closed: boolean
@@ -124,6 +126,7 @@ const disposeSlot = async (slot: State): Promise<void> => {
 
 /** Ends the slot's held event streams, which never end on their own, then disposes it once idle. */
 const retire = (slot: State): void => {
+  slot.retired = true
   for (const close of [...slot.closers]) close()
   slot.drain.retire()
 }
@@ -147,6 +150,7 @@ export const install = <R, ER>(key: string, layer: Layer.Layer<R, ER, never>, mo
     cleanups: [],
     closers: new Set(),
     drain: makeDrain(() => void disposeSlot(slot)),
+    retired: false,
     disposed: false,
     closed: false,
     finished,
@@ -249,18 +253,18 @@ const isEventStream = (response: Response): boolean =>
   (response.headers.get("content-type") ?? "").toLowerCase().startsWith("text/event-stream")
 
 /**
- * In dev, holds the slot until a response body finishes, so a reload never
- * disposes the runtime under a live stream. Production never replaces a
- * runtime, so it returns the response untouched. `release`, the caller's own
- * hold, runs once, when the hold ends, or at once when there is nothing to hold.
+ * Holds the slot until a response body finishes, so neither a dev reload nor
+ * `App.dispose` disposes the runtime under a live stream. `release`, the
+ * caller's own hold, runs once, when the hold ends, or at once when there is
+ * nothing to hold.
  *
  * Next answers HEAD with the GET handler and never reads the body, and it
  * may drop the body of a client that already left. So a HEAD request gets no
  * hold, and an aborted request releases it and cancels the body.
  *
- * An event stream never ends, so it would hold a replaced runtime forever and
- * keep serving its old services. A reload ends it instead, and `EventSource`
- * reconnects to the new runtime.
+ * An event stream never ends, so it would hold a retired runtime forever and
+ * keep serving its old services. Retiring the slot ends it instead, and
+ * `EventSource` reconnects. One returned after that ends at once.
  */
 export const holdForBody = (
   slot: Slot,
@@ -268,15 +272,13 @@ export const holdForBody = (
   callerRelease?: () => void,
   request?: Request,
 ): Response => {
-  if (
-    currentMode() === "production" || response.body === null || request?.method === "HEAD" ||
-    request?.signal.aborted === true
-  ) {
+  if (response.body === null || request?.method === "HEAD" || request?.signal.aborted === true) {
     callerRelease?.()
     return response
   }
-  const { closers, drain } = state(slot)
-  const releaseSlot = drain.hold()
+  const s = state(slot)
+  const { closers } = s
+  const releaseSlot = s.drain.hold()
   let held = true
   const release = () => {
     if (!held) return
@@ -305,7 +307,6 @@ export const holdForBody = (
     // Release once the stream's own cleanup ran, so it still sees its services.
     void reader.cancel("seam: the app runtime was replaced").catch(() => undefined).then(release)
   }
-  if (isEventStream(response)) closers.add(closeOnReload)
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       out = controller
@@ -331,6 +332,10 @@ export const holdForBody = (
       return reader.cancel(reason)
     },
   })
+  if (isEventStream(response)) {
+    if (s.retired) closeOnReload()
+    else closers.add(closeOnReload)
+  }
   return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers })
 }
 

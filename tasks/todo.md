@@ -103,4 +103,11 @@ Spec: SPEC D23 to D25 and criteria 23 to 26. Each item: tests first, then code, 
 ## Batch 2
 - [x] N4 `App.with` guards: types, runners, abuse-case tests (D23, criterion 24).
 - [x] N5 Docs and skill: auth moves to guarded apps. The layout example stops being the guard.
-- [ ] N6 Fresh-context review of the V1.3 diff, then e2e and pack.
+- [x] N6 Fresh-context review of the V1.3 diff, then e2e and pack. Fixed, test first:
+  - Production never held response bodies, so `App.dispose` neither waited for a stream nor ended an `Seam.sse` one, under `next start`. Bodies are held in production now, at about 0.01 ms per request. New e2e check [25] proves an open stream ends cleanly before exit.
+  - An event stream returned after dispose or a reload started never closed. It now ends at once.
+  - A guard failure that gets past the types becomes a defect, never an action `Failure`.
+  - `GuardedApp` has no `dispose`.
+  - `cacheControl` caps ages at 2^31 seconds, and throws seam's own error for a bare number or an unparsable age.
+  - The guard route-defect test now asserts that the handler never ran.
+  - Deferred: dispose has no deadline, which the docs now say. In dev, dispose waits only for the current slot, not for one an earlier reload left draining.

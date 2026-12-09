@@ -150,11 +150,16 @@ describe("App.with: routes", () => {
     expect((await SeamTest.route(POST, ok, { cookies: { user: "ada" } })).response.status).toBe(200)
   })
 
-  it("fails closed with a 500 when the guard dies", async () => {
+  it("fails closed with a 500 when the guard dies, and the handler never runs", async () => {
     const App = Seam.make(GreeterLive)
     const Broken = App.with(CurrentUser, Effect.die(new Error("session store down")))
-    const GET = Broken.route(Effect.map(CurrentUser, (user) => new Response(user.name)))
+    let ran = false
+    const GET = Broken.route(Effect.sync(() => {
+      ran = true
+      return new Response("x")
+    }))
     expect((await SeamTest.route(GET, "http://x/")).response.status).toBe(500)
+    expect(ran).toBe(false)
   })
 })
 
@@ -194,16 +199,33 @@ describe("App.with: chains, checks and requests", () => {
     expect(await inRequest({ cookies: { user: "bo" } }, () => metadata())).toEqual({ title: "bo" })
   })
 
-  it("shares the base app's runtime and key, and has no api", async () => {
+  it("shares the base app's runtime and key, and has no api or dispose", () => {
     const { App, SignedIn } = setup()
     expect(SignedIn.key).toBe(App.key)
     const typeOnly = () => {
       // @ts-expect-error a derived app has no api: an HttpApi has its own middleware
       SignedIn.api
+      // @ts-expect-error disposing would shut down the base app, so only the base app has dispose
+      SignedIn.dispose
     }
     expect(typeOnly).toBeTypeOf("function")
     expect("api" in SignedIn).toBe(false)
-    await SignedIn.dispose()
-    await expect(App.run(Effect.void)).rejects.toThrow(/was disposed/)
+    expect("dispose" in SignedIn).toBe(false)
+  })
+
+  it("turns a guard failure that is not a navigation into a defect, even when an action declares that error", async () => {
+    class Boom extends Schema.TaggedError<Boom>()("Boom", {}) {}
+    const App = Seam.make(GreeterLive)
+    // The types reject this guard. A wrongly typed service could still fail this way at run time.
+    const Leaky = App.with(CurrentUser, Effect.fail(new Boom()) as unknown as Effect.Effect<CurrentUser["Service"]>)
+    let ran = false
+    const act = Leaky.action({ errors: [Boom] }, Effect.sync(() => {
+      ran = true
+      return "x"
+    }))
+    await expect(SeamTest.action(act)).rejects.toThrow()
+    const Page = Leaky.page(Effect.succeed("x"))
+    await expect(SeamTest.page(Page)).rejects.toThrow()
+    expect(ran).toBe(false)
   })
 })

@@ -89,6 +89,7 @@ export default SignedIn.page(Effect.fn("AccountPage")(function*() {
 - Export every page, action and route of a signed-in section from the guarded app. One exported from `App` has no guard, and the types can't tell.
 - A guard checks who is calling. The handler still checks that the user may touch the record it asked for.
 - A guarded app has no `api`. An `HttpApi` uses its own middleware.
+- A guarded app has no `dispose`. It shares the base app's runtime, so dispose the base app.
 
 ## Components
 

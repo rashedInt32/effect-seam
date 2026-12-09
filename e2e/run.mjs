@@ -196,12 +196,17 @@ const openSse = async (url) => {
   const response = await nativeFetch(url, { signal: controller.signal }).finally(() => clearTimeout(deadline))
   const messages = []
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  // "clean" once the server ended the body. A cut connection, such as a process exit, is "error".
+  const state = { end: "open" }
   const done = (async () => {
     let buffer = ""
     try {
       for (;;) {
         const { value, done } = await reader.read()
-        if (done) return
+        if (done) {
+          state.end = "clean"
+          return
+        }
         buffer += value
         let at
         while ((at = buffer.indexOf("\n\n")) >= 0) {
@@ -210,9 +215,11 @@ const openSse = async (url) => {
           if (chunk.startsWith("data: ")) messages.push(JSON.parse(chunk.slice(6)))
         }
       }
-    } catch {}
+    } catch {
+      state.end = "error"
+    }
   })()
-  return { response, messages, close: () => controller.abort(), done }
+  return { response, messages, close: () => controller.abort(), done, state }
 }
 
 const between = (events, from, to) => {
@@ -589,7 +596,11 @@ const prodScenario = async () => {
       cachedRoute.status === 200 && cacheHeader === "public, max-age=60, stale-while-revalidate=86400", `${cachedRoute.status} ${cacheHeader}`)
 
     // [25] SIGTERM: instrumentation.ts calls App.dispose, the layer's finalizer runs, then the process exits.
+    // An open event stream must end cleanly first, not be cut by the exit.
+    const live = await openSse(server.base + "/api/jobs/stream")
     await server.stopAndWait()
+    await Promise.race([live.done, wait(2000)])
+    check(scenario, "25", "SIGTERM ends an open event stream cleanly before exit", live.state.end === "clean", live.state.end)
     const tail = server.events()
     const at = (predicate) => tail.findIndex(predicate)
     const sigterm = at((e) => e.ev === "sigterm")

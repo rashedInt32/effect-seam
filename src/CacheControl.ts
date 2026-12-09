@@ -47,12 +47,24 @@ export type CacheControlOptions =
     readonly visibility: "private"
   })
 
+/** RFC 9111 1.2.2: the largest age a cache must understand. */
+const MAX_SECONDS = 2147483648
+
 const seconds = (name: string, age: CacheAge): number => {
-  const duration = Duration.fromInputUnsafe(age)
+  // Effect reads a bare number as milliseconds. A plain JavaScript caller means seconds.
+  if (typeof age === "number") {
+    throw new Error(`seam: cacheControl ${name} must be a duration such as "1 minute", not a number. Got ${String(age)}.`)
+  }
+  let duration: Duration.Duration
+  try {
+    duration = Duration.fromInputUnsafe(age)
+  } catch {
+    throw new Error(`seam: cacheControl ${name} must be a duration such as "1 minute". Got ${String(age)}.`)
+  }
   if (!Duration.isFinite(duration) || Duration.isNegative(duration)) {
     throw new Error(`seam: cacheControl ${name} must be a finite duration, zero or more. Got ${String(age)}.`)
   }
-  return Math.floor(Duration.toSeconds(duration))
+  return Math.min(Math.floor(Duration.toSeconds(duration)), MAX_SECONDS)
 }
 
 /**

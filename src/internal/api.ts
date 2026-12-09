@@ -153,7 +153,10 @@ export const mountApi = <E, RA>(
   const handle = (request: Request, context: NextRouteContext): Promise<Response> =>
     Runtime.withSlot(key, async (slot, runtime) => {
       const mounted = Runtime.derive(slot, runtime, mount, () => build(slot, runtime))
-      if (Runtime.currentMode() === "production") return await (await mounted.web)(request)
+      // Production never replaces a mount, so only the slot holds the body, for App.dispose.
+      if (Runtime.currentMode() === "production") {
+        return Runtime.holdForBody(slot, await (await mounted.web)(request), undefined, request)
+      }
 
       // Plain JS callers may leave the context out.
       claim(slot, runtime, mount, routeKey(new URL(request.url).pathname, await context?.params))

@@ -370,7 +370,11 @@ not protect its pages, so the check has to run in each page, action and route.
   its layout and its components each run the guard, so a costly lookup goes
   through `Seam.cached`.
 - A derived app has no `api`. An `HttpApi` has its own middleware, which runs
-  per request inside the router.
+  per request inside the router. It has no `dispose` either, because the
+  runtime is the base app's.
+- The types let a guard fail only with a navigation. A failure that gets past
+  them, through a wrongly typed service, becomes a defect. It never reaches an
+  action's declared errors as a value.
 
 Threat model. The asset is whatever the guard protects. The abuse cases, each
 a test: a handler that runs after its guard failed; a guard defect that lets
@@ -390,7 +394,10 @@ call. `App.dispose()` stops new calls, ends held event streams, waits for
 in-flight calls, held bodies and `after` tasks, then disposes the runtime. It
 resolves once the finalizers ran. Calls after it fail with a message naming
 the key. Calling it twice returns the same wait. A dev reload replaces a
-disposed slot like any other.
+disposed slot like any other. Response bodies are held in production too, for
+this, at about 0.01 ms per request. An event stream that a call returns after
+dispose started ends at once. Dispose has no deadline: a call that never ends
+keeps it waiting, until the orchestrator kills the process.
 
 **D25. `Seam.cacheControl` builds the header from typed parts.** Added in
 V1.3, after `@prb/effect-next`'s builders. Visibility is required, so a
