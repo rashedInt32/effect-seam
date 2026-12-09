@@ -73,7 +73,7 @@ Three independent reviews: modularity, simplification, quality. Each bug gets a 
 - [x] B3 Dev check: a declared action error with a Defect, Unknown or Any field. Docs say every declared field reaches the client.
 - [x] B4 A navigation no longer hides another defect in the same cause.
 - [x] B5 maxBodySize must be a finite number of zero or more.
-- [ ] B6 FormData is checked with instanceof, so a fake one is plain input.
+- [x] B6 FormData is checked with instanceof, so a fake one is plain input.
 - [ ] B7 Dev: a reload closes held event streams, so EventSource reconnects to the new runtime.
 - [ ] B8 fieldErrors survives fields named like Object.prototype keys.
 - [ ] B9 App.api is observed: handler defects reach ErrorReporter.

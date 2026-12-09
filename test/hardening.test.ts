@@ -459,3 +459,18 @@ describe("params nobody declared", () => {
     expect(await inRequest({}, () => Layout({ params: never, children: "main" }))).toBe("main:undefined")
   })
 })
+
+describe("an action argument shaped like FormData (review B6)", () => {
+  it("is plain input, so it fails decoding instead of crashing and filing a report", async () => {
+    const reports: Array<string> = []
+    const App = Seam.make(Layer.succeed(Seam.ErrorReporter, {
+      report: ({ entry }) => Effect.sync(() => reports.push(entry)),
+    }))
+    const submit = App.action({ input: Schema.Struct({ name: Schema.String }) }, (input) => Effect.succeed(input.name))
+    // React's decodeReply turns $h references into functions, so a client can send this shape.
+    const fake = { getAll: () => [], append: () => {}, keys: 1 } as unknown as { name: string }
+    const result = await submit(fake)
+    expect(result._tag).toBe("Failure")
+    expect(reports).toEqual([])
+  })
+})

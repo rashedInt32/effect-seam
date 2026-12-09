@@ -3,7 +3,7 @@
  *
  * @since 0.1.0
  */
-import { Cause, Context, Effect, Exit, type FileSystem, type Layer, type Path, Predicate, Schema, SchemaIssue } from "effect"
+import { Cause, Context, Effect, Exit, type FileSystem, type Layer, type Path, Schema, SchemaIssue } from "effect"
 import type { Etag, HttpPlatform, HttpRouter } from "effect/http"
 import type { ReactNode } from "react"
 import * as ActionResult from "./ActionResult.ts"
@@ -465,10 +465,12 @@ const paramsDecoder = (
         ))
 }
 
-const isFormData = (u: unknown): u is FormData =>
-  (typeof FormData !== "undefined" && u instanceof FormData) ||
-  (Predicate.hasProperty(u, "getAll") && typeof u.getAll === "function" &&
-    Predicate.hasProperty(u, "append") && typeof u.append === "function")
+/**
+ * A real FormData only. A client can send an object with `getAll` and
+ * `append` functions through React's reply format, so a shape check would let
+ * it reach FormData-only code.
+ */
+const isFormData = (u: unknown): u is FormData => typeof FormData !== "undefined" && u instanceof FormData
 
 const pickInput = (args: ReadonlyArray<unknown>): unknown =>
   args.length >= 2 && isFormData(args[1]) ? args[1] : args[0]
