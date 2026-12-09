@@ -30,7 +30,7 @@ Each bug gets a failing test first. typecheck and test run after every change. e
 
 ## Phase A: bugs
 - [x] A1 Bad action input: decode with errors "first", rerun "all" only for small input. Build codecs once per action.
-- [ ] A2 App.api: a routes layer that fails to build is evicted and rebuilt on the next request.
+- [x] A2 App.api: a routes layer that fails to build is evicted and rebuilt on the next request.
 - [ ] A3 Dev: HEAD and aborted requests release the body hold.
 - [ ] A4 App.api: provideMerge, so the app tracer and logger see the HTTP span and access log.
 - [ ] A5 A single value decodes into an array field, in forms and search params.

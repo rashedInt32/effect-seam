@@ -236,3 +236,25 @@ describe("finding 9: a routes-only edit in dev", () => {
     await vi.waitFor(() => expect(events).toEqual(["build a", "build b", "dispose a"]))
   })
 })
+
+// Audit A2: a routes layer that failed to build stayed failed until restart.
+describe("a routes layer that fails to build", () => {
+  it("is built again on the next request", async () => {
+    let attempts = 0
+    const Flaky = Layer.merge(
+      HttpRouter.add("GET", "/*", HttpServerResponse.text("ok")),
+      Layer.effectDiscard(Effect.suspend(() => {
+        attempts++
+        return attempts === 1 ? Effect.fail(new Error("redis down")) : Effect.void
+      })),
+    )
+    const App = Seam.make(GreeterLive, { key: "api-flaky" })
+    const { GET } = App.api(Flaky)
+    const call = () => inRequest({}, () => GET(new Request("http://x/v1/a")))
+    const first = await call().then((r) => r.status, (e: unknown) => String(e))
+    const second = await call().then((r) => r.status, (e: unknown) => String(e))
+    expect(first).not.toBe(200)
+    expect(second).toBe(200)
+    expect(attempts).toBe(2)
+  })
+})

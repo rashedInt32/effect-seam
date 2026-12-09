@@ -79,8 +79,15 @@ export const mountApi = <E, RA>(
         Layer.provide(Layer.succeedContext(context)),
       )
       const handler = HttpRouter.toWebHandler(app)
-      slot.cleanups.push(dispose)
-      return handler
+      // A layer that fails to build must not stay cached: dispose it and
+      // reject, so `handle` evicts this mount and the next request rebuilds.
+      return handler.ready().then(
+        () => {
+          slot.cleanups.push(dispose)
+          return handler
+        },
+        (error: unknown) => handler.dispose().catch(() => undefined).then(() => Promise.reject(error)),
+      )
     })
     let disposing: Promise<void> | undefined
     // Runs once, from retirement or from the slot's own disposal, whichever comes first.
