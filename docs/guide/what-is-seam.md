@@ -30,6 +30,8 @@ Every app that mixes Effect and Next.js grows the same hand wiring. seam replace
 | `headers()` and `cookies()` threaded through props | `yield* Seam.header("x-id")` anywhere |
 | Old runtimes leaking on every dev edit | Old runtimes drain, then dispose |
 
+[Side by side](./side-by-side) builds one feature three ways: Next.js alone, Effect wired by hand, and seam.
+
 ## What it does not do
 
 - It is not a router. Next.js still owns files, routing, caching and rendering.

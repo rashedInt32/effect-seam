@@ -17,6 +17,7 @@ export default defineConfig({
         text: "Start here",
         items: [
           { text: "What is seam?", link: "/guide/what-is-seam" },
+          { text: "Side by side", link: "/guide/side-by-side" },
           { text: "Getting started", link: "/guide/getting-started" },
           { text: "How it works", link: "/guide/how-it-works" },
           { text: "Why I built it", link: "/guide/why" },

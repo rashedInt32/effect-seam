@@ -2,7 +2,28 @@
 
 ## Version
 
-seam 0.1. I haven't published it to npm yet.
+seam 0.1, with the 0.2 features on top. I haven't published any version to npm yet.
+
+## New since 0.1
+
+- **Routes decode their input.** `App.route` takes `searchParams` and `body` schemas. See [Route handlers](../guide/routes).
+- **Pages read only what they declare.** Params are awaited only when you give a schema, and layouts pass parallel-route slots. See [Pages and layouts](../guide/pages).
+- **`App.component`** runs an async server component as an Effect. **`App.fn`** decodes params for `generateMetadata`.
+- **Form helpers.** `Form.Checkbox` and `Form.Optional`, and a single value decodes into an array field. See [Server actions](../guide/actions).
+- **Cache helpers.** `Seam.revalidatePath`, `revalidateTag`, `updateTag` and `refresh`, each allowed only where Next.js allows it.
+- **Tracing and error reports.** A span and log annotations per entry point, `traceparent` support, and `Seam.ErrorReporter`. See [Tracing and error reports](../guide/observability).
+- **Testing.** `effect-seam/testing` runs pages, actions and routes without a Next.js server. See [Testing](../guide/testing).
+- **`Seam.after`** runs an Effect after the response. See [The app runtime](../guide/runtime#work-after-the-response).
+- **`Seam.sse`** streams server-sent events, and the client `Sse.listen` decodes them. See [Streaming](../guide/routes#streaming-and-server-sent-events).
+- **`Seam.cached`** shares one lookup across a page, its layout and its metadata. **`Seam.connection`** and **`Seam.prerenderClock`** work with Cache Components.
+- **Named type errors.** A missing service, a cookie write in a page, or an unlisted action error fails to compile with a message starting `seam:`. See [Gotchas and FAQ](./faq).
+- **Dev checks.** An action that returns an `Option` or another class instance fails with a clear message. A plain form that drops a Failure logs a warning. A service missing at run time names the app key.
+- **Typed form errors.** `ActionResult.fieldErrors` keys are typed from the input schema.
+
+### Breaking changes
+
+- An action error you don't list in `errors` no longer compiles. List it, or hide it with `Effect.orDie`.
+- `ActionResult.Of` is gone. Use `ActionResult.ResultOf` for a data call's result, and `ActionResult.StateOf` for `useActionState`.
 
 ## Tested with
 
@@ -14,21 +35,26 @@ seam 0.1. I haven't published it to npm yet.
 
 ## How it is tested
 
-- **Unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
-- **End-to-end tests** drive a real app through `next dev` with Turbopack and with webpack, and through `next build` plus `next start`. They cover every entry point, dev reloads, draining, streaming and the job queue.
-- **A pack test** installs the packed tarball into a clean app outside the repo, builds it, serves it and measures the overhead.
+- **200 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
+- **Type tests** run `tsc` on code that must fail to compile, and check the `seam:` message it gives.
+- **46 end-to-end checks** drive a real app through `next dev` with Turbopack and with webpack, and through `next build` plus `next start`. They cover every entry point, dev reloads, draining, streaming, `Seam.after`, `Seam.cached` and the job queue.
+- **11 pack checks** install the packed tarball into a clean app outside the repo, then build it, serve it and measure the overhead. seam adds 0.01 to 0.02 ms per request over a hand-wired `runtime.runPromise`.
 
 Every code sample on this site compiles against the real API. The test samples run.
 
 ## Not covered yet
 
-These are untested in 0.1:
+These are untested:
 
 - the Pages Router
 - the edge runtime
 - Cache Components (`cacheComponents: true`) beyond a build check: `Seam.prerenderClock` and `Seam.connection` build, but the test suite doesn't run in that mode
-- OpenTelemetry wiring
-- caching wrappers
+
+These are planned for later:
+
+- a wrapper for `"use cache"`
+- `proxy.ts`, the former middleware
+- a bridge from server data to client atoms
 
 ## License
 
