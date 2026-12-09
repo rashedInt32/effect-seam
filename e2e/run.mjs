@@ -323,7 +323,9 @@ const prodScenario = async () => {
   setVersion("v1")
   const buildOut = await server.build()
   const buildEvents = server.events().filter((e) => e.ev === "build")
-  info(scenario, `layer builds during next build: ${buildEvents.length} (prerendered static pages only)`)
+  const buildPids = new Set(buildEvents.map((e) => e.pid))
+  check(scenario, "5", "next build builds the layer at most once per build worker",
+    buildEvents.length === buildPids.size, `${buildEvents.length} builds in ${buildPids.size} workers`)
   check(scenario, "14", "a seam page that reads no request data is static", /○ \/\n/.test(buildOut) || /┌ ○ \/\s/.test(buildOut))
   check(scenario, "14", "a seam page that reads a header is dynamic", /ƒ \/probe/.test(buildOut))
   await server.start()

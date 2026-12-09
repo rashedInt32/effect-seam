@@ -67,8 +67,19 @@ export class RequestContext extends Context.Service<RequestContext, {
  */
 export class CookieWriter extends Context.Service<CookieWriter, {
   readonly set: (name: string, value: string, options?: CookieOptions) => Effect.Effect<void>
-  readonly delete: (name: string) => Effect.Effect<void>
+  readonly delete: (name: string, options?: DeleteCookieOptions) => Effect.Effect<void>
 }>()("@rashed.parvez/seam/CookieWriter") {}
+
+/**
+ * Where the cookie to delete was set. A cookie set with a `path` or `domain`
+ * is only removed by a delete with the same ones.
+ *
+ * @since 0.1.0
+ */
+export interface DeleteCookieOptions {
+  readonly path?: string
+  readonly domain?: string
+}
 
 /**
  * All request headers.
@@ -123,14 +134,15 @@ export const setCookie = (
   })
 
 /**
- * Deletes a response cookie. Server actions and route handlers only.
+ * Deletes a response cookie. Server actions and route handlers only. Pass the
+ * `path` or `domain` the cookie was set with.
  *
  * @since 0.1.0
  */
-export const deleteCookie = (name: string): Effect.Effect<void, never, CookieWriter> =>
+export const deleteCookie = (name: string, options?: DeleteCookieOptions): Effect.Effect<void, never, CookieWriter> =>
   Effect.gen(function*() {
     const writer = yield* CookieWriter
-    yield* writer.delete(name)
+    yield* writer.delete(name, options)
   })
 
 /** Runs a function inside the async context captured when the seam call started. */
@@ -162,10 +174,12 @@ export const liveCookieWriter = (snap: Snapshot): CookieWriter["Service"] =>
           else jar.set(name, value, options)
         })
       ),
-    delete: (name) =>
+    delete: (name, options) =>
       Effect.promise(() =>
         snap(async () => {
-          ;(await nextCookies()).delete(name)
+          const jar = await nextCookies()
+          if (options === undefined) jar.delete(name)
+          else jar.delete({ name, ...options })
         })
       ),
   })

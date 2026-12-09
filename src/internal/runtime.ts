@@ -7,6 +7,8 @@
  * - development: the latest evaluation wins. Each call reads the slot when it
  *   starts. A replaced runtime is disposed once its in-flight calls finish.
  * - production: the first evaluation wins and is never replaced.
+ * - both: a layer build that fails is retried on the next call. The failed
+ *   runtime is disposed, which releases whatever it acquired.
  *
  * The registry lives on globalThis because seam itself is loaded once per
  * bundler layer too.
@@ -17,11 +19,14 @@ export type Mode = "development" | "production"
 
 export const currentMode = (): Mode => process.env.NODE_ENV === "production" ? "production" : "development"
 
+export type AnyRuntime = ManagedRuntime.ManagedRuntime<unknown, unknown>
+
 export interface Slot {
   readonly key: string
   readonly generation: number
-  /** Built from whichever module copy installed it. Typed per App at the call site. */
-  readonly runtime: ManagedRuntime.ManagedRuntime<unknown, unknown>
+  readonly layer: Layer.Layer<unknown, unknown, never>
+  /** Built from whichever module copy installed it. Typed per App at the call site. Replaced after a failed build. */
+  runtime: AnyRuntime
   /** Per-slot cache for resources derived from the runtime, such as API handlers. */
   readonly derived: Map<unknown, unknown>
   readonly cleanups: Array<() => Promise<void>>
@@ -45,24 +50,37 @@ const registry = (): Registry => {
   return r
 }
 
+const disposed = new WeakSet<AnyRuntime>()
+
+// A finalizer that fails must not become an unhandled rejection on every dev edit.
+const disposeRuntime = async (runtime: AnyRuntime): Promise<void> => {
+  if (disposed.has(runtime)) return
+  disposed.add(runtime)
+  await runtime.dispose().catch((error: unknown) => console.error("seam: disposing the app runtime failed", error))
+}
+
 const disposeSlot = async (slot: Slot): Promise<void> => {
   if (slot.disposed) return
   slot.disposed = true
   for (const cleanup of slot.cleanups.splice(0)) {
     await cleanup().catch(() => undefined)
   }
-  await slot.runtime.dispose()
+  await disposeRuntime(slot.runtime)
 }
+
+const makeRuntime = (layer: Layer.Layer<unknown, unknown, never>): AnyRuntime => ManagedRuntime.make(layer)
 
 /** Installs a runtime for `key`. Lazy: the layer builds on the first call. */
 export const install = <R, ER>(key: string, layer: Layer.Layer<R, ER, never>, mode: Mode = currentMode()): Slot => {
   const reg = registry()
   const previous = reg.get(key)
   if (previous !== undefined && mode === "production") return previous
+  const anyLayer = layer as Layer.Layer<unknown, unknown, never>
   const slot: Slot = {
     key,
     generation: (previous?.generation ?? 0) + 1,
-    runtime: ManagedRuntime.make(layer) as ManagedRuntime.ManagedRuntime<unknown, unknown>,
+    layer: anyLayer,
+    runtime: makeRuntime(anyLayer),
     derived: new Map(),
     cleanups: [],
     inflight: 0,
@@ -77,19 +95,74 @@ export const install = <R, ER>(key: string, layer: Layer.Layer<R, ER, never>, mo
   return slot
 }
 
-/** Runs `f` on the current slot for `key`, holding it alive until `f` settles. */
-export const withSlot = async <A>(key: string, f: (slot: Slot) => Promise<A>): Promise<A> => {
+/**
+ * Runs `f` on the current slot for `key`, holding it alive until `f` settles.
+ * `f` gets the runtime to use. Once the layer is built this costs one
+ * property read. Before that, the call waits for the build, and a failed
+ * build swaps in a fresh runtime for the next call. `f` still runs on the
+ * failed one, so the caller maps the layer error like any other failure.
+ */
+export const withSlot = async <A>(key: string, f: (slot: Slot, runtime: AnyRuntime) => Promise<A>): Promise<A> => {
   const slot = registry().get(key)
   if (slot === undefined) {
     throw new Error(`seam: no app is registered under the key "${key}". Call Seam.make first.`)
   }
   slot.inflight++
+  const runtime = slot.runtime
+  let failed = false
   try {
-    return await f(slot)
+    if (runtime.cachedContext === undefined) {
+      failed = await runtime.context().then(() => false, () => true)
+      if (failed && slot.runtime === runtime && !slot.disposed) {
+        slot.runtime = makeRuntime(slot.layer)
+        slot.derived.clear()
+      }
+    }
+    return await f(slot, runtime)
   } finally {
+    if (failed && slot.runtime !== runtime) void disposeRuntime(runtime)
     slot.inflight--
     if (slot.retired && slot.inflight === 0) void disposeSlot(slot)
   }
+}
+
+/**
+ * In dev, holds the slot until a response body finishes, so a reload never
+ * disposes the runtime under a live stream. Production never replaces a
+ * runtime, so it returns the response untouched.
+ */
+export const holdForBody = (slot: Slot, response: Response): Response => {
+  if (currentMode() === "production" || response.body === null) return response
+  slot.inflight++
+  let held = true
+  const release = () => {
+    if (!held) return
+    held = false
+    slot.inflight--
+    if (slot.retired && slot.inflight === 0) void disposeSlot(slot)
+  }
+  const reader = response.body.getReader()
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const chunk = await reader.read()
+        if (chunk.done) {
+          controller.close()
+          release()
+        } else {
+          controller.enqueue(chunk.value)
+        }
+      } catch (error) {
+        controller.error(error)
+        release()
+      }
+    },
+    cancel(reason) {
+      release()
+      return reader.cancel(reason)
+    },
+  })
+  return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers })
 }
 
 /** Test hook: the current slot for a key. */

@@ -122,12 +122,14 @@ export const isInvalidInput = (error: unknown): error is InvalidInput =>
   "issues" in error && Array.isArray(error.issues)
 
 /**
- * Input problems keyed by dotted field path, ready for form fields. Form-level
- * problems use the key `""`. Empty when the state is not an `InvalidInput` failure.
+ * Input problems keyed by form field name, the way `FormData` names nested
+ * fields: `email`, `address[zip]`, `tags[0]`. Form-level problems use the key
+ * `""`. Empty when the state is not an `InvalidInput` failure.
  *
  * @example
  * const errors = ActionResult.fieldErrors(state)
  * errors["email"] // ["Expected a string matching ..."]
+ * errors["address[zip]"]
  *
  * @since 0.1.0
  */
@@ -137,7 +139,7 @@ export const fieldErrors = <A, E>(
   if (!isFailure(state) || !isInvalidInput(state.error)) return {}
   const out: Record<string, Array<string>> = {}
   for (const issue of state.error.issues) {
-    const key = issue.path.join(".")
+    const key = issue.path.map((segment, i) => (i === 0 ? String(segment) : `[${String(segment)}]`)).join("")
     const list = out[key] ?? []
     list.push(issue.message)
     out[key] = list

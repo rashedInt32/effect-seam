@@ -3,7 +3,8 @@
  *
  * @since 0.1.0
  */
-import { Cause, Effect, Exit, type Layer, Predicate, Schema, SchemaIssue } from "effect"
+import { Cause, Effect, Exit, type FileSystem, type Layer, type Path, Predicate, Schema, SchemaIssue } from "effect"
+import type { Etag, HttpPlatform, HttpRouter } from "effect/http"
 import type { ReactNode } from "react"
 import * as ActionResult from "./ActionResult.ts"
 import { mountApi } from "./internal/api.ts"
@@ -92,7 +93,11 @@ export interface RouteContext<P> {
  * @since 0.1.0
  */
 export interface ActionOptions {
-  /** Decodes the input. FormData is decoded through `Schema.fromFormData`. */
+  /**
+   * Decodes the input. FormData is decoded through `Schema.fromFormData`, so
+   * fields decode from strings. Use `Form.File` for file fields. A mismatch
+   * returns `InvalidInput` with up to 100 issues.
+   */
   readonly input?: Codec
   /** Errors returned to the client as typed values. Anything else is hidden by Next.js. */
   readonly errors?: ReadonlyArray<ErrorCodec>
@@ -136,6 +141,23 @@ type NextLayoutProps = { readonly params: Promise<unknown>; readonly children: R
 // and must accept any segment shape.
 // biome-ignore lint/suspicious/noExplicitAny: mirrors Next's per-route params type
 type NextRouteContext = { readonly params: Promise<any> }
+
+/**
+ * What `App.api` provides to a routes layer besides the app services: the
+ * router, its request markers, and `HttpServer.layerServices`.
+ *
+ * @since 0.1.0
+ */
+export type ApiProvided =
+  | HttpRouter.HttpRouter
+  | HttpRouter.Request<"Requires", any>
+  | HttpRouter.Request<"GlobalRequires", any>
+  | HttpRouter.Request<"Error", any>
+  | HttpRouter.Request<"GlobalError", any>
+  | Path.Path
+  | HttpPlatform.HttpPlatform
+  | FileSystem.FileSystem
+  | Etag.Generator
 
 /**
  * One Next.js app on one Effect runtime. Create it once with `Seam.make` and
@@ -185,6 +207,11 @@ export interface App<R, ER> {
   /**
    * A server action. Export the result from a `"use server"` file.
    *
+   * The success value crosses to the browser through React's serializer,
+   * which takes plain data, `Date`, `Map`, `Set` and the like, but no class
+   * instances such as `Option` or `DateTime`. Return plain data, or declare an
+   * `output` schema to encode the value first.
+   *
    * @example
    * export const createJob = App.action({ input: NewJob, errors: [QueueFull] },
    *   Effect.fn("createJob")(function*(input) {
@@ -228,7 +255,7 @@ export interface App<R, ER> {
    * // app/api/[...path]/route.ts
    * export const { GET, POST, PUT, PATCH, DELETE } = App.api(ApiRoutes)
    */
-  readonly api: <E, RA>(
+  readonly api: <E, RA extends R | ApiProvided>(
     routes: Layer.Layer<never, E, RA>,
   ) => Record<"GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS", (request: Request) => Promise<Response>>
 
@@ -271,8 +298,11 @@ class InvalidInputFailure {
 
 const issueFormatter = SchemaIssue.makeFormatterStandardSchemaV1()
 
+/** Enough to fix a form, small enough that a hostile payload cannot inflate the reply. */
+const MAX_ISSUES = 100
+
 const toIssues = (error: Schema.SchemaError): ReadonlyArray<ActionResult.Issue> =>
-  issueFormatter(error.issue).issues.map((issue) => ({
+  issueFormatter(error.issue).issues.slice(0, MAX_ISSUES).map((issue) => ({
     message: issue.message,
     path: (issue.path ?? []).map((segment) => {
       const key = typeof segment === "object" && segment !== null ? segment.key : segment
@@ -288,16 +318,25 @@ const decodeInput = (schema: Codec, raw: unknown): Effect.Effect<unknown, Invali
   )
 }
 
-/** Own enumerable props of an error, which is where Schema.TaggedError keeps its fields. */
-const plainProps = (value: unknown): Record<string, unknown> =>
-  typeof value === "object" && value !== null ? { ...value } : {}
+/**
+ * The declared fields of a failure, read by key. A spread would miss
+ * `message` and `cause`, which Error keeps non-enumerable.
+ */
+const pickFields = (value: unknown, fields: Schema.Struct.Fields): Record<string, unknown> => {
+  const out: Record<string, unknown> = {}
+  if (typeof value !== "object" || value === null) return out
+  for (const name of Object.keys(fields)) {
+    if (name in value) out[name] = (value as Record<string, unknown>)[name]
+  }
+  return out
+}
 
 const runExit = <A, E, R>(
   key: string,
   effect: Effect.Effect<A, E, R>,
   options?: Effect.RunOptions,
 ): Promise<Exit.Exit<A, unknown>> =>
-  Runtime.withSlot(key, (slot) => slot.runtime.runPromiseExit(effect as Effect.Effect<A, E, unknown>, options))
+  Runtime.withSlot(key, (_slot, runtime) => runtime.runPromiseExit(effect as Effect.Effect<A, E, unknown>, options))
 
 const runOrThrow = async <A, E, R>(key: string, effect: Effect.Effect<A, E, R>): Promise<A> => {
   const exit = await runExit(key, effect)
@@ -354,7 +393,7 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
     const [options, handler] = maybeHandler === undefined
       ? [{} as ActionOptions, optionsOrHandler as Handler<any, unknown, unknown, unknown>]
       : [optionsOrHandler as ActionOptions, maybeHandler]
-    const declared = (options.errors ?? []).map((schema) => Schema.Struct(schema.fields))
+    const declared = (options.errors ?? []).map((schema) => ({ fields: schema.fields, struct: Schema.Struct(schema.fields) }))
     return async (...args: ReadonlyArray<unknown>): Promise<ActionResult.ActionResult<unknown, unknown>> => {
       const snap = snapshot()
       const raw = pickInput(args)
@@ -378,11 +417,11 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
         if (failed.value instanceof InvalidInputFailure) {
           return ActionResult.failure({ _tag: "InvalidInput", issues: failed.value.issues })
         }
-        const props = plainProps(failed.value)
-        const schema = declared.find((s) => Schema.is(s)(props))
-        if (schema !== undefined) {
+        for (const { fields, struct } of declared) {
+          const props = pickFields(failed.value, fields)
+          if (!Schema.is(struct)(props)) continue
           const encoded = await Effect.runPromiseExit(
-            Schema.encodeUnknownEffect(schema)(props) as Effect.Effect<unknown, Schema.SchemaError>,
+            Schema.encodeUnknownEffect(struct)(props) as Effect.Effect<unknown, Schema.SchemaError>,
           )
           if (Exit.isSuccess(encoded)) return ActionResult.failure(encoded.value)
         }
@@ -408,12 +447,21 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
         Effect.provideService(RequestContext, liveRequestContext(snap)),
         Effect.provideService(CookieWriter, liveCookieWriter(snap)),
       )
-      const exit = await runExit(key, program, { signal: request.signal })
+      const exit = await Runtime.withSlot(key, async (slot, runtime) => {
+        const exit = await runtime.runPromiseExit(program as Effect.Effect<Response, unknown, unknown>, {
+          signal: request.signal,
+        })
+        return Exit.isSuccess(exit) ? Exit.succeed(Runtime.holdForBody(slot, exit.value)) : exit
+      })
       if (Exit.isSuccess(exit)) return exit.value
       const nav = findNavigation(exit.cause)
       if (nav) return navigationResponse(nav)
       rethrowNextErrors(exit.cause)
-      if (request.signal.aborted) return new Response(null, { status: 499 })
+      if (request.signal.aborted) {
+        // A disconnect is routine, but a failure that raced it still deserves a log line.
+        if (!Cause.hasInterruptsOnly(exit.cause)) console.error(Cause.pretty(exit.cause))
+        return new Response(null, { status: 499 })
+      }
       console.error(Cause.pretty(exit.cause))
       return new Response("Internal Server Error", { status: 500 })
     }

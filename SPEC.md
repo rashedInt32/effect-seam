@@ -121,8 +121,15 @@ the first load wins and nothing is replaced. Both modes build the layer lazily,
 on the first call.
 
 Cost: under Turbopack dev, an edit can build the layer twice when both module
-copies get requests. In-memory service state resets on every edit. That is the
-price of running new code.
+copies get requests. In-memory service state resets on every edit, and once
+after start when the second module copy first loads. That is the price of
+running new code.
+
+Added after the T12 review: a failed layer build is retried on the next call
+in both modes, and the failed runtime is disposed. In dev, a route's response
+body holds its slot until the body ends, so a reload never disposes the
+runtime under a live stream. A finalizer that fails during disposal is logged,
+not left as an unhandled rejection.
 
 **D2. Navigation is a typed failure.** `Nav.redirect`, `Nav.permanentRedirect`,
 `Nav.notFound`, `Nav.forbidden` and `Nav.unauthorized` fail with a `Navigation`
@@ -170,6 +177,17 @@ by `_tag` only.
 **D8. Package shape.** `seam` is the server entry. `seam/client` holds
 client-safe `ActionResult` helpers and types and never imports `next/headers`.
 ESM only. Effect, Next and React are peers. There are no runtime dependencies.
+
+**D9. Next imports go through a conditional `#next` map.** Added during T10.
+`package.json` maps `#next/navigation` and `#next/headers`. Next's server
+bundles match `react-server` and get the bare specifier, which Next aliases per
+layer. Node and vitest get the `.js` file, which plain ESM resolves. Without
+this, a user's vitest test that imports seam fails to load. Verified with
+Turbopack dev and prod, webpack prod, Node and vitest.
+
+**D10. Route exports take a required context.** Added during T9. Next's
+generated route types check the second argument against
+`{ params: Promise<Segments> }`, so it cannot be optional or admit `undefined`.
 
 ## API
 
@@ -329,8 +347,12 @@ Runtime:
 3. A request in flight during an edit finishes on its old runtime. That runtime
    is disposed after it finishes.
 4. A route handler request after a page request never runs on a disposed runtime.
-5. `next build` builds no layer. The production server builds the app layer
-   exactly once across route handlers, pages and actions.
+5. The production server builds the app layer exactly once across route
+   handlers, pages and actions. `next build` builds it at most once per build
+   worker, and only to prerender static seam pages. Restated after the T12
+   review: a static page must run its Effect to prerender, so "no build" was
+   never reachable. Pages that must not build at build time use
+   `force-dynamic`, as the README and skill say.
 
 Navigation and failures:
 

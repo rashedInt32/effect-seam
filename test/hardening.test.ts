@@ -1,0 +1,160 @@
+/**
+ * Regression tests for the pre-release review. Each block names the finding.
+ */
+import { afterEach, describe, expect, it, vi } from "@effect/vitest"
+import { Context, Effect, Layer, Schema } from "effect"
+import * as Runtime from "../src/internal/runtime.ts"
+import { ActionResult, Form, Seam } from "../src/index.ts"
+import { cookieDeletes, inRequest } from "./helpers.ts"
+
+class Greeter extends Context.Service<Greeter, { readonly greet: (name: string) => string }>()("hardening/Greeter") {}
+const GreeterLive = Layer.succeed(Greeter, Greeter.of({ greet: (name) => `hello ${name}` }))
+
+afterEach(() => Runtime.resetAll())
+
+describe("declared errors with Error's own fields", () => {
+  class NotAllowed extends Schema.TaggedError<NotAllowed>()("NotAllowed", { message: Schema.String }) {}
+
+  it("returns an error whose declared field is `message`", async () => {
+    const App = Seam.make(GreeterLive)
+    const act = App.action({ errors: [NotAllowed] }, Effect.fail(new NotAllowed({ message: "nope" })))
+    const result = await inRequest({}, () => act())
+    expect(result).toEqual({ _tag: "Failure", error: { _tag: "NotAllowed", message: "nope" } })
+  })
+})
+
+describe("file uploads", () => {
+  it("Form.File decodes a File from a form post", async () => {
+    const App = Seam.make(GreeterLive)
+    const upload = App.action(
+      { input: Schema.Struct({ title: Schema.String, avatar: Form.File }) },
+      ({ avatar, title }) => Effect.succeed(`${title}:${avatar.name}:${avatar.size}`),
+    )
+    const form = new FormData()
+    form.append("title", "me")
+    form.append("avatar", new File(["hello"], "me.png", { type: "image/png" }))
+    const state = await inRequest({}, () => upload(ActionResult.initial, form))
+    expect(state).toEqual({ _tag: "Success", value: "me:me.png:5" })
+  })
+})
+
+describe("issue cap", () => {
+  it("returns at most 100 issues however bad the input", async () => {
+    const App = Seam.make(GreeterLive)
+    const act = App.action({ input: Schema.Struct({ tags: Schema.Array(Schema.String) }) }, () => Effect.void)
+    const tags = Array.from({ length: 5000 }, (_, i) => i)
+    const result = await inRequest({}, () => act({ tags } as unknown as { tags: ReadonlyArray<string> }))
+    expect(ActionResult.isFailure(result) && ActionResult.isInvalidInput(result.error) && result.error.issues.length)
+      .toBe(100)
+  })
+})
+
+describe("deleteCookie", () => {
+  it("passes path and domain through to Next.js", async () => {
+    const App = Seam.make(GreeterLive)
+    const act = App.action(Seam.deleteCookie("s", { path: "/admin" }))
+    await inRequest({ cookies: { s: "1" } }, () => act())
+    expect(cookieDeletes.at(-1)).toEqual({ name: "s", path: "/admin" })
+  })
+})
+
+describe("a failed layer build", () => {
+  it("is retried on the next call, in production too", async () => {
+    let attempts = 0
+    const Flaky = Layer.effect(
+      Greeter,
+      Effect.suspend(() =>
+        ++attempts === 1
+          ? Effect.fail("database down")
+          : Effect.succeed(Greeter.of({ greet: (name) => `hello ${name}` }))
+      ),
+    )
+    Runtime.install("flaky", Flaky, "production")
+    const greet = () =>
+      Runtime.withSlot("flaky", (_slot, runtime) =>
+        runtime.runPromise(Effect.gen(function*() {
+          const greeter = yield* Greeter
+          return greeter.greet("again")
+        }) as Effect.Effect<string, never, unknown>))
+    await expect(greet()).rejects.toBeDefined()
+    expect(await greet()).toBe("hello again")
+    expect(attempts).toBe(2)
+  })
+})
+
+describe("disposal", () => {
+  it("a finalizer that dies is logged, not an unhandled rejection", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    const unhandled = vi.fn()
+    process.on("unhandledRejection", unhandled)
+    const Dying = Layer.effectDiscard(Effect.addFinalizer(() => Effect.die("pool.end failed")))
+    Runtime.install("dying", Dying, "development")
+    await Runtime.withSlot("dying", (_slot, runtime) => runtime.runPromise(Effect.void))
+    Runtime.install("dying", Layer.empty, "development")
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledWith("seam: disposing the app runtime failed", expect.anything()))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    process.off("unhandledRejection", unhandled)
+    spy.mockRestore()
+    expect(unhandled).not.toHaveBeenCalled()
+  })
+})
+
+describe("streaming route bodies in dev", () => {
+  it("hold the runtime until the body ends", async () => {
+    const events: Array<string> = []
+    const Tracked = Layer.effect(
+      Greeter,
+      Effect.gen(function*() {
+        yield* Effect.addFinalizer(() => Effect.sync(() => events.push("disposed")))
+        return Greeter.of({ greet: (name) => name })
+      }),
+    )
+    const App = Seam.make(Tracked, { key: "stream" })
+    const GET = App.route(Effect.gen(function*() {
+      yield* Greeter
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("a"))
+          setTimeout(() => {
+            controller.enqueue(new TextEncoder().encode("b"))
+            controller.close()
+          }, 30)
+        },
+      })
+      return new Response(body)
+    }))
+    const response = await inRequest({}, () => GET(new Request("http://x/"), { params: Promise.resolve({}) }))
+    Seam.make(GreeterLive, { key: "stream" })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(events).toEqual([])
+    expect(await response.text()).toBe("ab")
+    await vi.waitFor(() => expect(events).toEqual(["disposed"]))
+  })
+})
+
+describe("an aborted route", () => {
+  it("still logs a failure that is not an interruption", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    const App = Seam.make(GreeterLive)
+    const GET = App.route(Effect.uninterruptible(Effect.sleep(40).pipe(Effect.andThen(Effect.die("db down")))))
+    const controller = new AbortController()
+    const pending = inRequest({}, () => GET(new Request("http://x/", { signal: controller.signal }), { params: Promise.resolve({}) }))
+    setTimeout(() => controller.abort(), 5)
+    const response = await pending
+    expect(response.status).toBe(499)
+    expect(spy).toHaveBeenCalled()
+    spy.mockRestore()
+  })
+
+  it("stays quiet for a plain disconnect", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    const App = Seam.make(GreeterLive)
+    const GET = App.route(Effect.sleep(5_000).pipe(Effect.as(new Response("late"))))
+    const controller = new AbortController()
+    const pending = inRequest({}, () => GET(new Request("http://x/", { signal: controller.signal }), { params: Promise.resolve({}) }))
+    setTimeout(() => controller.abort(), 5)
+    expect((await pending).status).toBe(499)
+    expect(spy).not.toHaveBeenCalled()
+    spy.mockRestore()
+  })
+})

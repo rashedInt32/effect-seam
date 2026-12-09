@@ -42,7 +42,8 @@ export const submitJob = App.action(
 
 Options, all optional:
 
-- `input` decodes the argument. A `FormData` goes through `Schema.fromFormData`, so fields decode from strings (`Schema.Int` accepts `"3"`). A mismatch returns `InvalidInput` listing every issue.
+- `input` decodes the argument. A `FormData` goes through `Schema.fromFormData`, so fields decode from strings (`Schema.Int` accepts `"3"`) and nested fields use bracket names (`address[zip]`). A mismatch returns `InvalidInput` listing up to 100 issues.
+- File fields use `Form.File` from `@rashed.parvez/seam/client` (or the main entry), not `Schema.File`: `Schema.Struct({ title: Schema.String, avatar: Form.File })`.
 - `errors` lists the `Schema.TaggedError` classes the browser receives as typed values.
 - `output` encodes the success value before it crosses to the browser. Plain data needs none. Use it when the value holds class instances such as `Option` or `DateTime`, which React cannot serialize. The browser then sees the encoded form.
 
@@ -104,7 +105,7 @@ export function JobForm() {
 }
 ```
 
-- `fieldErrors(state)` keys issues by dotted path (`"address.zip"`). Form-level issues use the key `""`.
+- `fieldErrors(state)` keys issues by form field name (`"title"`, `"address[zip]"`, `"tags[0]"`). Form-level issues use the key `""`.
 - `ActionResult.match(state, { onIdle, onSuccess, onFailure })` folds a state into one value.
 - `ActionResult.Of<typeof submitJob>` names the result type.
 
@@ -132,6 +133,7 @@ export const archiveJob = App.action(
     const jobs = yield* Jobs
     yield* jobs.archive(id)
     yield* Seam.setCookie("last-archived", id, { httpOnly: true, sameSite: "lax" })
+    yield* Seam.deleteCookie("draft", { path: "/jobs" }) // the path it was set with
     yield* Effect.sync(() => revalidatePath("/jobs"))
     return yield* Nav.redirect("/jobs")
   }),

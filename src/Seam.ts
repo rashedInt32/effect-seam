@@ -26,6 +26,7 @@ export {
   cookies,
   CookieWriter,
   deleteCookie,
+  type DeleteCookieOptions,
   header,
   headers,
   type ReadonlyHeaders,

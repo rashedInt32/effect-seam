@@ -27,6 +27,8 @@ Effect 4 has no Next.js adapter yet, so I wrote one. seam owns the runtime, prov
 
 ## Install
 
+Not on npm yet, and the package name may change before the first release.
+
 ```sh
 npm install @rashed.parvez/seam effect next react react-dom
 ```
@@ -173,6 +175,7 @@ The full port is in `e2e/fixture`, with checks for every path.
 - **`Nav.forbidden` and `Nav.unauthorized`** need `experimental: { authInterrupts: true }` in `next.config`.
 - **Recover with `catchTag`.** A catch-all `Effect.catch` also catches navigation. Re-fail values where `Nav.isNavigation(error)` holds.
 - **`"use server"` files export only actions.** Next.js registers every export there as an action, so keep schemas and programs in `lib/`.
+- **File fields use `Form.File`**, not `Schema.File`, so a form post passes the `File` through.
 - **Client components import `@rashed.parvez/seam/client`.** The main entry is server code.
 - **Two apps in one process** each need a key: `Seam.make(AdminLive, { key: "admin" })`.
 

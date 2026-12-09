@@ -4,6 +4,7 @@
  */
 import { describe, expect, expectTypeOf, it } from "@effect/vitest"
 import { Context, Effect, Layer, Schema } from "effect"
+import { HttpRouter } from "effect/http"
 import { useActionState } from "react"
 import { ActionResult, Seam } from "../src/index.ts"
 
@@ -70,6 +71,16 @@ const typeChecks = () => {
       return Effect.succeed(null)
     },
   )
+
+  // App.api accepts routes that need app services and the router, and rejects a missing service.
+  App.api(Layer.effectDiscard(Effect.gen(function*() {
+    yield* Jobs
+    yield* HttpRouter.HttpRouter
+  })))
+  // @ts-expect-error Missing is not provided by the app layer
+  App.api(Layer.effectDiscard(Effect.gen(function*() {
+    yield* Missing
+  })))
 
   // With `output`, the handler returns the schema's Type and the client sees its Encoded form.
   const Stamp = Schema.Struct({ at: Schema.DateFromString })

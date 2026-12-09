@@ -15,6 +15,9 @@ export const inRequest = <A>(
     cookies: new Map(Object.entries(init.cookies ?? {})),
   }, f)
 
+/** Every argument the mocked cookie jar's delete received, newest last. */
+export const cookieDeletes: Array<unknown> = []
+
 /** Captures what Next.js would throw, so tests can assert on digests. */
 export const thrown = async (f: () => Promise<unknown>): Promise<unknown> => {
   try {

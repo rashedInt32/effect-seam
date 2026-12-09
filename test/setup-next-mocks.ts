@@ -1,5 +1,5 @@
 import { vi } from "vitest"
-import { requestStore } from "./helpers.ts"
+import { cookieDeletes, requestStore } from "./helpers.ts"
 
 process.env.__NEXT_EXPERIMENTAL_AUTH_INTERRUPTS = "true"
 
@@ -20,8 +20,9 @@ vi.mock("next/headers", () => {
         set: (name: string, value: string) => {
           s.cookies.set(name, value)
         },
-        delete: (name: string) => {
-          s.cookies.delete(name)
+        delete: (arg: string | { readonly name: string }) => {
+          cookieDeletes.push(arg)
+          s.cookies.delete(typeof arg === "string" ? arg : arg.name)
         },
       }
     },

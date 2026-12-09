@@ -259,7 +259,7 @@ describe("ActionResult helpers", () => {
     expect(ActionResult.match(null, cases)).toBe("idle")
   })
 
-  it("fieldErrors groups messages by dotted path and ignores other failures", () => {
+  it("fieldErrors groups messages by form field name and ignores other failures", () => {
     const state: ActionResult.ActionState<never, ActionResult.InvalidInput> = {
       _tag: "Failure",
       error: {
@@ -271,7 +271,7 @@ describe("ActionResult helpers", () => {
         ],
       },
     }
-    expect(ActionResult.fieldErrors(state)).toEqual({ "address.zip": ["a", "b"], "": ["form"] })
+    expect(ActionResult.fieldErrors(state)).toEqual({ "address[zip]": ["a", "b"], "": ["form"] })
     expect(ActionResult.fieldErrors({ _tag: "Failure", error: { _tag: "QueueFull" } })).toEqual({})
   })
 })
