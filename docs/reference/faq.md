@@ -42,7 +42,11 @@ The last line of the error names the problem:
 
 ### My action returns an `Option` and the browser gets an error
 
-React can't serialize class instances such as `Option` or `DateTime`. Return plain data, or declare an `output` schema to encode the value first.
+React can't serialize class instances such as `Option` or `DateTime`. In dev, seam catches this first: the error starts with `seam: the action returned` and names the value and its path, such as `an Option at items[1]`. Return plain data, or declare an `output` schema to encode the value first.
+
+### My form shows nothing when the action fails
+
+A plain `<form action={action}>` drops the result. In dev, seam warns `seam: a plain <form action> dropped a Failure`. Read the result with `useActionState` to show it. See [Calling an action](../guide/actions#_3-with-useactionstate).
 
 ### My in-memory data reset in dev
 

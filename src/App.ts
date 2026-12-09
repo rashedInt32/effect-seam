@@ -22,6 +22,7 @@ import {
   toThrowable,
 } from "./internal/exit.ts"
 import * as Runtime from "./internal/runtime.ts"
+import { findUnsendable, unsendableMessage } from "./internal/sendable.ts"
 import * as Nav from "./Nav.ts"
 import { CookieWriter, liveCookieWriter, liveRequestContext, RequestContext, type Snapshot, snapshot } from "./Request.ts"
 
@@ -464,6 +465,21 @@ const isFormData = (u: unknown): u is FormData =>
 const pickInput = (args: ReadonlyArray<unknown>): unknown =>
   args.length >= 2 && isFormData(args[1]) ? args[1] : args[0]
 
+/**
+ * A plain `<form action={action}>` post ignores the result, so in dev, say so
+ * when that result is a Failure the user would never see.
+ */
+const dropped = <F extends ActionResult.ActionResult<unknown, unknown>>(args: ReadonlyArray<unknown>, result: F): F => {
+  if (args.length === 1 && isFormData(args[0]) && Runtime.currentMode() === "development" && result._tag === "Failure") {
+    const tag = (result.error as { readonly _tag?: unknown } | null)?._tag
+    console.warn(
+      `seam: a plain <form action> dropped a Failure (${String(tag)}). The browser never sees it. ` +
+        "Use useActionState to show it.",
+    )
+  }
+  return result
+}
+
 /** seam's own InvalidInput failure. Created and checked inside one module copy, so instanceof is safe. */
 class InvalidInputFailure {
   readonly _tag = "InvalidInput"
@@ -670,9 +686,12 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
       const body = Effect.gen(function*() {
         const input = decodeInput === undefined ? undefined : yield* decodeInput(raw)
         const value = yield* toEffect(handler, input)
-        return options.output === undefined
-          ? value
-          : yield* Effect.orDie(Schema.encodeUnknownEffect(options.output)(value))
+        if (options.output !== undefined) return yield* Effect.orDie(Schema.encodeUnknownEffect(options.output)(value))
+        if (Runtime.currentMode() === "development") {
+          const found = findUnsendable(value)
+          if (found !== undefined) return yield* Effect.die(new Error(unsendableMessage(found)))
+        }
+        return value
       })
       // The caller's trace matters only to a tracer backend, so the header is read only then.
       // An action called outside a request, as in a unit test, has no headers and no caller trace.
@@ -695,7 +714,7 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
       const failed = firstFailure(exit.cause)
       if (failed !== undefined) {
         if (failed.value instanceof InvalidInputFailure) {
-          return ActionResult.failure({ _tag: "InvalidInput", issues: failed.value.issues })
+          return dropped(args, ActionResult.failure({ _tag: "InvalidInput", issues: failed.value.issues }))
         }
         const match = matchDeclared(failed.value)
         if (match !== undefined) {
@@ -705,7 +724,7 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
               Schema.SchemaError
             >,
           )
-          if (Exit.isSuccess(encoded)) return ActionResult.failure(encoded.value)
+          if (Exit.isSuccess(encoded)) return dropped(args, ActionResult.failure(encoded.value))
         }
       }
       throw toThrowable(exit.cause)

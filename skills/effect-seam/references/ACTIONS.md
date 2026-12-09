@@ -49,7 +49,7 @@ Options, all optional:
   - `Form.Optional(schema)` for a field the user may leave empty: a missing field or `""` gives `undefined`, and so does an untouched file input under `Form.Optional(Form.File)`.
   - Example: `Schema.Struct({ age: Form.Optional(Schema.Int), newsletter: Form.Checkbox, avatar: Form.Optional(Form.File) })`.
 - `errors` lists the `Schema.TaggedError` classes the browser receives as typed values.
-- `output` encodes the success value before it crosses to the browser. Plain data needs none. Use it when the value holds class instances such as `Option` or `DateTime`, which React cannot serialize. The browser then sees the encoded form.
+- `output` encodes the success value before it crosses to the browser. Plain data needs none. Use it when the value holds class instances such as `Option` or `DateTime`, which React cannot serialize. The browser then sees the encoded form. In dev, an action that returns one without `output` fails with an error starting `seam: the action returned`, which names the value and its path.
 
 An action with no input: `App.action(Effect.gen(function*() { ... }))`.
 
@@ -75,7 +75,7 @@ export function QuickSubmit() {
 }
 ```
 
-As a plain form action. It works without JavaScript, and the result is dropped: on success it does whatever the action does (often `Nav.redirect`), and on a declared error or `InvalidInput` the page re-renders with no message. Use `useActionState` to show errors.
+As a plain form action. It works without JavaScript, and the result is dropped: on success it does whatever the action does (often `Nav.redirect`), and on a declared error or `InvalidInput` the page re-renders with no message. In dev, seam warns `seam: a plain <form action> dropped a Failure`. Use `useActionState` to show errors.
 
 ```tsx
 <form action={submitJob}>...</form>

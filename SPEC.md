@@ -297,6 +297,16 @@ since TypeScript 7 has no JS API. An undeclared action error used to reach
 the browser as a bare digest. Now it must be declared or turned into a defect
 with `Effect.orDie`, which is the one breaking change in V1.1.
 
+**D21. Dev mode names the mistakes types cannot see.** Added in V1.1. Outside
+production, an action with no `output` schema walks its result before React
+sees it. A class instance such as `Option`, `DateTime` or a `Schema.Class`
+fails the call with a message that names the value, its path and the `output`
+option. React's own error names neither. Plain objects, arrays, `Date`, `Map`,
+`Set` and the other values React can send pass. The walk stops at depth 8 or
+2000 values. A plain `<form action>` post, which is one `FormData` argument,
+drops its result, so a Failure there logs a `console.warn` that points to
+`useActionState`. Production skips both.
+
 ## API
 
 Names below are the V1 contract. The Success Criteria define the behavior. V1.1

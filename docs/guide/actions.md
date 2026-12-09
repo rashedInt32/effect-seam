@@ -18,7 +18,7 @@ All three are optional.
 
 - **`input`** decodes the argument with a schema. A mismatch returns `InvalidInput`, listing up to 100 issues. Input with more than 1,000 values lists only its first issue, so a huge bad payload stays cheap.
 - **`errors`** lists the `Schema.TaggedError` classes the browser receives as typed values. Anything not listed stays hidden.
-- **`output`** encodes the success value before it crosses to the browser. Plain data needs none. Use it when the value holds class instances such as `Option` or `DateTime`, which React can't serialize.
+- **`output`** encodes the success value before it crosses to the browser. Plain data needs none. Use it when the value holds class instances such as `Option` or `DateTime`, which React can't serialize. In dev, seam fails an action that returns one without `output`, and the error names the value and where it sits.
 
 An action with no input takes the handler alone: `App.action(Effect.gen(function*() { ... }))`.
 
@@ -64,7 +64,7 @@ This works without JavaScript. The result is dropped:
 - On success, the action does its job, often a `Nav.redirect`.
 - On a declared error or bad input, the page re-renders with no message.
 
-To show errors, use the third shape.
+In dev, seam logs a warning when this drops a Failure. To show errors, use the third shape.
 
 ### 3. With `useActionState`
 
