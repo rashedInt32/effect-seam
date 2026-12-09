@@ -21,25 +21,71 @@ export const currentMode = (): Mode => process.env.NODE_ENV === "production" ? "
 
 export type AnyRuntime = ManagedRuntime.ManagedRuntime<unknown, unknown>
 
+/**
+ * Disposes something once it is retired and its last holder lets go. A slot
+ * drains this way on a dev reload, and so does an `App.api` mount that a
+ * newer one replaced.
+ */
+export interface Drain {
+  /** Counts one holder. The release it returns counts once, however often it runs. */
+  readonly hold: () => () => void
+  /** Disposes at once when nothing holds it, else when the last holder lets go. */
+  readonly retire: () => void
+}
+
+export const makeDrain = (dispose: () => void): Drain => {
+  let holders = 0
+  let retired = false
+  let done = false
+  const settle = () => {
+    if (!retired || holders > 0 || done) return
+    done = true
+    dispose()
+  }
+  return {
+    hold: () => {
+      holders++
+      let held = true
+      return () => {
+        if (!held) return
+        held = false
+        holders--
+        settle()
+      }
+    },
+    retire: () => {
+      retired = true
+      settle()
+    },
+  }
+}
+
+declare const opaque: unique symbol
+
+/** One app key's runtime. Opaque outside this module: use its functions. */
 export interface Slot {
-  readonly key: string
-  readonly generation: number
+  readonly [opaque]: never
+}
+
+interface State {
   readonly layer: Layer.Layer<unknown, unknown, never>
   /** Built from whichever module copy installed it. Typed per App at the call site. Replaced after a failed build. */
   runtime: AnyRuntime
-  /** Per-slot cache for resources derived from the runtime, such as API handlers. */
-  readonly derived: Map<unknown, unknown>
+  /** Values built from a runtime, such as API handlers, keyed by their owner. See `derive`. */
+  readonly derived: Map<unknown, { readonly runtime: AnyRuntime; readonly value: unknown }>
   readonly cleanups: Array<() => Promise<void>>
   /** Run when the slot is retired: they end held event streams, which would otherwise never finish. */
   readonly closers: Set<() => void>
-  inflight: number
-  retired: boolean
+  readonly drain: Drain
   disposed: boolean
 }
 
+const state = (slot: Slot): State => slot as unknown as State
+const opaqueSlot = (s: State): Slot => s as unknown as Slot
+
 const REGISTRY = Symbol.for("effect-seam/registry")
 
-type Registry = Map<string, Slot>
+type Registry = Map<string, State>
 
 const registry = (): Registry => {
   // The one untyped boundary in seam: a process-wide registry shared by module copies.
@@ -61,7 +107,7 @@ const disposeRuntime = async (runtime: AnyRuntime): Promise<void> => {
   await runtime.dispose().catch((error: unknown) => console.error("seam: disposing the app runtime failed", error))
 }
 
-const disposeSlot = async (slot: Slot): Promise<void> => {
+const disposeSlot = async (slot: State): Promise<void> => {
   if (slot.disposed) return
   slot.disposed = true
   for (const cleanup of slot.cleanups.splice(0)) {
@@ -76,28 +122,24 @@ const makeRuntime = (layer: Layer.Layer<unknown, unknown, never>): AnyRuntime =>
 export const install = <R, ER>(key: string, layer: Layer.Layer<R, ER, never>, mode: Mode = currentMode()): Slot => {
   const reg = registry()
   const previous = reg.get(key)
-  if (previous !== undefined && mode === "production") return previous
+  if (previous !== undefined && mode === "production") return opaqueSlot(previous)
   const anyLayer = layer as Layer.Layer<unknown, unknown, never>
-  const slot: Slot = {
-    key,
-    generation: (previous?.generation ?? 0) + 1,
+  const slot: State = {
     layer: anyLayer,
     runtime: makeRuntime(anyLayer),
     derived: new Map(),
     cleanups: [],
     closers: new Set(),
-    inflight: 0,
-    retired: false,
+    drain: makeDrain(() => void disposeSlot(slot)),
     disposed: false,
   }
   reg.set(key, slot)
   if (previous !== undefined) {
-    previous.retired = true
     // An event stream never ends on its own, so end it: the browser reconnects to the new runtime.
     for (const close of [...previous.closers]) close()
-    if (previous.inflight === 0) void disposeSlot(previous)
+    previous.drain.retire()
   }
-  return slot
+  return opaqueSlot(slot)
 }
 
 /**
@@ -112,7 +154,7 @@ export const withSlot = async <A>(key: string, f: (slot: Slot, runtime: AnyRunti
   if (slot === undefined) {
     throw new Error(`seam: no app is registered under the key "${key}". Call Seam.make first.`)
   }
-  slot.inflight++
+  const release = slot.drain.hold()
   const runtime = slot.runtime
   let failed = false
   try {
@@ -123,11 +165,10 @@ export const withSlot = async <A>(key: string, f: (slot: Slot, runtime: AnyRunti
         slot.derived.clear()
       }
     }
-    return await f(slot, runtime)
+    return await f(opaqueSlot(slot), runtime)
   } finally {
     if (failed && slot.runtime !== runtime) void disposeRuntime(runtime)
-    slot.inflight--
-    if (slot.retired && slot.inflight === 0) void disposeSlot(slot)
+    release()
   }
 }
 
@@ -135,14 +176,38 @@ export const withSlot = async <A>(key: string, f: (slot: Slot, runtime: AnyRunti
  * Keeps `slot` alive until the returned release runs, so a dev reload
  * disposes its runtime only after the work ends. Release is idempotent.
  */
-export const hold = (slot: Slot): (() => void) => {
-  slot.inflight++
-  let held = true
+export const hold = (slot: Slot): (() => void) => state(slot).drain.hold()
+
+/**
+ * A value built from one runtime, such as an `App.api` web handler, cached on
+ * the slot under `id`. A value built for a runtime the slot has since
+ * replaced is returned but not cached.
+ */
+export const derive = <T>(slot: Slot, runtime: AnyRuntime, id: unknown, build: () => T): T => {
+  const s = state(slot)
+  const cached = s.derived.get(id)
+  if (cached !== undefined && cached.runtime === runtime) return cached.value as T
+  const value = build()
+  if (runtime === s.runtime) s.derived.set(id, { runtime, value })
+  return value
+}
+
+/** Drops what `derive` cached under `id`, when it is still `value` if one is given. Returns what it dropped. */
+export const forget = (slot: Slot, id: unknown, value?: unknown): unknown => {
+  const s = state(slot)
+  const cached = s.derived.get(id)
+  if (cached === undefined || (value !== undefined && cached.value !== value)) return undefined
+  s.derived.delete(id)
+  return cached.value
+}
+
+/** Runs `cleanup` when the slot is disposed. The function it returns cancels that. */
+export const onDispose = (slot: Slot, cleanup: () => Promise<void>): (() => void) => {
+  const { cleanups } = state(slot)
+  cleanups.push(cleanup)
   return () => {
-    if (!held) return
-    held = false
-    slot.inflight--
-    if (slot.retired && slot.inflight === 0) void disposeSlot(slot)
+    const at = cleanups.indexOf(cleanup)
+    if (at >= 0) cleanups.splice(at, 1)
   }
 }
 
@@ -152,8 +217,8 @@ const isEventStream = (response: Response): boolean =>
 /**
  * In dev, holds the slot until a response body finishes, so a reload never
  * disposes the runtime under a live stream. Production never replaces a
- * runtime, so it returns the response untouched. `onDone` runs once, when
- * the hold ends, or at once when there is nothing to hold.
+ * runtime, so it returns the response untouched. `release`, the caller's own
+ * hold, runs once, when the hold ends, or at once when there is nothing to hold.
  *
  * Next answers HEAD with the GET handler and never reads the body, and it
  * may drop the body of a client that already left. So a HEAD request gets no
@@ -166,24 +231,25 @@ const isEventStream = (response: Response): boolean =>
 export const holdForBody = (
   slot: Slot,
   response: Response,
-  onDone?: () => void,
+  callerRelease?: () => void,
   request?: Request,
 ): Response => {
   if (
     currentMode() === "production" || response.body === null || request?.method === "HEAD" ||
     request?.signal.aborted === true
   ) {
-    onDone?.()
+    callerRelease?.()
     return response
   }
-  const releaseSlot = hold(slot)
+  const { closers, drain } = state(slot)
+  const releaseSlot = drain.hold()
   let held = true
   const release = () => {
     if (!held) return
     held = false
     request?.signal.removeEventListener("abort", onAbort)
-    slot.closers.delete(closeOnReload)
-    onDone?.()
+    closers.delete(closeOnReload)
+    callerRelease?.()
     releaseSlot()
   }
   const reader = response.body.getReader()
@@ -201,11 +267,11 @@ export const holdForBody = (
   }
   const closeOnReload = () => {
     end((controller) => controller.close())
-    slot.closers.delete(closeOnReload)
+    closers.delete(closeOnReload)
     // Release once the stream's own cleanup ran, so it still sees its services.
     void reader.cancel("seam: the app runtime was replaced").catch(() => undefined).then(release)
   }
-  if (isEventStream(response)) slot.closers.add(closeOnReload)
+  if (isEventStream(response)) closers.add(closeOnReload)
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       out = controller

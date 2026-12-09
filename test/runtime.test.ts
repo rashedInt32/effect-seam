@@ -21,7 +21,7 @@ const tracked = () => {
 }
 
 const useProbe = (key: string) =>
-  Runtime.withSlot(key, (slot) => slot.runtime.runPromise(Effect.gen(function*() {
+  Runtime.withSlot(key, (_slot, runtime) => runtime.runPromise(Effect.gen(function*() {
     return yield* Probe
   }) as Effect.Effect<Probe["Service"], never, unknown>))
 
@@ -53,8 +53,8 @@ describe("runtime slot", () => {
     const { events, layer } = tracked()
     Runtime.install("k", layer("a"), "development")
     const gate = Effect.runSync(Deferred.make<void>())
-    const inflight = Runtime.withSlot("k", (slot) =>
-      slot.runtime.runPromise(Effect.gen(function*() {
+    const inflight = Runtime.withSlot("k", (_slot, runtime) =>
+      runtime.runPromise(Effect.gen(function*() {
         const probe = yield* Probe
         yield* Deferred.await(gate)
         return probe.id
@@ -90,5 +90,43 @@ describe("runtime slot", () => {
 
   it("an unknown key fails with a clear message", async () => {
     await expect(useProbe("missing")).rejects.toThrow(/no app is registered under the key "missing"/)
+  })
+})
+
+describe("drain (review R7)", () => {
+  it("disposes once, at retirement when nothing holds it", () => {
+    let disposed = 0
+    const drain = Runtime.makeDrain(() => disposed++)
+    drain.retire()
+    drain.retire()
+    expect(disposed).toBe(1)
+  })
+
+  it("waits for the last holder, and a release counts once", () => {
+    let disposed = 0
+    const drain = Runtime.makeDrain(() => disposed++)
+    const first = drain.hold()
+    const second = drain.hold()
+    drain.retire()
+    first()
+    first()
+    expect(disposed).toBe(0)
+    second()
+    expect(disposed).toBe(1)
+  })
+
+  it("never disposes while not retired", () => {
+    let disposed = 0
+    const drain = Runtime.makeDrain(() => disposed++)
+    drain.hold()()
+    expect(disposed).toBe(0)
+  })
+
+  it("keeps the slot opaque outside runtime.ts", async () => {
+    Runtime.install("k", Layer.empty, "development")
+    await Runtime.withSlot("k", async (slot) => {
+      // @ts-expect-error Slot exposes no fields outside runtime.ts
+      void slot.runtime
+    })
   })
 })

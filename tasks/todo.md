@@ -88,5 +88,5 @@ Three independent reviews: modularity, simplification, quality. Each bug gets a 
 - [x] R3 One runner for page, layout, component, fn and run. One D11 helper. One options-or-handler split.
 
 ## Batch 2: refactors
-- [ ] R7 One drain primitive for slots and API mounts. Slot is opaque outside runtime.ts.
+- [x] R7 One drain primitive for slots and API mounts. Slot is opaque outside runtime.ts.
 - [ ] R8 One Host module is the only importer of #next/*.

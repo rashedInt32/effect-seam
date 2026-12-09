@@ -31,11 +31,9 @@ interface Mount {
 }
 
 interface Mounted {
-  readonly runtime: Runtime.AnyRuntime
   readonly web: Promise<WebHandler>
-  readonly dispose: () => Promise<void>
-  inflight: number
-  retired: boolean
+  /** Retired when a newer mount takes one of its routes. It then disposes once its requests and bodies end. */
+  readonly drain: Runtime.Drain
 }
 
 /** Per slot: which mount last served each route. Dev only. Shared by every copy of seam. */
@@ -86,19 +84,12 @@ export const routeKey = (pathname: string, params: unknown): string => {
 
 const retire = (slot: Runtime.Slot, mount: Mount, owners: Map<string, Mount>): void => {
   for (const [route, owner] of owners) if (owner === mount) owners.delete(route)
-  const mounted = slot.derived.get(mount) as Mounted | undefined
-  if (mounted === undefined) return
-  slot.derived.delete(mount)
-  mounted.retired = true
-  if (mounted.inflight === 0) void mounted.dispose()
+  const mounted = Runtime.forget(slot, mount) as Mounted | undefined
+  mounted?.drain.retire()
 }
 
-const claim = (slot: Runtime.Slot, mount: Mount, route: string): void => {
-  let owners = slot.derived.get(OWNERS) as Map<string, Mount> | undefined
-  if (owners === undefined) {
-    owners = new Map()
-    slot.derived.set(OWNERS, owners)
-  }
+const claim = (slot: Runtime.Slot, runtime: Runtime.AnyRuntime, mount: Mount, route: string): void => {
+  const owners = Runtime.derive(slot, runtime, OWNERS, () => new Map<string, Mount>())
   const owner = owners.get(route)
   if (owner === mount) return
   if (owner !== undefined) {
@@ -136,54 +127,40 @@ export const mountApi = <E, RA>(
           }),
       })
       // A layer that fails to build must not stay cached: dispose it and
-      // reject, so `handle` evicts this mount and the next request rebuilds.
+      // reject, so this mount is forgotten and the next request rebuilds.
       return handler.ready().then(
         () => {
-          slot.cleanups.push(dispose)
+          cancelCleanup = Runtime.onDispose(slot, dispose)
           return handler
         },
         (error: unknown) => handler.dispose().catch(() => undefined).then(() => Promise.reject(error)),
       )
     })
+    let cancelCleanup = () => {}
     let disposing: Promise<void> | undefined
     // Runs once, from retirement or from the slot's own disposal, whichever comes first.
     const dispose = (): Promise<void> =>
       (disposing ??= built.then((handler) => {
-        const at = slot.cleanups.indexOf(dispose)
-        if (at >= 0) slot.cleanups.splice(at, 1)
+        cancelCleanup()
         return handler.dispose()
       }, () => undefined))
     const web = built.then((handler): WebHandler => (request) => handler.handler(request))
-    return { runtime, web, dispose, inflight: 0, retired: false }
+    const mounted: Mounted = { web, drain: Runtime.makeDrain(() => void dispose()) }
+    web.catch(() => Runtime.forget(slot, mount, mounted))
+    return mounted
   }
 
   const handle = (request: Request, context: NextRouteContext): Promise<Response> =>
     Runtime.withSlot(key, async (slot, runtime) => {
-      let mounted = slot.derived.get(mount) as Mounted | undefined
-      if (mounted?.runtime !== runtime) {
-        mounted = build(slot, runtime)
-        // Only a handler for the slot's live runtime is worth keeping.
-        if (runtime === slot.runtime) {
-          const built = mounted
-          slot.derived.set(mount, built)
-          built.web.catch(() => {
-            if (slot.derived.get(mount) === built) slot.derived.delete(mount)
-          })
-        }
-      }
+      const mounted = Runtime.derive(slot, runtime, mount, () => build(slot, runtime))
       if (Runtime.currentMode() === "production") return await (await mounted.web)(request)
 
       // Plain JS callers may leave the context out.
-      claim(slot, mount, routeKey(new URL(request.url).pathname, await context?.params))
-      const held = mounted
-      held.inflight++
-      const release = () => {
-        held.inflight--
-        if (held.retired && held.inflight === 0) void held.dispose()
-      }
+      claim(slot, runtime, mount, routeKey(new URL(request.url).pathname, await context?.params))
+      const release = mounted.drain.hold()
       let response: Response
       try {
-        response = await (await held.web)(request)
+        response = await (await mounted.web)(request)
       } catch (error) {
         release()
         throw error
