@@ -131,7 +131,11 @@ export interface RouteOptions {
    * raw request body is consumed.
    */
   readonly body?: Codec
-  /** The body size cap in bytes, checked while reading. Over it answers 413. Default 1 MiB. */
+  /**
+   * The body size cap in bytes, checked while reading. Over it answers 413.
+   * Default 1 MiB. Anything but a finite number, zero or more, throws when the
+   * route is defined.
+   */
   readonly maxBodySize?: number
 }
 
@@ -752,6 +756,10 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
     const decodeSearch = options.searchParams === undefined ? undefined : issueDecoder(fromStrings(options.searchParams))
     const decodeBody = options.body === undefined ? undefined : inputDecoder(options.body)
     const maxBodySize = options.maxBodySize ?? Body.DEFAULT_MAX_BODY_SIZE
+    // NaN passes every size check, so a cap read from an unset env var would turn the cap off.
+    if (typeof maxBodySize !== "number" || !Number.isFinite(maxBodySize) || maxBodySize < 0) {
+      throw new Error(`seam: maxBodySize must be a finite number of bytes, zero or more. Got ${String(maxBodySize)}.`)
+    }
     const readBody = (request: Request): Effect.Effect<unknown, RouteInputFailure> =>
       Effect.flatMap(Effect.promise(() => Body.readBody(request, maxBodySize)), (read) => {
         switch (read._tag) {

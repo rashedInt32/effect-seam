@@ -23,7 +23,7 @@ Pass options first. All four are optional. The handler then takes `(request, { p
 ::: warning Forms from another site answer 403
 A browser lets any site post a form to your route without asking you first. So a form body whose `Origin` is another site answers 403, before seam reads it. This is the same check Next.js runs for server actions. JSON is safe, because a browser asks your server before it sends JSON across sites.
 :::
-- **`maxBodySize`** caps the body in bytes. The default is 1 MiB. A bigger body answers 413, and seam stops reading at the cap.
+- **`maxBodySize`** caps the body in bytes. The default is 1 MiB. A bigger body answers 413, and seam stops reading at the cap. A value that isn't a finite number, such as `NaN` from an unset env var, throws when the route is defined.
 
 <<< @/snippets/routes/job-route.ts
 

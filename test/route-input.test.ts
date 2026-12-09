@@ -98,6 +98,11 @@ describe("App.route body", () => {
     expect(sent).toBeLessThan(4)
   })
 
+  it.each([NaN, Infinity, -1, "1mb" as unknown as number])("refuses maxBodySize %s when the route is defined (review B5)", (max) => {
+    // Number(process.env.UNSET) is NaN, and NaN > cap is never true, so it used to turn the cap off.
+    expect(() => setup(max)).toThrow("seam: maxBodySize must be a finite number of bytes, zero or more")
+  })
+
   it("leaves the body alone when no body schema is declared", async () => {
     const App = Seam.make(Layer.empty)
     const handler = App.route((request: Request) => Effect.promise(() => request.text()).pipe(Effect.map((text) => new Response(text))))
