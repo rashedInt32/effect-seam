@@ -39,7 +39,7 @@ export const JobsLive = Layer.effect(
 )
 ```
 
-The worker is interrupted when the runtime is disposed on a dev reload. In production the runtime lives until the process exits, and finalizers don't run at exit. Handlers hand work to such services, for example by offering to the queue, rather than forking fibers of their own. A handler's fibers end with its request.
+The worker is interrupted when the runtime is disposed on a dev reload. In production the runtime lives until the process exits, and finalizers don't run at exit unless the app calls `App.dispose()`. Under `NEXT_MANUAL_SIG_HANDLE`, a `SIGTERM` handler registered in `instrumentation.ts` calls it, then exits. Handlers hand work to such services, for example by offering to the queue, rather than forking fibers of their own. A handler's fibers end with its request.
 
 Connections and pools use `Effect.acquireRelease` in the layer, so a dev reload closes them.
 

@@ -169,6 +169,7 @@ The full port is in `e2e/fixture`, with checks for every path.
 - **Tracing and error reports.** With a tracer in your layer, each entry point runs in a span, and routes and actions join the caller's `traceparent`. Logs carry `seam.entry`. `Seam.ErrorReporter` gets every failure nobody handled.
 - **HttpApi.** `App.api` serves an Effect `HttpApi` from a catch-all route, on the same services. Client components call it through Effect's `HttpApiClient`, from the same definition.
 - **Server-sent events.** `Seam.sse(jobs.subscribe, Job)` streams one JSON event per value. `Sse.listen` from `effect-seam/client` decodes them in the browser with the same schema.
+- **Graceful shutdown.** `App.dispose()` waits for open work, then runs your layer's finalizers. Call it from a signal handler in `instrumentation.ts` under `NEXT_MANUAL_SIG_HANDLE`.
 - **Tests without Next.** `Seam.testLayer` stands in for the request in service tests. `SeamTest` from `effect-seam/testing` calls a page, action or route export with a fake request and returns navigation as a value.
 
 ## Things to know

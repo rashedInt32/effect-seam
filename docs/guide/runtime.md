@@ -14,7 +14,7 @@ The layer must be fully provided: `Layer<R, E, never>`.
 
 - The layer builds on the first request that needs it.
 - One runtime serves the process until it exits.
-- On `SIGTERM`, `next start` waits for open requests, then exits. seam doesn't dispose the runtime first, so layer finalizers don't run at exit. Pools and sockets close with the process. Don't rely on a finalizer for work that must finish, like flushing a queue.
+- On `SIGTERM`, `next start` waits for open requests, then exits. Layer finalizers don't run then, unless you set up a [graceful shutdown](#graceful-shutdown).
 - If the build fails, say because the database is briefly down, that request fails. The next request builds again.
 
 ### In `next dev`
@@ -71,6 +71,26 @@ yield* Seam.after(analytics.track("job-submitted", job.id))
 - A dev reload waits for running tasks before it disposes the runtime.
 
 It wraps Next.js's `after`, so it only works inside a request.
+
+## Graceful shutdown
+
+`next start` handles `SIGTERM` itself. It waits for open requests and exits, and your layer's finalizers never run. To run them, take over the signals: set `NEXT_MANUAL_SIG_HANDLE` in the start script, and call `App.dispose()` from `instrumentation.ts`.
+
+```json
+"start": "NEXT_MANUAL_SIG_HANDLE=true next start"
+```
+
+Set it in the script itself. Next.js reads it before it loads your env files.
+
+<<< @/snippets/runtime/instrumentation.ts
+
+`App.dispose()`:
+
+- refuses calls that start after it, so they fail.
+- waits for open calls, streaming bodies and `Seam.after` tasks.
+- runs the layer's finalizers, then resolves.
+
+With manual handling, Next.js keeps taking requests after `SIGTERM`, and the ones that arrive during the wait fail. Stop routing traffic to the instance before you send the signal, for example with a readiness check.
 
 ## Several apps in one process
 

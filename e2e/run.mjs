@@ -61,12 +61,12 @@ class Server {
     writeFileSync(join(outDir, `${this.scenario}.build.log`), out)
     return out
   }
-  async start() {
+  async start(extraEnv = {}) {
     if (this.mode === "dev") rmSync(join(fixture, ".next"), { recursive: true, force: true })
     const args = this.mode === "prod"
       ? ["start", "-p", String(this.port)]
       : ["dev", "-p", String(this.port), ...(this.bundler === "webpack" ? ["--webpack"] : [])]
-    this.proc = spawn(nextBin, args, { cwd: fixture, env: this.env, stdio: ["ignore", "pipe", "pipe"], detached: true })
+    this.proc = spawn(nextBin, args, { cwd: fixture, env: { ...this.env, ...extraEnv }, stdio: ["ignore", "pipe", "pipe"], detached: true })
     const sink = createWriteStream(this.serverLog)
     this.proc.stdout.pipe(sink)
     this.proc.stderr.pipe(sink)
@@ -86,6 +86,13 @@ class Server {
     try {
       process.kill(-this.proc.pid, "SIGTERM")
     } catch {}
+  }
+  /** Sends SIGTERM and waits for the server to exit, up to `ms`. */
+  async stopAndWait(ms = 15000) {
+    if (this.proc.exitCode !== null || this.proc.signalCode !== null) return
+    const exited = new Promise((resolve) => this.proc.once("exit", resolve))
+    this.stop()
+    await Promise.race([exited, wait(ms)])
   }
   events() {
     if (!existsSync(this.logFile)) return []
@@ -348,7 +355,8 @@ const prodScenario = async () => {
   check(scenario, "14", "a seam page that reads no request data is static", /○ \/\n/.test(buildOut) || /┌ ○ \/\s/.test(buildOut))
   check(scenario, "14", "a seam page that reads a header is dynamic", /ƒ \/probe/.test(buildOut))
   check(scenario, "14", "a seam page that awaits Seam.connection is dynamic", /ƒ \/live/.test(buildOut))
-  await server.start()
+  // [25] instrumentation.ts takes over SIGTERM only when this is set.
+  await server.start({ NEXT_MANUAL_SIG_HANDLE: "true" })
   try {
     // [23] The first 50 requests reach a cold server: half a page, half a
     // route, all waiting on one layer build. Each must read its own header.
@@ -545,6 +553,16 @@ const prodScenario = async () => {
     const unexpected = output.split("\n").filter((l) => /error/i.test(l) && !/secret|Secret|db-password|Unhandled failure/.test(l))
     info(scenario, `server log error lines (expected ones from /api/fail and createJob count 7 excluded): ${unexpected.length}`)
     if (unexpected.length) console.log(unexpected.slice(0, 10).join("\n"))
+
+    // [25] SIGTERM: instrumentation.ts calls App.dispose, the layer's finalizer runs, then the process exits.
+    await server.stopAndWait()
+    const tail = server.events()
+    const at = (predicate) => tail.findIndex(predicate)
+    const sigterm = at((e) => e.ev === "sigterm")
+    const disposed = at((e) => e.ev === "dispose" && e.pid === pid)
+    const shutdown = at((e) => e.ev === "shutdown")
+    check(scenario, "25", "SIGTERM runs the layer's finalizer through App.dispose before exit",
+      sigterm >= 0 && disposed > sigterm && shutdown > disposed, `sigterm=${sigterm} dispose=${disposed} shutdown=${shutdown}`)
   } finally {
     server.stop()
   }

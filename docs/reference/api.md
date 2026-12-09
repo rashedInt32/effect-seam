@@ -110,6 +110,7 @@ A `Layer<RequestContext | CookieWriter | CacheWriter | ActionResponse>` built fr
 | `App.fn(handler)` | an async function with the same arguments | `R`, `RequestContext` |
 | `App.fn(options, handler)` | the same, with `params` and `searchParams` decoded from the first argument | `R`, `RequestContext` |
 | `App.run(effect)` | `Promise<A>` | `R`, `RequestContext` |
+| `App.dispose()` | `Promise<void>`, once open work ended and the layer's finalizers ran | |
 | `App.key` | the registry key | |
 
 A handler is an Effect, or a function from props to an Effect.

@@ -78,6 +78,11 @@ interface State {
   readonly closers: Set<() => void>
   readonly drain: Drain
   disposed: boolean
+  /** Set by `dispose`: calls that start now are refused. */
+  closed: boolean
+  /** Resolves once the slot is disposed and its finalizers ran. */
+  readonly finished: Promise<void>
+  readonly finish: () => void
 }
 
 const state = (slot: Slot): State => slot as unknown as State
@@ -114,6 +119,13 @@ const disposeSlot = async (slot: State): Promise<void> => {
     await cleanup().catch(() => undefined)
   }
   await disposeRuntime(slot.runtime)
+  slot.finish()
+}
+
+/** Ends the slot's held event streams, which never end on their own, then disposes it once idle. */
+const retire = (slot: State): void => {
+  for (const close of [...slot.closers]) close()
+  slot.drain.retire()
 }
 
 const makeRuntime = (layer: Layer.Layer<unknown, unknown, never>): AnyRuntime => ManagedRuntime.make(layer)
@@ -124,6 +136,10 @@ export const install = <R, ER>(key: string, layer: Layer.Layer<R, ER, never>, mo
   const previous = reg.get(key)
   if (previous !== undefined && mode === "production") return opaqueSlot(previous)
   const anyLayer = layer as Layer.Layer<unknown, unknown, never>
+  let finish = () => {}
+  const finished = new Promise<void>((resolve) => {
+    finish = resolve
+  })
   const slot: State = {
     layer: anyLayer,
     runtime: makeRuntime(anyLayer),
@@ -132,14 +148,31 @@ export const install = <R, ER>(key: string, layer: Layer.Layer<R, ER, never>, mo
     closers: new Set(),
     drain: makeDrain(() => void disposeSlot(slot)),
     disposed: false,
+    closed: false,
+    finished,
+    finish,
   }
   reg.set(key, slot)
-  if (previous !== undefined) {
-    // An event stream never ends on its own, so end it: the browser reconnects to the new runtime.
-    for (const close of [...previous.closers]) close()
-    previous.drain.retire()
-  }
+  // An event stream on the old slot ends, and the browser reconnects to the new runtime.
+  if (previous !== undefined) retire(previous)
   return opaqueSlot(slot)
+}
+
+/**
+ * Disposes the app under `key` for good, as SPEC D24 describes: refuses new
+ * calls, ends held event streams, waits for in-flight calls, held bodies and
+ * `after` tasks, then runs the layer's finalizers. A second call returns the
+ * same wait. In production a later install keeps the disposed slot, so a late
+ * module copy cannot revive it. In dev a reload installs a fresh one.
+ */
+export const dispose = (key: string): Promise<void> => {
+  const slot = registry().get(key)
+  if (slot === undefined) return Promise.resolve()
+  if (!slot.closed) {
+    slot.closed = true
+    retire(slot)
+  }
+  return slot.finished
 }
 
 /**
@@ -154,6 +187,7 @@ export const withSlot = async <A>(key: string, f: (slot: Slot, runtime: AnyRunti
   if (slot === undefined) {
     throw new Error(`seam: no app is registered under the key "${key}". Call Seam.make first.`)
   }
+  if (slot.closed) throw new Error(`seam: the app "${key}" was disposed. App.dispose() is for shutdown.`)
   const release = slot.drain.hold()
   const runtime = slot.runtime
   let failed = false

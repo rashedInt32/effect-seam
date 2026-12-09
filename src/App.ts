@@ -412,6 +412,20 @@ export interface App<R> {
       handler: (props: PageProps<DeclaredParamsOf<O>, SearchOf<O>>, ...rest: Rest) => Checked<A, E, R2, InRender<R>>,
     ): (props: NextFnProps, ...rest: Rest) => Promise<A>
   }
+
+  /**
+   * Shuts the app down: refuses new calls, waits for in-flight calls, held
+   * response bodies and `Seam.after` tasks, then runs the layer's finalizers.
+   * Resolves once they ran. Calls that start after it fail. For a graceful
+   * shutdown under `NEXT_MANUAL_SIG_HANDLE`, call it from a signal handler
+   * registered in `instrumentation.ts`.
+   *
+   * @example
+   * process.once("SIGTERM", () => void App.dispose().finally(() => process.exit(0)))
+   *
+   * @since 0.2.0
+   */
+  readonly dispose: () => Promise<void>
 }
 
 const toEffect = <Props, A, E, R>(handler: Handler<Props, A, E, R>, props: Props): Effect.Effect<A, E, R> =>
@@ -760,6 +774,7 @@ export const makeApp = <R>(key: string): App<R> => {
     api: <E, RA>(routes: Layer.Layer<never, E, RA>) => mountApi(key, routes),
     run,
     fn,
+    dispose: () => Runtime.dispose(key),
   } as unknown as App<R>
 }
 
