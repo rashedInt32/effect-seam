@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "@effect/vitest"
 import { Context, Deferred, Effect, Layer, Logger, Schema, Stream, Tracer } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
+import { routeKey } from "../src/internal/api.ts"
 import * as Runtime from "../src/internal/runtime.ts"
 import { ActionResult, Form, Seam } from "../src/index.ts"
 import { cookieDeletes, inRequest } from "./helpers.ts"
@@ -184,8 +185,9 @@ describe("finding 9: a routes-only edit in dev", () => {
       })),
     )
 
-  const get = (handler: (request: Request) => Promise<Response>, path: string) =>
-    inRequest({}, () => handler(new Request(`http://x${path}`)))
+  // Next passes the catch-all segments as params. These tests mount at /v1/[...path] and /admin/[...path].
+  const get = (handler: (request: Request, context: { params: Promise<unknown> }) => Promise<Response>, path: string) =>
+    inRequest({}, () => handler(new Request(`http://x${path}`), { params: Promise.resolve({ path: path.split("/").slice(2) }) }))
 
   it("disposes the old API handler once the new one serves the same path", async () => {
     const events: Array<string> = []
@@ -220,6 +222,16 @@ describe("finding 9: a routes-only edit in dev", () => {
     expect(events).toEqual(["build b", "build a"])
   })
 
+  it("disposes the old API handler once the new one serves any path of the same route", async () => {
+    const events: Array<string> = []
+    const App = Seam.make(GreeterLive, { key: "api-dynamic" })
+    const before = App.api(routesFor(events, "a"))
+    expect(await (await get(before.GET, "/v1/jobs/1")).text()).toBe("a")
+    const after = App.api(routesFor(events, "b"))
+    expect(await (await get(after.GET, "/v1/jobs/2")).text()).toBe("b")
+    await vi.waitFor(() => expect(events).toEqual(["build a", "build b", "dispose a"]))
+  })
+
   it("holds the old handler until its streaming body ends", async () => {
     const events: Array<string> = []
     const gate = Effect.runSync(Deferred.make<void>())
@@ -250,7 +262,7 @@ describe("a routes layer that fails to build", () => {
     )
     const App = Seam.make(GreeterLive, { key: "api-flaky" })
     const { GET } = App.api(Flaky)
-    const call = () => inRequest({}, () => GET(new Request("http://x/v1/a")))
+    const call = () => inRequest({}, () => GET(new Request("http://x/v1/a"), { params: Promise.resolve({ path: ["a"] }) }))
     const first = await call().then((r) => r.status, (e: unknown) => String(e))
     const second = await call().then((r) => r.status, (e: unknown) => String(e))
     expect(first).not.toBe(200)
@@ -316,7 +328,7 @@ describe("an API mounted on an app with its own tracer and logger", () => {
     )
     const App = Seam.make(Observed, { key: "api-observed" })
     const { GET } = App.api(HttpRouter.add("GET", "/*", HttpServerResponse.text("ok")))
-    const response = await inRequest({}, () => GET(new Request("http://x/v1/hello")))
+    const response = await inRequest({}, () => GET(new Request("http://x/v1/hello"), { params: Promise.resolve({ path: ["hello"] }) }))
     expect(await response.text()).toBe("ok")
     expect(spans.some((name) => name.includes("GET"))).toBe(true)
     expect(logs.some((line) => line.includes("Sent HTTP response"))).toBe(true)
@@ -350,5 +362,19 @@ describe("a single value for an array field", () => {
     const save = App.action({ input: Tags }, (input) => Effect.succeed(input))
     const state = await inRequest({}, () => save({ tag: "a" } as never))
     expect(state).toMatchObject({ _tag: "Failure", error: { _tag: "InvalidInput" } })
+  })
+})
+
+describe("routeKey", () => {
+  it.each([
+    ["/v1/jobs/1", { path: ["jobs", "1"] }, "/v1/[...path]"],
+    ["/shop/a%20b/items", { slug: "a b" }, "/shop/[slug]/items"],
+    ["/x/x", { a: "x", b: "x" }, "/[a]/[b]"],
+    ["/y/z", { a: "y", b: "z" }, "/[a]/[b]"],
+    ["/org/settings/v1/a", { org: "settings", rest: ["v1", "a"] }, "/org/[org]/[...rest]"],
+    ["/api", { path: undefined }, "/api"],
+    ["/api", undefined, "/api"],
+  ])("%s with %j is %s", (path, params, key) => {
+    expect(routeKey(path, params)).toBe(key)
   })
 })

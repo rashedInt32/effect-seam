@@ -258,7 +258,10 @@ export interface App<R, ER> {
    */
   readonly api: <E, RA extends R | ApiProvided>(
     routes: Layer.Layer<never, E, RA>,
-  ) => Record<"GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS", (request: Request) => Promise<Response>>
+  ) => Record<
+    "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS",
+    (request: Request, context: NextRouteContext) => Promise<Response>
+  >
 
   /** Runs an Effect on the app runtime with page semantics. For scripts and one-off server code. */
   readonly run: <A, E, R2 extends R | RequestContext>(effect: Effect.Effect<A, E, R2>) => Promise<A>

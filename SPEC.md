@@ -159,11 +159,11 @@ page fails to typecheck.
 through `HttpRouter.toWebHandler`. The API layer is provided with the current
 runtime's built context, so app services are never built twice. That context is
 merged in, so the app's tracer and logger also see the server's request span and
-access log. The handler is
-rebuilt when the runtime is replaced and disposed with it. In dev, a newer
-`App.api` mount that serves a path an older mount served has replaced it, so
-the older handler is disposed once its requests finish. seam builds no router
-of its own.
+access log. The handler is rebuilt when the runtime is replaced and disposed
+with it. In dev, a newer `App.api` mount that serves a route an older mount
+served has replaced it, so the older handler is disposed once its requests
+finish. A route is the request path with its param values swapped for their
+names. seam builds no router of its own.
 
 **D6. No class identity across module copies.** Route handler code can run on a
 runtime built by the page copy. Service lookup by string key worked across copies
