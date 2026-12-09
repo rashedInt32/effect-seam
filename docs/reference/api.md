@@ -103,6 +103,19 @@ The action resolves to `ActionResult<A, E>`. Undeclared failures throw.
 
 The handler is an Effect, or `(request, { params, searchParams, body }) => Effect`, and it returns a `Response`. A 400 body is `{ _tag: "InvalidInput", issues }`.
 
+## SeamTest
+
+From `effect-seam/testing`, for unit tests. Each call takes a fake request: `headers` and `cookies`.
+
+| Call | Resolves to |
+| --- | --- |
+| `SeamTest.page(Page, { params?, searchParams?, headers?, cookies? })` | `{ _tag: "Rendered", node }` or `{ _tag: "Navigated", navigation }` |
+| `SeamTest.layout(Layout, { params?, children?, slots?, headers?, cookies? })` | the same |
+| `SeamTest.action(action, input?, { headers?, cookies? })` | `{ _tag: "Result", result }` or `Navigated`, with `cookies` |
+| `SeamTest.route(handler, requestOrUrl, { params?, headers?, cookies? })` | `{ response, cookies }` |
+
+A failure nobody handled rejects.
+
 ## Nav
 
 | Name | Type | Result |

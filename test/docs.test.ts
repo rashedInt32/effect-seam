@@ -5,6 +5,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Cause, Context, Effect, Layer, Option, Ref, Schema } from "effect"
 import { ActionResult, Nav, Seam } from "../src/index.ts"
+import { SeamTest } from "../src/testing.ts"
 
 class QueueFull extends Schema.TaggedError<QueueFull>()("QueueFull", { retryAfterMs: Schema.Number }) {}
 class AccountNotFound extends Schema.TaggedError<AccountNotFound>()("AccountNotFound", {}) {}
@@ -63,6 +64,13 @@ describe("docs", () => {
       expect(yield* greeting).toBe("hello ada")
       expect(yield* Seam.cookie("greeted")).toBe("ada")
     }).pipe(Effect.provide(Seam.testLayer({ headers: { "x-who": "ada" } }))))
+
+  it("TESTING.md: SeamTest answers 404 for a missing job", async () => {
+    const App = Seam.make(Layer.empty, { key: "docs-seamtest" })
+    const JobPage = App.page({ params: Schema.Struct({ id: Schema.String }) }, () => Nav.notFound)
+    const outcome = await SeamTest.page(JobPage, { params: { id: "nope" }, cookies: { session: "s1" } })
+    expect(outcome).toMatchObject({ _tag: "Navigated", navigation: { kind: "notFound" } })
+  })
 
   it.effect("SKILL.md: the minimal service keeps notes", () =>
     Effect.gen(function*() {

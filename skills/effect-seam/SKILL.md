@@ -87,7 +87,7 @@ Read every reference that matches the task before writing code:
 - Route handlers, request bodies, streaming and SSE, `App.api` with HttpApi: [references/ROUTES.md](references/ROUTES.md)
 - Redirects, 404, 403, 401, error handling, what users see, tracing and error reports: [references/ERRORS.md](references/ERRORS.md)
 - Layer lifecycle, dev reloads, build-time construction, background work, several apps: [references/RUNTIME.md](references/RUNTIME.md)
-- Unit tests for code that reads the request: [references/TESTING.md](references/TESTING.md)
+- Unit tests for code that reads the request, and for pages, actions and routes with `effect-seam/testing`: [references/TESTING.md](references/TESTING.md)
 
 ## Next.js itself
 

@@ -1,6 +1,6 @@
 # Testing
 
-Test the programs your entry points call, not the entry points. Programs are plain Effects, so you test them with layers.
+Most tests target the programs your entry points call. Programs are plain Effects, so you test them with layers. `effect-seam/testing` covers the entry points too.
 
 ## Code that reads the request
 
@@ -22,8 +22,27 @@ Provide them the same way, with the real layer or a test one:
 
 <<< @/snippets/testing/jobs.test.ts
 
-## The wrappers themselves
+## The entry points themselves
 
-`App.page`, `App.action` and `App.route` read the live request through `next/headers`. That exists only inside a Next.js request.
+`effect-seam/testing` calls your exports in a unit test, with no Next.js server:
 
-To cover them, run the app with `next dev` or `next start` and call it over HTTP.
+<<< @/snippets/testing/job-page.test.ts
+
+Each call takes a fake request: `headers` and `cookies`, both optional. `Seam.header` and `Seam.cookie` read them, and `Seam.setCookie` writes the jar.
+
+| Call | Gives back |
+| --- | --- |
+| `SeamTest.page(Page, { params, searchParams })` | `Rendered` with the node, or `Navigated` |
+| `SeamTest.layout(Layout, { params, children, slots })` | `Rendered` with the node, or `Navigated` |
+| `SeamTest.action(action, input)` | `Result` with the `ActionResult`, or `Navigated`, plus `cookies` |
+| `SeamTest.route(GET, request, { params })` | the `Response`, plus `cookies` |
+
+- `Navigated` carries the `Nav` value, like `{ kind: "redirect", url: "/login" }`. A params schema that fails gives `notFound`.
+- `cookies` is the jar after the call: what you passed in, with the action's writes applied.
+- `SeamTest.action` takes data or a `FormData`, as the browser sends it.
+- `SeamTest.route` takes a `Request`, or a URL for a GET.
+- A failure nobody handled rejects the promise, as it would throw in Next.js.
+
+Next.js's own `redirect()` inside an Effect still throws Next's error here. Use `Nav.redirect` to get a value back.
+
+To cover what only Next.js does, such as rendering HTML or caching, run the app with `next dev` or `next start` and call it over HTTP.

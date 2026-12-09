@@ -32,4 +32,25 @@ describe("greeting", () => {
 
 Provide the app's services the same way, with the real layer or a test one. Vitest needs no extra config to import seam.
 
-The wrappers themselves (`App.page`, `App.action`, `App.route`) read the live request through `next/headers`, which exists only inside a Next.js request. Cover them by running the app with `next dev` or `next start` and calling it over HTTP.
+## The entry points themselves
+
+`effect-seam/testing` calls a page, layout, action or route export in a unit test, with a fake request and no Next.js server:
+
+```ts
+// app/jobs/[id]/page.test.ts
+import { expect, it } from "vitest"
+import { SeamTest } from "effect-seam/testing"
+import JobPage from "./page"
+
+it("answers 404 for a missing job", async () => {
+  const outcome = await SeamTest.page(JobPage, { params: { id: "nope" }, cookies: { session: "s1" } })
+  expect(outcome).toMatchObject({ _tag: "Navigated", navigation: { kind: "notFound" } })
+})
+```
+
+- `SeamTest.page(Page, init)` and `SeamTest.layout(Layout, init)` give `{ _tag: "Rendered", node }` or `{ _tag: "Navigated", navigation }`. `init` takes `params`, `searchParams`, `headers`, `cookies`, and for layouts `children` and `slots`.
+- `SeamTest.action(action, input, init)` gives `{ _tag: "Result", result }` or `Navigated`, plus `cookies`: the jar after the call. `input` is data or a `FormData`.
+- `SeamTest.route(GET, requestOrUrl, init)` gives `{ response, cookies }`.
+- A failure nobody handled rejects. Next's own `redirect()` still throws Next's error, so use `Nav.redirect` in code you test this way.
+
+Cover what only Next.js does, such as HTML rendering or caching, with `next dev` or `next start` over HTTP.

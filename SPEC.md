@@ -180,7 +180,8 @@ by `_tag` only.
 
 **D8. Package shape.** `seam` is the server entry. `seam/client` holds
 client-safe `ActionResult` helpers and types and never imports `next/headers`.
-ESM only. Effect, Next and React are peers. There are no runtime dependencies.
+`seam/testing`, added in V1.1, holds `SeamTest` for unit tests (D15). ESM only.
+Effect, Next and React are peers. There are no runtime dependencies.
 
 **D9. Next imports go through a conditional `#next` map.** Added during T10.
 `package.json` maps `#next/navigation` and `#next/headers`. Next's server
@@ -222,10 +223,18 @@ control flow, interruption, a declared action error or bad input goes to
 `Seam.ErrorReporter`. Routes also log it through the app logger, replacing
 `console.error`, since Next never sees a route's 500.
 
+**D15. Entry points are testable without Next.** Added in V1.1. `SeamTest`
+runs an export inside a fake request: an AsyncLocalStorage store keyed on
+`Symbol.for`, so module copies share it. Inside it the live request services
+read and write the store instead of `next/headers`, and `navigate` throws a
+marker that `SeamTest` returns as a `Navigated` value. Outside it, nothing
+changes but one store lookup per request read.
+
 ## API
 
 Names below are the V1 contract. The Success Criteria define the behavior. V1.1
-adds the options in D11 to D13 and `Seam.ErrorReporter` in D14.
+adds the options in D11 to D13, `Seam.ErrorReporter` in D14 and
+`effect-seam/testing` in D15.
 
 ```ts
 // lib/app.ts: one per app

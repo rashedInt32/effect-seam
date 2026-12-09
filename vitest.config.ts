@@ -9,6 +9,7 @@ export default defineConfig({
     alias: [
       { find: /^effect-seam$/, replacement: src("index.ts") },
       { find: /^effect-seam\/client$/, replacement: src("client.ts") },
+      { find: /^effect-seam\/testing$/, replacement: src("testing.ts") },
       { find: /^@\/(.*)$/, replacement: fileURLToPath(new URL("./docs/snippets/$1", import.meta.url)) },
     ],
   },

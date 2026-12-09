@@ -4,6 +4,7 @@
     "paths": {
       "effect-seam": ["../../src/index.ts"],
       "effect-seam/client": ["../../src/client.ts"],
+      "effect-seam/testing": ["../../src/testing.ts"],
       "@/*": ["./*"]
     }
   },

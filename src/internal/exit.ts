@@ -7,6 +7,7 @@ import { Cause } from "effect"
 // layer. Node and vitest get the `.js` file, which plain ESM can resolve.
 import * as NextNavigation from "#next/navigation"
 import { isNavigation, type Navigation } from "../Nav.ts"
+import { testNavigation, testRequests } from "./testStore.ts"
 
 /** Every error value in a cause, typed failures and defects, in order. */
 export const causeValues = (cause: Cause.Cause<unknown>): ReadonlyArray<unknown> => {
@@ -29,8 +30,12 @@ export const firstFailure = (cause: Cause.Cause<unknown>): { readonly value: unk
 export const findNavigation = (cause: Cause.Cause<unknown>): Navigation | undefined =>
   causeValues(cause).find(isNavigation)
 
-/** Performs a seam navigation through Next.js. Next throws, so this never returns. */
+/**
+ * Performs a seam navigation through Next.js. Next throws, so this never
+ * returns. Inside `SeamTest` it throws a marker that becomes a value instead.
+ */
 export const navigate = (nav: Navigation): never => {
+  if (testRequests.getStore() !== undefined) throw testNavigation(nav)
   const type = nav.replace === undefined
     ? undefined
     : nav.replace

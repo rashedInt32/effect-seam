@@ -14,6 +14,7 @@ import { Context, Effect, Layer } from "effect"
 // `react-server` condition and get the bare specifier, which Next aliases per
 // layer. Node and vitest get the `.js` file, which plain ESM can resolve.
 import { cookies as nextCookies, headers as nextHeaders } from "#next/headers"
+import { testRequests } from "./internal/testStore.ts"
 
 /**
  * Read-only request headers.
@@ -154,21 +155,35 @@ export const snapshot = (): Snapshot => {
   return (fn) => run(fn)
 }
 
-/** The live RequestContext for one call. */
+/**
+ * The live RequestContext for one call. Inside `SeamTest`, it reads the fake
+ * request instead of Next.js.
+ */
 export const liveRequestContext = (snap: Snapshot): RequestContext["Service"] =>
   RequestContext.of({
-    headers: Effect.promise(() => snap(() => nextHeaders())),
+    headers: Effect.promise(() =>
+      snap(async () => {
+        const test = testRequests.getStore()
+        return test === undefined ? nextHeaders() : test.headers
+      })
+    ),
     cookies: Effect.promise(() =>
-      snap(async () => (await nextCookies()).getAll().map((c) => ({ name: c.name, value: c.value })))
+      snap(async () => {
+        const test = testRequests.getStore()
+        if (test !== undefined) return [...test.jar].map(([name, value]) => ({ name, value }))
+        return (await nextCookies()).getAll().map((c) => ({ name: c.name, value: c.value }))
+      })
     ),
   })
 
-/** The live CookieWriter for one call. */
+/** The live CookieWriter for one call. Inside `SeamTest`, it writes the fake jar. */
 export const liveCookieWriter = (snap: Snapshot): CookieWriter["Service"] =>
   CookieWriter.of({
     set: (name, value, options) =>
       Effect.promise(() =>
         snap(async () => {
+          const test = testRequests.getStore()
+          if (test !== undefined) return void test.jar.set(name, value)
           const jar = await nextCookies()
           if (options === undefined) jar.set(name, value)
           else jar.set(name, value, options)
@@ -177,6 +192,8 @@ export const liveCookieWriter = (snap: Snapshot): CookieWriter["Service"] =>
     delete: (name, options) =>
       Effect.promise(() =>
         snap(async () => {
+          const test = testRequests.getStore()
+          if (test !== undefined) return void test.jar.delete(name)
           const jar = await nextCookies()
           if (options === undefined) jar.delete(name)
           else jar.delete({ name, ...options })
