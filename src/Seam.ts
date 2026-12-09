@@ -21,6 +21,7 @@ export type {
   RawParams,
   RouteContext,
 } from "./App.ts"
+export { after, AfterResponse } from "./After.ts"
 export {
   ActionResponse,
   type CacheCall,

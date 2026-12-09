@@ -127,6 +127,21 @@ export const withSlot = async <A>(key: string, f: (slot: Slot, runtime: AnyRunti
 }
 
 /**
+ * Keeps `slot` alive until the returned release runs, so a dev reload
+ * disposes its runtime only after the work ends. Release is idempotent.
+ */
+export const hold = (slot: Slot): (() => void) => {
+  slot.inflight++
+  let held = true
+  return () => {
+    if (!held) return
+    held = false
+    slot.inflight--
+    if (slot.retired && slot.inflight === 0) void disposeSlot(slot)
+  }
+}
+
+/**
  * In dev, holds the slot until a response body finishes, so a reload never
  * disposes the runtime under a live stream. Production never replaces a
  * runtime, so it returns the response untouched. `onDone` runs once, when
@@ -149,15 +164,14 @@ export const holdForBody = (
     onDone?.()
     return response
   }
-  slot.inflight++
+  const releaseSlot = hold(slot)
   let held = true
   const release = () => {
     if (!held) return
     held = false
     request?.signal.removeEventListener("abort", onAbort)
     onDone?.()
-    slot.inflight--
-    if (slot.retired && slot.inflight === 0) void disposeSlot(slot)
+    releaseSlot()
   }
   const reader = response.body.getReader()
   const onAbort = () => {

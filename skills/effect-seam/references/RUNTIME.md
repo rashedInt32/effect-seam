@@ -43,6 +43,27 @@ The worker is interrupted when the runtime is disposed, on a dev reload or at sh
 
 Connections and pools use `Effect.acquireRelease` in the layer, so disposal closes them.
 
+## Work after the response
+
+`Seam.after` runs an Effect once the response is sent, with the caller's services. Use it for analytics and audit logs that should not slow the response:
+
+```ts
+export const submitJob = App.action({ input: NewJob, errors: [QueueFull] }, (input) =>
+  Effect.gen(function*() {
+    const jobs = yield* Jobs
+    const analytics = yield* Analytics
+    const job = yield* jobs.submit(input)
+    yield* Seam.after(analytics.track("job-submitted", job.id))
+    return job
+  }))
+```
+
+- It works in every entry point, and runs even when the request fails or redirects.
+- Read headers and cookies before `Seam.after`, and pass the values in. Next.js forbids reading them inside an `after` task in a page.
+- A failure in the task is logged and reported to `Seam.ErrorReporter` as entry `"after"`. The user never sees it.
+- A dev reload waits for the task before disposing the runtime.
+- `SeamTest` runs the tasks before it returns. `Seam.testLayer` runs them at once.
+
 ## Request data in services
 
 The layer is built once and shared, so it cannot capture a request. A service method that needs the request declares it in its requirements, and the handler that calls it provides it:

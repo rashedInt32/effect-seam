@@ -47,7 +47,7 @@ Each bug gets a failing test first. typecheck and test run after every change. e
 - [x] B5 App.component for async server components.
 - [x] B6 App.fn with a params schema, for metadata and image routes.
 - [x] B7 Typed cache helpers: updateTag and refresh in actions only, revalidatePath and revalidateTag in actions and routes.
-- [ ] B8 Seam.after.
+- [x] B8 Seam.after: runs an Effect after the response on the caller's services, held across dev reloads.
 - [ ] B9 A typed HttpApi client and schema SSE helpers.
 - [ ] B10 Seam.cached for per-request memoization. A Clock and Seam.connection for Cache Components.
 

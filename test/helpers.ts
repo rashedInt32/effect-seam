@@ -33,3 +33,6 @@ export const digestOf = (error: unknown): string =>
 
 /** Every call the mocked next/cache received, oldest first. */
 export const cacheCalls: Array<ReadonlyArray<unknown>> = []
+
+/** Every callback the mocked next/server after() received, oldest first. */
+export const afterCallbacks: Array<() => unknown> = []

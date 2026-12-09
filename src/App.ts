@@ -7,6 +7,7 @@ import { Cause, Effect, Exit, type FileSystem, type Layer, type Path, Predicate,
 import type { Etag, HttpPlatform, HttpRouter } from "effect/http"
 import type { ReactNode } from "react"
 import * as ActionResult from "./ActionResult.ts"
+import { AfterResponse, liveAfterResponse } from "./After.ts"
 import { ActionResponse, CacheWriter, liveActionResponse, liveCacheWriter } from "./Cache.ts"
 import { mountApi, routeKey } from "./internal/api.ts"
 import * as Body from "./internal/body.ts"
@@ -22,7 +23,7 @@ import {
 } from "./internal/exit.ts"
 import * as Runtime from "./internal/runtime.ts"
 import * as Nav from "./Nav.ts"
-import { CookieWriter, liveCookieWriter, liveRequestContext, RequestContext, snapshot } from "./Request.ts"
+import { CookieWriter, liveCookieWriter, liveRequestContext, RequestContext, type Snapshot, snapshot } from "./Request.ts"
 
 /**
  * Any schema that decodes and encodes without services.
@@ -246,10 +247,10 @@ export interface App<R, ER> {
    *   }))
    */
   readonly page: {
-    <A extends ReactNode, E, R2 extends R | RequestContext>(
+    <A extends ReactNode, E, R2 extends R | RequestContext | AfterResponse>(
       handler: Handler<PageProps<undefined, undefined>, A, E, R2>,
     ): (props: NextPageProps) => Promise<ReactNode>
-    <const O extends PageOptions, A extends ReactNode, E, R2 extends R | RequestContext>(
+    <const O extends PageOptions, A extends ReactNode, E, R2 extends R | RequestContext | AfterResponse>(
       options: O,
       handler: Handler<PageProps<DeclaredParamsOf<O>, SearchOf<O>>, A, E, R2>,
     ): (props: NextPageProps) => Promise<ReactNode>
@@ -257,10 +258,10 @@ export interface App<R, ER> {
 
   /** A layout. Returns the default export for `layout.tsx`. */
   readonly layout: {
-    <A extends ReactNode, E, R2 extends R | RequestContext>(
+    <A extends ReactNode, E, R2 extends R | RequestContext | AfterResponse>(
       handler: Handler<LayoutProps<undefined>, A, E, R2>,
     ): (props: NextLayoutProps) => Promise<ReactNode>
-    <const O extends LayoutOptions, A extends ReactNode, E, R2 extends R | RequestContext>(
+    <const O extends LayoutOptions, A extends ReactNode, E, R2 extends R | RequestContext | AfterResponse>(
       options: O,
       handler: Handler<LayoutProps<DeclaredParamsOf<O>> & SlotsOf<O>, A, E, R2>,
     ): (props: NextLayoutProps) => Promise<ReactNode>
@@ -282,10 +283,10 @@ export interface App<R, ER> {
    *   }))
    */
   readonly action: {
-    <A, E, R2 extends R | RequestContext | CookieWriter | CacheWriter | ActionResponse>(
+    <A, E, R2 extends R | RequestContext | AfterResponse | CookieWriter | CacheWriter | ActionResponse>(
       handler: Handler<void, A, E, R2>,
     ): Action<void, A, never>
-    <const O extends ActionOptions, A, E, R2 extends R | RequestContext | CookieWriter | CacheWriter | ActionResponse>(
+    <const O extends ActionOptions, A, E, R2 extends R | RequestContext | AfterResponse | CookieWriter | CacheWriter | ActionResponse>(
       options: O,
       handler: Handler<InputOf<O>, ReturnOf<O, A>, E, R2>,
     ): Action<InputEncodedOf<O>, ValueOf<O, A>, ErrorOf<O>>
@@ -296,12 +297,12 @@ export interface App<R, ER> {
    * The request's abort signal interrupts the Effect.
    */
   readonly route: {
-    <E, R2 extends R | RequestContext | CookieWriter | CacheWriter>(
+    <E, R2 extends R | RequestContext | AfterResponse | CookieWriter | CacheWriter>(
       handler:
         | Effect.Effect<Response, E, R2>
         | ((request: Request, context: RouteContext<RawParams>) => Effect.Effect<Response, E, R2>),
     ): (request: Request, context: NextRouteContext) => Promise<Response>
-    <const O extends RouteOptions, E, R2 extends R | RequestContext | CookieWriter | CacheWriter>(
+    <const O extends RouteOptions, E, R2 extends R | RequestContext | AfterResponse | CookieWriter | CacheWriter>(
       options: O,
       handler:
         | Effect.Effect<Response, E, R2>
@@ -325,7 +326,7 @@ export interface App<R, ER> {
   >
 
   /** Runs an Effect on the app runtime with page semantics. For scripts and one-off server code. */
-  readonly run: <A, E, R2 extends R | RequestContext>(effect: Effect.Effect<A, E, R2>) => Promise<A>
+  readonly run: <A, E, R2 extends R | RequestContext | AfterResponse>(effect: Effect.Effect<A, E, R2>) => Promise<A>
 
   /**
    * An async server component, with page semantics. Render it from any
@@ -339,10 +340,10 @@ export interface App<R, ER> {
    * }))
    */
   readonly component: {
-    <A extends ReactNode, E, R2 extends R | RequestContext>(
+    <A extends ReactNode, E, R2 extends R | RequestContext | AfterResponse>(
       handler: Effect.Effect<A, E, R2>,
     ): (props: {}) => Promise<ReactNode>
-    <P, A extends ReactNode, E, R2 extends R | RequestContext>(
+    <P, A extends ReactNode, E, R2 extends R | RequestContext | AfterResponse>(
       handler: (props: P) => Effect.Effect<A, E, R2>,
     ): (props: P) => Promise<ReactNode>
   }
@@ -352,7 +353,7 @@ export interface App<R, ER> {
    * `generateStaticParams`, with page semantics.
    */
   readonly fn: {
-    <Args extends ReadonlyArray<unknown>, A, E, R2 extends R | RequestContext>(
+    <Args extends ReadonlyArray<unknown>, A, E, R2 extends R | RequestContext | AfterResponse>(
       handler: (...args: Args) => Effect.Effect<A, E, R2>,
     ): (...args: Args) => Promise<A>
     /**
@@ -368,7 +369,7 @@ export interface App<R, ER> {
      *     return { title: job.title }
      *   }))
      */
-    <const O extends PageOptions, Rest extends ReadonlyArray<unknown>, A, E, R2 extends R | RequestContext>(
+    <const O extends PageOptions, Rest extends ReadonlyArray<unknown>, A, E, R2 extends R | RequestContext | AfterResponse>(
       options: O,
       handler: (props: PageProps<DeclaredParamsOf<O>, SearchOf<O>>, ...rest: Rest) => Effect.Effect<A, E, R2>,
     ): (props: NextFnProps, ...rest: Rest) => Promise<A>
@@ -509,18 +510,26 @@ const pickFields = (value: unknown, fields: Schema.Struct.Fields): Record<string
   return out
 }
 
+/** Runs a call on its slot. `Seam.after` needs the slot, so its service is provided here. */
 const runExit = <A, E, R>(
   key: string,
+  snap: Snapshot,
   effect: Effect.Effect<A, E, R>,
   options?: Effect.RunOptions,
 ): Promise<Exit.Exit<A, unknown>> =>
-  Runtime.withSlot(key, (_slot, runtime) => runtime.runPromiseExit(effect as Effect.Effect<A, E, unknown>, options))
+  Runtime.withSlot(key, (slot, runtime) =>
+    runtime.runPromiseExit(
+      Effect.provideService(effect, AfterResponse, liveAfterResponse(snap, slot)) as Effect.Effect<A, E, unknown>,
+      options,
+    ))
 
-const runOrThrow = async <A, E, R>(key: string, effect: Effect.Effect<A, E, R>): Promise<A> => {
-  const exit = await runExit(key, effect)
+const runOrThrow = async <A, E, R>(key: string, snap: Snapshot, effect: Effect.Effect<A, E, R>): Promise<A> => {
+  const exit = await runExit(key, snap, effect)
   if (Exit.isSuccess(exit)) return exit.value
   return throwFailure(exit.cause)
 }
+
+const provideRequest = (snap: Snapshot) => Effect.provideService(RequestContext, liveRequestContext(snap))
 
 /** @internal */
 export const makeApp = <R, ER>(key: string): App<R, ER> => {
@@ -543,8 +552,8 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
           ? undefined
           : yield* decodeSearch(rawSearch ?? {})
         return yield* toEffect(handler, { params, searchParams })
-      }).pipe(observe("page", { span: "seam.page" }), Effect.provideService(RequestContext, liveRequestContext(snap)))
-      return runOrThrow(key, program)
+      }).pipe(observe("page", { span: "seam.page" }), provideRequest(snap))
+      return runOrThrow(key, snap, program)
     }
   }
 
@@ -565,8 +574,8 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
         const layoutProps: Record<string, unknown> = { params, children: props.children }
         for (const name of slots) layoutProps[name] = props[name]
         return yield* toEffect(handler, layoutProps)
-      }).pipe(observe("layout", { span: "seam.layout" }), Effect.provideService(RequestContext, liveRequestContext(snap)))
-      return runOrThrow(key, program)
+      }).pipe(observe("layout", { span: "seam.layout" }), provideRequest(snap))
+      return runOrThrow(key, snap, program)
     }
   }
 
@@ -610,12 +619,12 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
           return yield* observe("action", { span: () => ({ name: "seam.action", parent: parentFrom(traceparent) }), expected })(body)
         })
       ).pipe(
-        Effect.provideService(RequestContext, liveRequestContext(snap)),
+        provideRequest(snap),
         Effect.provideService(CookieWriter, liveCookieWriter(snap)),
         Effect.provideService(CacheWriter, liveCacheWriter(snap)),
         Effect.provideService(ActionResponse, liveActionResponse(snap)),
       )
-      const exit = await runExit(key, program)
+      const exit = await runExit(key, snap, program)
       if (Exit.isSuccess(exit)) return ActionResult.success(exit.value)
       const nav = findNavigation(exit.cause)
       if (nav) navigate(nav)
@@ -696,14 +705,15 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
           annotations: { "seam.entry": "route", "http.request.method": request.method },
           log: true,
         }),
-        Effect.provideService(RequestContext, liveRequestContext(snap)),
+        provideRequest(snap),
         Effect.provideService(CookieWriter, liveCookieWriter(snap)),
         Effect.provideService(CacheWriter, liveCacheWriter(snap)),
       )
       const exit = await Runtime.withSlot(key, async (slot, runtime) => {
-        const exit = await runtime.runPromiseExit(program as Effect.Effect<Response, unknown, unknown>, {
-          signal: request.signal,
-        })
+        const exit = await runtime.runPromiseExit(
+          Effect.provideService(program, AfterResponse, liveAfterResponse(snap, slot)) as Effect.Effect<Response, unknown, unknown>,
+          { signal: request.signal },
+        )
         return Exit.isSuccess(exit) ? Exit.succeed(Runtime.holdForBody(slot, exit.value, undefined, request)) : exit
       })
       if (Exit.isSuccess(exit)) return exit.value
@@ -722,9 +732,10 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
     const snap = snapshot()
     return runOrThrow(
       key,
+      snap,
       toEffect(handler, props).pipe(
         observe("component", { span: "seam.component" }),
-        Effect.provideService(RequestContext, liveRequestContext(snap)),
+        provideRequest(snap),
       ),
     )
   }
@@ -733,7 +744,8 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
     const snap = snapshot()
     return runOrThrow(
       key,
-      effect.pipe(observe("run", { span: "seam.run" }), Effect.provideService(RequestContext, liveRequestContext(snap))),
+      snap,
+      effect.pipe(observe("run", { span: "seam.run" }), provideRequest(snap)),
     )
   }
 
@@ -747,9 +759,10 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
         const snap = snapshot()
         return runOrThrow(
           key,
+          snap,
           Effect.suspend(() => handler(...args)).pipe(
             observe("fn", { span: "seam.fn" }),
-            Effect.provideService(RequestContext, liveRequestContext(snap)),
+            provideRequest(snap),
           ),
         )
       }
@@ -769,7 +782,8 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
       })
       return runOrThrow(
         key,
-        program.pipe(observe("fn", { span: "seam.fn" }), Effect.provideService(RequestContext, liveRequestContext(snap))),
+        snap,
+        program.pipe(observe("fn", { span: "seam.fn" }), provideRequest(snap)),
       )
     }
   }

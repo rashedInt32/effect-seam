@@ -35,6 +35,10 @@
     "#next/cache": {
       "react-server": "next/cache",
       "default": "next/cache.js"
+    },
+    "#next/server": {
+      "react-server": "next/server",
+      "default": "next/server.js"
     }
   },
   "files": [

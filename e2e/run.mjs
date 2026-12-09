@@ -432,6 +432,13 @@ const prodScenario = async () => {
     check(scenario, "15", "setCookie in an action sets the cookie", (data.headers.get("set-cookie") ?? "").includes("last-job=sms-2"),
       data.headers.get("set-cookie") ?? "none")
 
+    // Seam.after runs once the response is sent, through #next/server.
+    await server.get("/api/probe?src=after-route")
+    const afterRan = (src) => server.events().some((e) => e.ev === "after" && e.src === src)
+    await waitFor(() => afterRan("after-route") && afterRan("action"), 3000)
+    check(scenario, "15", "Seam.after runs after a route and an action respond", afterRan("after-route") && afterRan("action"),
+      `route ${afterRan("after-route")} action ${afterRan("action")}`)
+
     // [13] 50 concurrent requests, each reading its own header after yields and sleeps
     const echoes = await Promise.all(Array.from({ length: 50 }, (_, i) =>
       server.get(`/api/probe?src=echo&hold=${Math.floor(Math.random() * 20)}`, { headers: { "x-echo": String(i) } })

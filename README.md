@@ -160,6 +160,7 @@ The full port is in `e2e/fixture`, with checks for every path.
 
 - **One runtime.** Built lazily, once per production server. In dev, the latest module evaluation wins and old runtimes drain before disposal.
 - **The request.** `Seam.header`, `Seam.cookie` and friends work in any handler, with no props to thread. `Seam.setCookie` works in actions and routes, and the compiler rejects it in pages.
+- **Work after the response.** `yield* Seam.after(effect)` runs analytics or audit logging once the response is sent, on the same services. Its failures are logged and reported, never shown.
 - **Cache invalidation.** `Seam.revalidatePath` and `Seam.revalidateTag` work in actions and routes. `Seam.updateTag` and `Seam.refresh` work in actions only. The compiler enforces both.
 - **Decoded input.** `params` and `searchParams` on pages, `input` on actions, `body` and `searchParams` on routes. A bad URL is a 404. Bad action input returns `InvalidInput` with every issue and its field path. A bad route body or query answers 400 with the same `InvalidInput`.
 - **Typed action results.** Declared errors reach the browser as typed values. Anything undeclared stays hidden behind Next's digest.

@@ -53,6 +53,23 @@ yield* Effect.gen(function*() {
 - Open connections and pools with `Effect.acquireRelease` in the layer, so disposal closes them.
 - Handlers hand work to such services, for example by offering to a queue. They don't fork fibers of their own. A handler's fibers end with its request.
 
+## Work after the response
+
+`Seam.after` runs an Effect once the response is sent. Use it for analytics and audit logs that should not slow the user down:
+
+```ts
+const job = yield* jobs.submit(input)
+yield* Seam.after(analytics.track("job-submitted", job.id))
+```
+
+- It works in every entry point. The task gets the same services as the caller.
+- It runs even when the request fails or redirects.
+- Read headers and cookies first, and pass the values in. Next.js forbids reading them inside an `after` task in a page.
+- A failure in the task is logged and sent to `Seam.ErrorReporter` as entry `"after"`. The user never sees it.
+- A dev reload waits for running tasks before it disposes the runtime.
+
+It wraps Next.js's `after`, so it only works inside a request.
+
 ## Several apps in one process
 
 One app needs no key. Two apps each need their own:

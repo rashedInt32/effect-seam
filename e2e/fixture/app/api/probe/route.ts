@@ -13,7 +13,9 @@ export const GET = App.route(Effect.fn("probeRoute")(function*(request) {
   yield* Effect.yieldNow
   if (hold > 0) yield* Effect.sleep(hold)
   const echo = yield* Seam.header("x-echo")
-  log({ ev: "hit", src: url.searchParams.get("src") ?? "route", rt: probe.rt, version: probe.version })
+  const src = url.searchParams.get("src") ?? "route"
+  log({ ev: "hit", src, rt: probe.rt, version: probe.version })
+  yield* Seam.after(Effect.sync(() => log({ ev: "after", src, rt: probe.rt })))
   return Response.json({ rt: probe.rt, version: probe.version, echo })
 }))
 

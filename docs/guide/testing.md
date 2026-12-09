@@ -42,6 +42,7 @@ Each call takes a fake request: `headers` and `cookies`, both optional. `Seam.he
 - `cookies` is the jar after the call: what you passed in, with the action's writes applied.
 - `SeamTest.action` takes data or a `FormData`, as the browser sends it.
 - `SeamTest.route` takes a `Request`, or a URL for a GET.
+- `Seam.after` tasks run before the call returns, so you can check what they did.
 - A failure nobody handled rejects the promise, as it would throw in Next.js.
 
 Next.js's own `redirect()` inside an Effect still throws Next's error here. Use `Nav.redirect` to get a value back.

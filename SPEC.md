@@ -185,7 +185,7 @@ Effect, Next and React are peers. There are no runtime dependencies.
 
 **D9. Next imports go through a conditional `#next` map.** Added during T10.
 `package.json` maps `#next/navigation`, `#next/headers` and, since V1.1,
-`#next/cache`. Next's server bundles match `react-server` and get the bare
+`#next/cache` and `#next/server`. Next's server bundles match `react-server` and get the bare
 specifier, which Next aliases per layer. Node and vitest get the `.js` file,
 which plain ESM resolves. Without this, a user's vitest test that imports seam
 fails to load. Verified with Turbopack dev and prod, webpack prod, Node and
@@ -240,6 +240,16 @@ changes but one store lookup per request read.
 neither, so a call during render is a compile error, not a runtime throw. Each
 call runs in the request's AsyncLocalStorage snapshot, through `#next/cache`
 (see D9). `revalidateTag` defaults its profile to `"max"`, as Next recommends.
+
+**D17. Work after the response goes through Next's `after`.** Added in V1.1.
+`Seam.after(effect)` captures the caller's context and hands Next a callback
+that runs the Effect, through `#next/server` (see D9). Every entry point
+provides the `AfterResponse` service, so it type-checks anywhere a request
+exists. The task runs in its own span and reports failures as entry
+`"after"`. It never rejects, because Next would log an unhandled error. In
+dev the task holds the runtime slot from scheduling until it settles, so a
+reload never disposes services under it. `SeamTest` runs the tasks before it
+returns. `Seam.testLayer` runs each at once.
 
 ## API
 

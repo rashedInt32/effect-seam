@@ -32,6 +32,17 @@ const JobsLive = Layer.succeed(Jobs, Jobs.of({
   submit: (input) => Effect.succeed({ id: "j1", type: input.type }),
   find: (id) => Effect.succeed({ id, type: "send-email" }),
 }))
+// RUNTIME.md: work after the response.
+class Analytics extends Context.Service<Analytics, {
+  readonly track: (event: string, id: string) => Effect.Effect<void>
+  readonly events: Ref.Ref<ReadonlyArray<string>>
+}>()("docs/Analytics") {}
+const AnalyticsLive = Layer.effect(
+  Analytics,
+  Effect.map(Ref.make<ReadonlyArray<string>>([]), (events) =>
+    Analytics.of({ events, track: (event, id) => Ref.update(events, (all) => [...all, `${event} ${id}`]) })),
+)
+
 // SKILL.md: the minimal service.
 class Notes extends Context.Service<Notes, {
   readonly list: Effect.Effect<ReadonlyArray<string>>
@@ -78,6 +89,24 @@ describe("docs", () => {
       yield* notes.add("one")
       expect(yield* notes.list).toEqual(["one"])
     }).pipe(Effect.provide(NotesLive)))
+
+  it("RUNTIME.md: Seam.after tracks a submitted job once the action ends", async () => {
+    const App = Seam.make(Layer.mergeAll(JobsLive, AnalyticsLive), { key: "docs-after" })
+    const submitJob = App.action({ input: NewJob, errors: [QueueFull] }, (input) =>
+      Effect.gen(function*() {
+        const jobs = yield* Jobs
+        const analytics = yield* Analytics
+        const job = yield* jobs.submit(input)
+        yield* Seam.after(analytics.track("job-submitted", job.id))
+        return job
+      }))
+    await SeamTest.action(submitJob, { type: "send-email", priority: 1, note: "hi" })
+    const events = await App.run(Effect.gen(function*() {
+      const analytics = yield* Analytics
+      return yield* Ref.get(analytics.events)
+    }))
+    expect(events).toEqual(["job-submitted j1"])
+  })
 
   it("snippets compile", () => {
     expect(typeof snippets).toBe("function")

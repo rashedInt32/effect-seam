@@ -1,5 +1,5 @@
 import { vi } from "vitest"
-import { cacheCalls, cookieDeletes, requestStore } from "./helpers.ts"
+import { afterCallbacks, cacheCalls, cookieDeletes, requestStore } from "./helpers.ts"
 
 process.env.__NEXT_EXPERIMENTAL_AUTH_INTERRUPTS = "true"
 
@@ -42,3 +42,11 @@ vi.mock("next/cache", () => {
     refresh: call("refresh"),
   }
 })
+
+// next/server's after() queues the callback, like the real one, until the test runs it.
+vi.mock("next/server", () => ({
+  after: (callback: () => unknown) => {
+    if (requestStore.getStore() === undefined) throw new Error("after() called outside a request")
+    afterCallbacks.push(callback)
+  },
+}))

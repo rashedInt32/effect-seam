@@ -12,6 +12,7 @@ When your app layer installs a tracer, such as Effect's OTLP exporter, each entr
 | page, layout, component | `seam.page`, `seam.layout`, `seam.component` |
 | action | `seam.action` |
 | `App.fn`, `App.run` | `seam.fn`, `seam.run` |
+| a `Seam.after` task | `seam.after` |
 
 Route spans are server spans. They carry `http.request.method`, `url.path` and `http.route`. Your own `Effect.fn("name")` spans nest inside.
 

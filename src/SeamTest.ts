@@ -92,7 +92,21 @@ type Params = Readonly<Record<string, string | ReadonlyArray<string> | undefined
 const within = <T>(headers: Headers, init: RequestInit, f: () => Promise<T>) => {
   const jar = new Map(Object.entries(init.cookies ?? {}))
   const cache: Array<CacheCall> = []
-  const run = testRequests.run({ headers, jar, cache }, f)
+  const after: Array<() => Promise<void>> = []
+  // Like Next.js, `Seam.after` tasks run once the call finishes, even when it throws.
+  const drain = async () => {
+    for (let i = 0; i < after.length; i++) await after[i]!()
+  }
+  const run = testRequests.run({ headers, jar, cache, after }, f).then(
+    async (value) => {
+      await drain()
+      return value
+    },
+    async (error: unknown) => {
+      await drain()
+      throw error
+    },
+  )
   return { run, cookies: () => Object.fromEntries(jar), cache }
 }
 

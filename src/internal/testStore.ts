@@ -18,6 +18,8 @@ export interface TestRequest {
   readonly headers: Headers
   readonly jar: Map<string, string>
   readonly cache: Array<CacheCall>
+  /** Tasks from `Seam.after`, run once the call finishes. */
+  readonly after: Array<() => Promise<void>>
 }
 
 const STORE = Symbol.for("effect-seam/test-request")

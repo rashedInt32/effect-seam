@@ -52,6 +52,7 @@ it("answers 404 for a missing job", async () => {
 - `SeamTest.component(Component, props, init)` renders an `App.component` the same way.
 - `SeamTest.action(action, input, init)` gives `{ _tag: "Result", result }` or `Navigated`, plus `cookies`: the jar after the call. `input` is data or a `FormData`.
 - `SeamTest.route(GET, requestOrUrl, init)` gives `{ response, cookies }`.
+- `Seam.after` tasks run before the call returns, so their effects are visible to the test.
 - A failure nobody handled rejects. Next's own `redirect()` still throws Next's error, so use `Nav.redirect` in code you test this way.
 
 Cover what only Next.js does, such as HTML rendering or caching, with `next dev` or `next start` over HTTP.

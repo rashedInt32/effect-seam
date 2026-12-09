@@ -9,6 +9,7 @@ import { Probe, QueueFull, Secret } from "@/lib/services"
 export const ping = App.action(Effect.fn("ping")(function*() {
   const probe = yield* Probe
   log({ ev: "hit", src: "action", rt: probe.rt, version: probe.version })
+  yield* Seam.after(Effect.sync(() => log({ ev: "after", src: "action", rt: probe.rt })))
   return probe.rt
 }))
 
