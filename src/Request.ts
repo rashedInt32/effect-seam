@@ -10,7 +10,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks"
 import { Context, Effect, Layer } from "effect"
-import { cookies as nextCookies, headers as nextHeaders } from "next/headers.js"
+import { cookies as nextCookies, headers as nextHeaders } from "next/headers"
 
 /**
  * Read-only request headers.

@@ -4,7 +4,7 @@ import { requestStore } from "./helpers.ts"
 process.env.__NEXT_EXPERIMENTAL_AUTH_INTERRUPTS = "true"
 
 // next/headers reads the request from AsyncLocalStorage, like the real one.
-vi.mock("next/headers.js", () => {
+vi.mock("next/headers", () => {
   const store = () => {
     const s = requestStore.getStore()
     if (s === undefined) throw new Error("headers() called outside a request")

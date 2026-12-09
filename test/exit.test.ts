@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Cause, Effect, Exit, Schema } from "effect"
-import * as NextNavigation from "next/navigation.js"
+import * as NextNavigation from "next/navigation"
 import { navigationResponse, throwFailure, toThrowable } from "../src/internal/exit.ts"
 import * as Nav from "../src/Nav.ts"
 import { digestOf } from "./helpers.ts"

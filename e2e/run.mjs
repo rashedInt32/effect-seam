@@ -1,0 +1,425 @@
+// seam end-to-end harness. Drives the fixture app through real `next dev`,
+// `next dev --webpack` and `next build && next start`, with fetch only.
+//
+// Usage: node e2e/run.mjs <all|dev|drain|webpack|prod> [...more]
+// Exit code 1 if any check fails. Numbers in [brackets] are SPEC criteria.
+import { spawn } from "node:child_process"
+import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { join } from "node:path"
+import { setTimeout as wait } from "node:timers/promises"
+
+const repo = new URL("..", import.meta.url).pathname
+const fixture = join(repo, "e2e/fixture")
+const outDir = join(repo, "e2e/out")
+const nextBin = join(repo, "node_modules/.bin/next")
+const require = createRequire(import.meta.url)
+// React's flight client patches globalThis.fetch on import; keep the native one.
+const nativeFetch = globalThis.fetch
+const flight = require(join(repo, "node_modules/next/dist/compiled/react-server-dom-turbopack/client.edge.js"))
+
+mkdirSync(outDir, { recursive: true })
+const results = []
+const check = (scenario, criterion, name, pass, detail = "") => {
+  results.push({ scenario, criterion, name, pass, detail })
+  console.log(`${pass ? "PASS" : "FAIL"} [${criterion}] ${scenario}: ${name}${detail ? `  (${detail})` : ""}`)
+}
+const info = (scenario, text) => console.log(`INFO ${scenario}: ${text}`)
+
+const versionFile = join(fixture, "lib/version.ts")
+const setVersion = (v) => writeFileSync(versionFile, `export const VERSION = "${v}"\n`)
+const pageFile = join(fixture, "app/probe/page.tsx")
+const pageSource = readFileSync(pageFile, "utf8")
+
+class Server {
+  constructor(scenario, mode, bundler = "turbopack") {
+    this.scenario = scenario
+    this.mode = mode
+    this.bundler = bundler
+    this.port = 4100 + Math.floor(Math.random() * 800)
+    this.base = `http://localhost:${this.port}`
+    this.logFile = join(outDir, `${scenario}.jsonl`)
+    this.serverLog = join(outDir, `${scenario}.server.log`)
+    rmSync(this.logFile, { force: true })
+    this.env = {
+      ...process.env,
+      NEXT_TELEMETRY_DISABLED: "1",
+      SEAM_E2E_LOG: this.logFile,
+      SEAM_E2E_PORT: String(this.port),
+    }
+    delete this.env.NODE_ENV
+  }
+  mark(label) {
+    appendFileSync(this.logFile, JSON.stringify({ t: Date.now(), ev: "mark", label }) + "\n")
+  }
+  async build() {
+    rmSync(join(fixture, ".next"), { recursive: true, force: true })
+    this.mark("build")
+    const out = await run(nextBin, ["build", ...(this.bundler === "webpack" ? ["--webpack"] : [])], this.env)
+    writeFileSync(join(outDir, `${this.scenario}.build.log`), out)
+    return out
+  }
+  async start() {
+    if (this.mode === "dev") rmSync(join(fixture, ".next"), { recursive: true, force: true })
+    const args = this.mode === "prod"
+      ? ["start", "-p", String(this.port)]
+      : ["dev", "-p", String(this.port), ...(this.bundler === "webpack" ? ["--webpack"] : [])]
+    this.proc = spawn(nextBin, args, { cwd: fixture, env: this.env, stdio: ["ignore", "pipe", "pipe"], detached: true })
+    const sink = createWriteStream(this.serverLog)
+    this.proc.stdout.pipe(sink)
+    this.proc.stderr.pipe(sink)
+    for (let i = 0; i < 240; i++) {
+      try {
+        await nativeFetch(`${this.base}/api/health`)
+        this.mark("ready")
+        return
+      } catch (error) {
+        this.lastError = error
+        await wait(250)
+      }
+    }
+    throw new Error(`${this.scenario}: server never came up (${this.lastError?.cause?.code ?? this.lastError}), see ${this.serverLog}`)
+  }
+  stop() {
+    try {
+      process.kill(-this.proc.pid, "SIGTERM")
+    } catch {}
+  }
+  events() {
+    if (!existsSync(this.logFile)) return []
+    return readFileSync(this.logFile, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l))
+  }
+  serverOutput() {
+    return existsSync(this.serverLog) ? readFileSync(this.serverLog, "utf8") : ""
+  }
+  get(path, init = {}) {
+    return nativeFetch(this.base + path, { redirect: "manual", ...init })
+  }
+  manifest() {
+    for (const p of [".next/server/server-reference-manifest.json", ".next/dev/server/server-reference-manifest.json"]) {
+      const file = join(fixture, p)
+      if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8"))
+    }
+    throw new Error("no server reference manifest yet")
+  }
+  actionId(exportedName) {
+    const entries = Object.entries(this.manifest().node)
+    const hit = entries.find(([, v]) => v.exportedName === exportedName && String(v.filename).includes("probe/actions"))
+    if (!hit) throw new Error(`action ${exportedName} not in manifest`)
+    return hit[0]
+  }
+  // Calls an action exactly like React's client: encodeReply in, flight out.
+  async callAction(name, args, path = "/probe") {
+    const body = await flight.encodeReply(args)
+    const response = await nativeFetch(this.base + path, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        "Next-Action": this.actionId(name),
+        Accept: "text/x-component",
+        ...(typeof body === "string" ? { "Content-Type": "text/plain;charset=UTF-8" } : {}),
+      },
+      body,
+    })
+    const raw = await response.clone().text()
+    let value
+    let error
+    try {
+      const root = await flight.createFromReadableStream(response.body, {
+        serverConsumerManifest: { moduleMap: {}, serverModuleMap: {}, moduleLoading: { prefix: "", crossOrigin: null } },
+      })
+      value = await root.a
+    } catch (e) {
+      error = e
+    }
+    // A cookie write makes Next.js send the re-rendered page too, which holds
+    // client references this bare decoder cannot load. Read the action's own
+    // row straight from the payload in that case.
+    if (value === undefined) {
+      const rows = new Map()
+      for (const line of raw.split("\n")) {
+        const at = line.indexOf(":")
+        if (at > 0) rows.set(line.slice(0, at), line.slice(at + 1))
+      }
+      const root = rows.has("0") ? JSON.parse(rows.get("0")) : undefined
+      const ref = typeof root?.a === "string" && root.a.startsWith("$@") ? root.a.slice(2) : undefined
+      const row = ref === undefined ? undefined : rows.get(ref)
+      if (row !== undefined && !row.startsWith("E")) {
+        try {
+          value = JSON.parse(row)
+          error = undefined
+        } catch {}
+      }
+    }
+    return { status: response.status, headers: response.headers, raw, value, error }
+  }
+  async formPost(name, fields, path = "/probe") {
+    const form = new FormData()
+    form.append(`$ACTION_ID_${this.actionId(name)}`, "")
+    for (const [k, v] of Object.entries(fields)) form.append(k, v)
+    return nativeFetch(this.base + path, { method: "POST", body: form, redirect: "manual" })
+  }
+}
+
+const run = (bin, args, env) =>
+  new Promise((resolve, reject) => {
+    const p = spawn(bin, args, { cwd: fixture, env, stdio: ["ignore", "pipe", "pipe"] })
+    let out = ""
+    p.stdout.on("data", (d) => (out += d))
+    p.stderr.on("data", (d) => (out += d))
+    p.on("exit", (code) => (code === 0 ? resolve(out) : reject(new Error(out.slice(-5000)))))
+  })
+
+// ---- event helpers ----
+const between = (events, from, to) => {
+  const start = events.find((e) => e.ev === "mark" && e.label === from)?.t ?? 0
+  const end = to ? events.find((e) => e.ev === "mark" && e.label === to)?.t ?? Infinity : Infinity
+  return events.filter((e) => e.t >= start && e.t < end)
+}
+const aliveAtEnd = (events) => {
+  const end = events.filter((e) => e.ev === "mark" && e.label === "end").at(-1)?.t ?? Date.now()
+  return [...new Set(events.filter((e) => e.ev === "tick" && e.t > end - 1500).map((e) => e.rt))]
+}
+
+// One round: route, page, action (flight call), form action, route again.
+const round = async (server, label) => {
+  server.mark(label)
+  const route = await server.get("/api/probe?src=route")
+  const page = await server.get("/probe")
+  const action = await server.callAction("ping", [])
+  const form = await server.formPost("ping", {})
+  const route2 = await server.get("/api/probe?src=route2")
+  return { route: route.status, page: page.status, action: action.status, form: form.status, route2: route2.status }
+}
+
+const roundChecks = (scenario, server, label, nextLabel, version, statuses) => {
+  const hits = between(server.events(), label, nextLabel).filter((e) => e.ev === "hit")
+  const srcs = ["route", "page", "action", "route2"]
+  const seen = srcs.map((src) => hits.find((h) => h.src === src))
+  const ok = seen.every((h) => h && h.version === version) && Object.values(statuses).every((s) => s === 200)
+  const detail = srcs.map((src, i) => `${src}=${seen[i]?.version ?? "none"}`).join(" ") + ` http=${JSON.stringify(statuses)}`
+  return { ok, detail }
+}
+
+// ---- scenarios ----
+const devScenario = async (scenario, bundler) => {
+  const server = new Server(scenario, "dev", bundler)
+  setVersion("v1")
+  await server.start()
+  try {
+    const criterion = bundler === "webpack" ? "2" : "1"
+    const s1 = await round(server, "r1")
+    await wait(1200)
+    setVersion("v2")
+    await wait(2500)
+    const s2 = await round(server, "r2")
+    await wait(1200)
+    setVersion("v3")
+    await wait(2500)
+    const s3 = await round(server, "r3")
+    await wait(2500)
+    server.mark("end")
+    const events = server.events()
+    const r1 = roundChecks(scenario, server, "r1", "r2", "v1", s1)
+    const r2 = roundChecks(scenario, server, "r2", "r3", "v2", s2)
+    const r3 = roundChecks(scenario, server, "r3", "end", "v3", s3)
+    check(scenario, criterion, "every entry point serves the current code after each edit", r1.ok && r2.ok && r3.ok,
+      [r1.detail, r2.detail, r3.detail].join(" | "))
+    const alive = aliveAtEnd(events)
+    check(scenario, criterion, "exactly one runtime alive after edits", alive.length === 1, `alive=${alive.join(",")}`)
+    const route2Errors = events.filter((e) => e.ev === "hit-error")
+    check(scenario, "4", "route after page never hits a disposed runtime", route2Errors.length === 0 && [s1, s2, s3].every((s) => s.route2 === 200))
+    for (const [a, b] of [["r2", "r3"], ["r3", "end"]]) {
+      info(scenario, `layer builds during ${a}: ${between(events, a, b).filter((e) => e.ev === "build").length}`)
+    }
+    // Page-only edit: how many layer builds does it cause? (informational, Q28)
+    writeFileSync(pageFile, pageSource + "\n// touched by e2e\n")
+    await wait(2500)
+    server.mark("r4")
+    await server.get("/probe")
+    await server.get("/api/probe?src=route")
+    await wait(1000)
+    server.mark("end2")
+    info(scenario, `layer builds after a page-only edit: ${between(server.events(), "r4", "end2").filter((e) => e.ev === "build").length}`)
+    const bg = server.events().filter((e) => e.ev === "bg-fetch" || e.ev === "bg-fetch-error")
+    check(scenario, "16", "background fetch after the first request works",
+      bg.length > 0 && bg.every((e) => e.ev === "bg-fetch" && e.status === 200), `${bg.length} background fetches`)
+  } finally {
+    writeFileSync(pageFile, pageSource)
+    setVersion("v1")
+    server.stop()
+  }
+}
+
+const drainScenario = async () => {
+  const scenario = "drain"
+  const server = new Server(scenario, "dev")
+  setVersion("v1")
+  await server.start()
+  try {
+    await round(server, "r1")
+    server.mark("r2")
+    const long = server.get("/api/probe?src=long&hold=4000").then(async (r) => ({ status: r.status, body: await r.json() }))
+    await wait(500)
+    setVersion("v2")
+    await wait(2500)
+    await server.get("/api/probe?src=route")
+    await server.get("/probe")
+    const longResult = await long
+    await wait(1500)
+    server.mark("end")
+    const events = server.events()
+    const longHit = events.find((e) => e.ev === "hit" && e.src === "long")
+    const disposeOfLong = events.find((e) => e.ev === "dispose" && e.rt === longResult.body.rt)
+    check(scenario, "3", "in-flight request finishes on its old runtime",
+      longResult.status === 200 && longResult.body.version === "v1", JSON.stringify(longResult))
+    check(scenario, "3", "old runtime disposed only after the in-flight request finished",
+      longHit !== undefined && disposeOfLong !== undefined && disposeOfLong.t >= longHit.t,
+      `hit=${longHit?.t} dispose=${disposeOfLong?.t}`)
+  } finally {
+    setVersion("v1")
+    server.stop()
+  }
+}
+
+const prodScenario = async () => {
+  const scenario = "prod"
+  const server = new Server(scenario, "prod")
+  setVersion("v1")
+  const buildOut = await server.build()
+  const buildEvents = server.events().filter((e) => e.ev === "build")
+  info(scenario, `layer builds during next build: ${buildEvents.length} (prerendered static pages only)`)
+  check(scenario, "14", "a seam page that reads no request data is static", /○ \/\n/.test(buildOut) || /┌ ○ \/\s/.test(buildOut))
+  check(scenario, "14", "a seam page that reads a header is dynamic", /ƒ \/probe/.test(buildOut))
+  await server.start()
+  try {
+    const serverPid = (async () => {
+      await server.get("/api/probe?src=route")
+      return server.events().filter((e) => e.ev === "hit").at(-1)?.pid
+    })()
+    const pid = await serverPid
+    await server.get("/probe")
+    await server.callAction("ping", [])
+    await server.get("/v1/probe/hello")
+
+    // [6] [7] navigation
+    const redirect = await server.get("/nav/redirect")
+    check(scenario, "6", "Nav.redirect from a page gives 307 + Location",
+      redirect.status === 307 && redirect.headers.get("location") === "/", `${redirect.status} ${redirect.headers.get("location")}`)
+    const missing = await server.get("/nav/missing")
+    check(scenario, "6", "Nav.notFound from a page gives 404", missing.status === 404, String(missing.status))
+    const caught = await server.get("/nav/caught")
+    check(scenario, "6", "catchTag for another error does not swallow Nav.redirect", caught.status === 307, String(caught.status))
+    const wrapped = await server.get("/nav/wrapped")
+    check(scenario, "7", "Next's own redirect inside tryPromise still redirects", wrapped.status === 307, String(wrapped.status))
+
+    // [8] params
+    const good = await server.get("/items/41")
+    const goodText = await good.text()
+    const bad = await server.get("/items/abc")
+    check(scenario, "8", "decoded param renders, bad param gives 404",
+      good.status === 200 && goodText.includes("item <!-- -->42") || goodText.includes("item 42") ? bad.status === 404 : false,
+      `good=${good.status} bad=${bad.status}`)
+
+    // [9] route failure
+    const fail = await server.get("/api/fail")
+    const failText = await fail.text()
+    check(scenario, "9", "unhandled route failure gives 500 without internal detail",
+      fail.status === 500 && !failText.includes("db-password-123"), `${fail.status} ${failText.slice(0, 40)}`)
+
+    // [10] action errors
+    const declared = await server.callAction("createJob", [{ type: "email", count: 11 }])
+    check(scenario, "10", "declared action error reaches the client typed",
+      declared.value?._tag === "Failure" && declared.value.error?._tag === "QueueFull" && declared.value.error.retryAfterMs === 500,
+      JSON.stringify(declared.value))
+    const undeclared = await server.callAction("createJob", [{ type: "email", count: 7 }])
+    check(scenario, "10", "undeclared action error shows only a digest",
+      undeclared.error !== undefined && !undeclared.raw.includes("secret-detail-123") && undeclared.raw.includes("digest"),
+      undeclared.raw.replace(/\s+/g, " ").slice(0, 120))
+
+    // [11] call shapes
+    const data = await server.callAction("createJob", [{ type: "sms", count: 2 }])
+    check(scenario, "11", "action called with data", data.value?._tag === "Success" && String(data.value.value.id).endsWith("sms-2"),
+      JSON.stringify(data.value))
+    const form = await server.formPost("createJob", { type: "email", count: "3" })
+    const formCookie = form.headers.get("set-cookie") ?? ""
+    check(scenario, "11", "action posted as a form without JavaScript", form.status === 200 && formCookie.includes("last-job=email-3"),
+      `${form.status} ${formCookie}`)
+    const fd = new FormData()
+    fd.append("type", "email")
+    fd.append("count", "4")
+    const stateCall = await server.callAction("createJob", [{ _tag: "Idle" }, fd])
+    check(scenario, "11", "action called with the useActionState shape",
+      stateCall.value?._tag === "Success" && String(stateCall.value.value.id).endsWith("email-4"), JSON.stringify(stateCall.value))
+
+    // [12] invalid input
+    const badForm = new FormData()
+    badForm.append("type", "fax")
+    badForm.append("count", "two")
+    const invalid = await server.callAction("createJob", [{ _tag: "Idle" }, badForm])
+    const paths = invalid.value?.error?.issues?.map((i) => i.path.join(".")).sort() ?? []
+    check(scenario, "12", "invalid form input returns InvalidInput with field paths",
+      invalid.value?.error?._tag === "InvalidInput" && JSON.stringify(paths) === JSON.stringify(["count", "type"]), JSON.stringify(paths))
+
+    // [6] navigation from an action
+    const actionRedirect = await server.callAction("createJob", [{ type: "email", count: 9 }])
+    check(scenario, "6", "Nav.redirect from an action redirects the client",
+      actionRedirect.status === 303 || (actionRedirect.headers.get("x-action-redirect") ?? "").startsWith("/"),
+      `${actionRedirect.status} x-action-redirect=${actionRedirect.headers.get("x-action-redirect")}`)
+
+    // [15] cookies
+    const cookieRoute = await server.get("/api/probe", { method: "POST" })
+    check(scenario, "15", "setCookie in a route handler sets the cookie",
+      (cookieRoute.headers.get("set-cookie") ?? "").includes("route-cookie=yes"), cookieRoute.headers.get("set-cookie") ?? "none")
+    check(scenario, "15", "setCookie in an action sets the cookie", (data.headers.get("set-cookie") ?? "").includes("last-job=sms-2"),
+      data.headers.get("set-cookie") ?? "none")
+
+    // [13] 50 concurrent requests, each reading its own header after yields and sleeps
+    const echoes = await Promise.all(Array.from({ length: 50 }, (_, i) =>
+      server.get(`/api/probe?src=echo&hold=${Math.floor(Math.random() * 20)}`, { headers: { "x-echo": String(i) } })
+        .then((r) => r.json())
+        .then((body) => body.echo === String(i))
+    ))
+    check(scenario, "13", "50 concurrent requests read their own header", echoes.every(Boolean),
+      `${echoes.filter(Boolean).length}/50`)
+
+    // [17] HttpApi on the app services
+    const api = await server.get("/v1/probe/hello")
+    const apiBody = await api.json().catch(() => ({}))
+    await wait(2500)
+    server.mark("end")
+    const events = server.events()
+    const serverBuilds = events.filter((e) => e.ev === "build" && e.pid === pid)
+    check(scenario, "17", "App.api serves the HttpApi on the same runtime",
+      api.status === 200 && serverBuilds.length === 1 && apiBody.rt === serverBuilds[0]?.rt, `${api.status} ${JSON.stringify(apiBody)}`)
+    // [5]
+    check(scenario, "5", "production server builds the app layer exactly once", serverBuilds.length === 1,
+      `builds in server pid: ${serverBuilds.length}`)
+    // [16]
+    const bg = events.filter((e) => (e.ev === "bg-fetch" || e.ev === "bg-fetch-error") && e.pid === pid)
+    check(scenario, "16", "background fetch after the first request works in production",
+      bg.length > 0 && bg.every((e) => e.ev === "bg-fetch" && e.status === 200), JSON.stringify(bg.slice(0, 2)))
+    const output = server.serverOutput()
+    const unexpected = output.split("\n").filter((l) => /error/i.test(l) && !/secret|Secret|db-password|Unhandled failure/.test(l))
+    info(scenario, `server log error lines (expected ones from /api/fail and createJob count 7 excluded): ${unexpected.length}`)
+    if (unexpected.length) console.log(unexpected.slice(0, 10).join("\n"))
+  } finally {
+    server.stop()
+  }
+}
+
+// ---- main ----
+const wanted = process.argv.slice(2)
+const all = wanted.length === 0 || wanted.includes("all")
+try {
+  if (all || wanted.includes("dev")) await devScenario("dev", "turbopack")
+  if (all || wanted.includes("drain")) await drainScenario()
+  if (all || wanted.includes("webpack")) await devScenario("webpack", "webpack")
+  if (all || wanted.includes("prod")) await prodScenario()
+} finally {
+  setVersion("v1")
+  writeFileSync(pageFile, pageSource)
+}
+const failed = results.filter((r) => !r.pass)
+console.log(`\n${results.length - failed.length}/${results.length} checks passed`)
+process.exit(failed.length === 0 ? 0 : 1)

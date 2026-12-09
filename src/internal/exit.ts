@@ -2,7 +2,7 @@
  * Turning a failed Exit into Next.js behavior. See SPEC D2 and D7.
  */
 import { Cause } from "effect"
-import * as NextNavigation from "next/navigation.js"
+import * as NextNavigation from "next/navigation"
 import { isNavigation, type Navigation } from "../Nav.ts"
 
 /** Every error value in a cause, typed failures and defects, in order. */
