@@ -74,6 +74,8 @@ readonly current: Effect.Effect<User, Unauthenticated, RequestContext>
 
 `Seam.header`, `Seam.cookie` and friends already have that requirement. Any seam handler provides `RequestContext`, and actions and routes also provide `CookieWriter`.
 
+Never read the request inside a shared `RequestResolver`. Effect batches `Effect.request` calls from different requests, and the batch runs with the first caller's context, so every user in the batch would see one user's headers. Read the request in the handler and put what the lookup needs, such as the user id, on the request. For a caller's service, list it in the request's requirements and read it from `entry.context`. `RequestResolver.makeGrouped` keeps users in separate batches.
+
 ## Several apps in one process
 
 Give each one a key: `Seam.make(AdminLive, { key: "admin" })`. One app needs none. Two apps that share a key share one runtime. A defect starting `seam: the runtime for the key "..." has no` means exactly that, since the types already checked each app's layer.

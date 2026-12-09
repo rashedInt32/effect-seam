@@ -54,3 +54,11 @@ Your layer builds once and is shared by every request, so it can't capture a req
 <<< @/snippets/lib/sessions.ts
 
 `current` has the type `Effect<User, Unauthenticated, RequestContext>`. Any seam handler can call it, because every handler provides `RequestContext`. The [layout example](./pages#layouts) uses it to guard a section of the app.
+
+### Batched lookups share one caller's request
+
+::: warning Don't read the request inside a shared resolver
+Effect's `RequestResolver` batches `Effect.request` calls from different requests. The batch runs with the context of the caller that started it. So a resolver that reads `Seam.header` or `Seam.cookie` reads one user's request for every user in the batch. The types block this unless you cast.
+:::
+
+Read the request in the handler instead, and put what the lookup needs on the request itself, such as the user id. If the resolver needs a caller's service, list it in the request's requirements and read it from `entry.context`. To keep users in separate batches, use `RequestResolver.makeGrouped`.
