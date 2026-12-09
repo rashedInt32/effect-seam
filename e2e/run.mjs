@@ -102,20 +102,20 @@ class Server {
     }
     throw new Error("no server reference manifest yet")
   }
-  actionId(exportedName) {
+  actionId(exportedName, file = "probe/actions") {
     const entries = Object.entries(this.manifest().node)
-    const hit = entries.find(([, v]) => v.exportedName === exportedName && String(v.filename).includes("probe/actions"))
+    const hit = entries.find(([, v]) => v.exportedName === exportedName && String(v.filename).includes(file))
     if (!hit) throw new Error(`action ${exportedName} not in manifest`)
     return hit[0]
   }
   // Calls an action exactly like React's client: encodeReply in, flight out.
-  async callAction(name, args, path = "/probe") {
+  async callAction(name, args, path = "/probe", file = `${path.slice(1)}/actions`) {
     const body = await flight.encodeReply(args)
     const response = await nativeFetch(this.base + path, {
       method: "POST",
       redirect: "manual",
       headers: {
-        "Next-Action": this.actionId(name),
+        "Next-Action": this.actionId(name, file),
         Accept: "text/x-component",
         ...(typeof body === "string" ? { "Content-Type": "text/plain;charset=UTF-8" } : {}),
       },
@@ -171,6 +171,41 @@ const run = (bin, args, env) =>
   })
 
 // ---- event helpers ----
+const waitFor = async (predicate, ms) => {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    if (predicate()) return true
+    await wait(50)
+  }
+  return predicate()
+}
+
+// Reads an SSE response in the background and collects each `data:` payload.
+const openSse = async (url) => {
+  const controller = new AbortController()
+  const deadline = setTimeout(() => controller.abort(new Error(`no SSE headers from ${url} in 10s`)), 10_000)
+  const response = await nativeFetch(url, { signal: controller.signal }).finally(() => clearTimeout(deadline))
+  const messages = []
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  const done = (async () => {
+    let buffer = ""
+    try {
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) return
+        buffer += value
+        let at
+        while ((at = buffer.indexOf("\n\n")) >= 0) {
+          const chunk = buffer.slice(0, at)
+          buffer = buffer.slice(at + 2)
+          if (chunk.startsWith("data: ")) messages.push(JSON.parse(chunk.slice(6)))
+        }
+      }
+    } catch {}
+  })()
+  return { response, messages, close: () => controller.abort(), done }
+}
+
 const between = (events, from, to) => {
   const start = events.find((e) => e.ev === "mark" && e.label === from)?.t ?? 0
   const end = to ? events.find((e) => e.ev === "mark" && e.label === to)?.t ?? Infinity : Infinity
@@ -382,6 +417,44 @@ const prodScenario = async () => {
     ))
     check(scenario, "13", "50 concurrent requests read their own header", echoes.every(Boolean),
       `${echoes.filter(Boolean).length}/50`)
+
+    // [21] next-effect's job pipeline on seam: SSE stream, route and action submit
+    const sse = await openSse(server.base + "/api/jobs/stream")
+    check(scenario, "21", "job stream opens as text/event-stream",
+      sse.response.status === 200 && (sse.response.headers.get("content-type") ?? "").startsWith("text/event-stream"),
+      `${sse.response.status} ${sse.response.headers.get("content-type")}`)
+    const posted = await server.get("/api/jobs", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ type: "send-email" }),
+    })
+    const postedJob = await posted.json().catch(() => ({}))
+    const submitted = await server.callAction("submitJob", [{ type: "resize-image" }], "/jobs")
+    const actionJobId = submitted.value?._tag === "Success" ? submitted.value.value.id : undefined
+    check(scenario, "21", "a job submits through the route and through the action",
+      posted.status === 201 && typeof postedJob.id === "string" && typeof actionJobId === "string",
+      `route ${posted.status} action ${JSON.stringify(submitted.value ?? submitted.error?.message)}`)
+    const statusesOf = (id) => sse.messages.filter((m) => m.id === id).map((m) => m.status)
+    const finished = (id) => /completed|failed/.test(statusesOf(id).at(-1) ?? "")
+    await waitFor(() => finished(postedJob.id) && finished(actionJobId), 5000)
+    const flows = [postedJob.id, actionJobId].map((id) => statusesOf(id).join(">"))
+    check(scenario, "21", "the stream shows each job go queued, processing, then done",
+      flows.every((f) => /^queued>processing>(completed|failed)$/.test(f)), flows.join(" | "))
+    const badBody = await server.get("/api/jobs", { method: "POST", headers: { "content-type": "application/json" }, body: "{\"type\":\"fax\"}" })
+    const badAction = await server.callAction("submitJob", [{ type: "fax" }], "/jobs")
+    check(scenario, "21", "an unknown job type is refused by the route and the action",
+      badBody.status === 400 && badAction.value?._tag === "Failure" && badAction.value.error._tag === "InvalidInput",
+      `route ${badBody.status} action ${JSON.stringify(badAction.value)}`)
+    const burst = await Promise.all(Array.from({ length: 40 }, () =>
+      server.get("/api/jobs", { method: "POST", headers: { "content-type": "application/json" }, body: "{\"type\":\"generate-report\"}" })
+        .then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }))
+    ))
+    const accepted = burst.filter((r) => r.status === 201).length
+    const refused = burst.filter((r) => r.status === 503 && r.body._tag === "QueueFull").length
+    check(scenario, "21", "a full queue answers 503 QueueFull instead of growing",
+      accepted > 0 && refused > 0 && accepted + refused === 40, `accepted ${accepted} refused ${refused}`)
+    sse.close()
+    await sse.done
 
     // [17] HttpApi on the app services
     const api = await server.get("/v1/probe/hello")
