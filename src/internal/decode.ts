@@ -1,0 +1,127 @@
+/**
+ * Decoding untrusted input against a schema: route params, search params,
+ * action input and route bodies. See SPEC D3, D11 and D13.
+ *
+ * Each decoder is built once per entry point. A mismatch becomes a 404 for
+ * params, or an `InvalidInputFailure` with at most 100 issues for input.
+ * Input with more than 1,000 values reports only its first issue, so a
+ * hostile payload cannot stall the server collecting them.
+ */
+import { Effect, Exit, Result, Schema, SchemaIssue } from "effect"
+import type * as ActionResult from "../ActionResult.ts"
+import * as Nav from "../Nav.ts"
+import * as Runtime from "./runtime.ts"
+
+/** Any schema that decodes and encodes without services. */
+export type Codec = Schema.Constraint & {
+  readonly DecodingServices: never
+  readonly EncodingServices: never
+}
+
+/**
+ * Reads a schema from strings, the way URLs and forms carry values. A single
+ * value also fills an array field, since `?tag=a` and one checked box send no
+ * array. Plain data keeps the schema as written.
+ */
+const fromStrings = (schema: Codec): Codec => Schema.toCodecArrayFromSingle(Schema.toCodecStringTree(schema))
+
+/**
+ * Decodes params or searchParams, with a 404 on a mismatch. Built once per
+ * entry point. In dev the 404 first logs the schema issue, since a schema that
+ * doesn't fit the route would otherwise look like a missing page.
+ */
+export const paramsDecoder = (
+  schema: Codec | undefined,
+  what: "params" | "searchParams",
+): (raw: unknown) => Effect.Effect<unknown, Nav.Navigation> => {
+  if (schema === undefined) return Effect.succeed
+  const decode = Schema.decodeUnknownEffect(fromStrings(schema))
+  return (raw) =>
+    Effect.catch(decode(raw), (error) =>
+      Runtime.currentMode() === "production"
+        ? Nav.notFound
+        : Effect.andThen(
+          Effect.logWarning(`seam: the ${what} do not match the schema, so the response is a 404.\n${error.message}`),
+          Nav.notFound,
+        ))
+}
+
+/**
+ * A real FormData only. A client can send an object with `getAll` and
+ * `append` functions through React's reply format, so a shape check would let
+ * it reach FormData-only code.
+ */
+export const isFormData = (u: unknown): u is FormData => typeof FormData !== "undefined" && u instanceof FormData
+
+/** seam's own InvalidInput failure. Created and checked inside one module copy, so instanceof is safe. */
+export class InvalidInputFailure {
+  readonly _tag = "InvalidInput"
+  constructor(readonly issues: ReadonlyArray<ActionResult.Issue>) {}
+}
+
+const issueFormatter = SchemaIssue.makeFormatterStandardSchemaV1()
+
+/** Enough to fix a form, small enough that a hostile payload cannot inflate the reply. */
+const MAX_ISSUES = 100
+
+const toIssues = (error: Schema.SchemaError): ReadonlyArray<ActionResult.Issue> =>
+  issueFormatter(error.issue).issues.slice(0, MAX_ISSUES).map((issue) => ({
+    message: issue.message,
+    path: (issue.path ?? []).map((segment) => {
+      const key = typeof segment === "object" && segment !== null ? segment.key : segment
+      return typeof key === "number" ? key : String(key)
+    }),
+  }))
+
+/**
+ * Input with more values than this reports only its first issue. Collecting
+ * every issue costs time and memory per value, so a hostile payload of
+ * 500k bad items would otherwise stall the server on each request.
+ */
+const MAX_VALUES_FOR_ALL_ISSUES = 1000
+
+/** True when `raw` holds at most `limit` values. Stops counting at the limit. */
+const hasAtMostValues = (raw: unknown, limit: number): boolean => {
+  let budget = limit
+  const stack: Array<unknown> = [raw]
+  while (stack.length > 0) {
+    const value = stack.pop()
+    if (--budget < 0) return false
+    if (isFormData(value)) {
+      for (const _ of value.keys()) if (--budget < 0) return false
+    } else if (Array.isArray(value)) {
+      if (value.length > budget) return false
+      stack.push(...value)
+    } else if (typeof value === "object" && value !== null && !(value instanceof Blob)) {
+      const values = Object.values(value)
+      if (values.length > budget) return false
+      stack.push(...values)
+    }
+  }
+  return true
+}
+
+/**
+ * Decodes with one codec into `InvalidInputFailure` on a mismatch. Built once
+ * per entry point.
+ */
+const issueDecoder = (codec: Codec) => {
+  const first = Schema.decodeUnknownEffect(codec, { errors: "first" })
+  const all = Schema.decodeUnknownExit(codec, { errors: "all" })
+  return (raw: unknown): Effect.Effect<unknown, InvalidInputFailure> =>
+    Effect.mapError(first(raw), (error) => {
+      if (!hasAtMostValues(raw, MAX_VALUES_FOR_ALL_ISSUES)) return new InvalidInputFailure(toIssues(error))
+      const every = Exit.findError(all(raw))
+      return new InvalidInputFailure(toIssues(Result.isSuccess(every) ? every.success : error))
+    })
+}
+
+/** Decodes an action input or a route body: FormData from strings, anything else as written. */
+export const inputDecoder = (schema: Codec) => {
+  const data = issueDecoder(schema)
+  const form = issueDecoder(Schema.fromFormData(fromStrings(schema)))
+  return (raw: unknown): Effect.Effect<unknown, InvalidInputFailure> => (isFormData(raw) ? form : data)(raw)
+}
+
+/** Decodes a route's query from strings into `InvalidInputFailure` on a mismatch. */
+export const queryDecoder = (schema: Codec) => issueDecoder(fromStrings(schema))

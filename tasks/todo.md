@@ -83,7 +83,7 @@ Three independent reviews: modularity, simplification, quality. Each bug gets a 
 - [x] R4 Effect v4 built-ins: Service.use, Effect.failSync, Cause.findError, Effect.ignoreCause, Promise.finally.
 - [x] R6 Dead code: Runtime.currentSlot, the unused ER parameter. ActionResult.success and failure are public.
 - [x] R5 Named service sets per scope, shared Next export types, no Request and Cache type cycle.
-- [ ] R1 Input decoding moves to internal/decode.ts.
+- [x] R1 Input decoding moves to internal/decode.ts.
 - [ ] R2 Action failures become results inside the program.
 - [ ] R3 One runner for page, layout, component, fn and run. One D11 helper. One options-or-handler split.
 

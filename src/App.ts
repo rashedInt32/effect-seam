@@ -3,7 +3,7 @@
  *
  * @since 0.1.0
  */
-import { Cause, Context, Effect, Exit, type FileSystem, type Layer, type Path, Result, Schema, SchemaIssue } from "effect"
+import { Cause, Context, Effect, Exit, type FileSystem, type Layer, type Path, Schema } from "effect"
 import type { Etag, HttpPlatform, HttpRouter } from "effect/http"
 import type { ReactNode } from "react"
 import * as ActionResult from "./ActionResult.ts"
@@ -11,6 +11,7 @@ import { scheduleAfter } from "./After.ts"
 import { ActionResponse, CacheWriter, liveActionResponse, liveCacheWriter } from "./Cache.ts"
 import { mountApi, routeKey } from "./internal/api.ts"
 import * as Body from "./internal/body.ts"
+import * as Decode from "./internal/decode.ts"
 import { observe, parentFrom, whenTracing } from "./internal/observe.ts"
 import {
   findNavigation,
@@ -33,10 +34,7 @@ import { CookieWriter, liveCookieWriter, liveRequestContext, RequestContext } fr
  *
  * @since 0.1.0
  */
-export type Codec = Schema.Constraint & {
-  readonly DecodingServices: never
-  readonly EncodingServices: never
-}
+export type Codec = Decode.Codec
 
 /**
  * A `Schema.TaggedError` class, or any struct-backed schema with a `_tag`.
@@ -427,50 +425,15 @@ export interface App<R> {
 const toEffect = <Props, A, E, R>(handler: Handler<Props, A, E, R>, props: Props): Effect.Effect<A, E, R> =>
   Effect.isEffect(handler) ? handler : Effect.suspend(() => handler(props))
 
-/**
- * Reads a schema from strings, the way URLs and forms carry values. A single
- * value also fills an array field, since `?tag=a` and one checked box send no
- * array. Plain data keeps the schema as written.
- */
-const fromStrings = (schema: Codec): Codec => Schema.toCodecArrayFromSingle(Schema.toCodecStringTree(schema))
-
-/**
- * Decodes params or searchParams, with a 404 on a mismatch. Built once per
- * entry point. In dev the 404 first logs the schema issue, since a schema that
- * doesn't fit the route would otherwise look like a missing page.
- */
-const paramsDecoder = (
-  schema: Codec | undefined,
-  what: "params" | "searchParams",
-): (raw: unknown) => Effect.Effect<unknown, Nav.Navigation> => {
-  if (schema === undefined) return Effect.succeed
-  const decode = Schema.decodeUnknownEffect(fromStrings(schema))
-  return (raw) =>
-    Effect.catch(decode(raw), (error) =>
-      Runtime.currentMode() === "production"
-        ? Nav.notFound
-        : Effect.andThen(
-          Effect.logWarning(`seam: the ${what} do not match the schema, so the response is a 404.\n${error.message}`),
-          Nav.notFound,
-        ))
-}
-
-/**
- * A real FormData only. A client can send an object with `getAll` and
- * `append` functions through React's reply format, so a shape check would let
- * it reach FormData-only code.
- */
-const isFormData = (u: unknown): u is FormData => typeof FormData !== "undefined" && u instanceof FormData
-
 const pickInput = (args: ReadonlyArray<unknown>): unknown =>
-  args.length >= 2 && isFormData(args[1]) ? args[1] : args[0]
+  args.length >= 2 && Decode.isFormData(args[1]) ? args[1] : args[0]
 
 /**
  * A plain `<form action={action}>` post ignores the result, so in dev, say so
  * when that result is a Failure the user would never see.
  */
 const dropped = <F extends ActionResult.ActionResult<unknown, unknown>>(args: ReadonlyArray<unknown>, result: F): F => {
-  if (args.length === 1 && isFormData(args[0]) && Runtime.currentMode() === "development" && result._tag === "Failure") {
+  if (args.length === 1 && Decode.isFormData(args[0]) && Runtime.currentMode() === "development" && result._tag === "Failure") {
     const tag = (result.error as { readonly _tag?: unknown } | null)?._tag
     console.warn(
       `seam: a plain <form action> dropped a Failure (${String(tag)}). The browser never sees it. ` +
@@ -478,12 +441,6 @@ const dropped = <F extends ActionResult.ActionResult<unknown, unknown>>(args: Re
     )
   }
   return result
-}
-
-/** seam's own InvalidInput failure. Created and checked inside one module copy, so instanceof is safe. */
-class InvalidInputFailure {
-  readonly _tag = "InvalidInput"
-  constructor(readonly issues: ReadonlyArray<ActionResult.Issue>) {}
 }
 
 /** A route request whose query or body seam refused before the handler ran. Internal, like InvalidInputFailure. */
@@ -494,72 +451,8 @@ class RouteInputFailure {
 const invalidInputResponse = (issues: ReadonlyArray<ActionResult.Issue>): Response =>
   Response.json({ _tag: "InvalidInput", issues }, { status: 400 })
 
-const refuse = (failure: InvalidInputFailure): RouteInputFailure =>
+const refuse = (failure: Decode.InvalidInputFailure): RouteInputFailure =>
   new RouteInputFailure(invalidInputResponse(failure.issues))
-
-const issueFormatter = SchemaIssue.makeFormatterStandardSchemaV1()
-
-/** Enough to fix a form, small enough that a hostile payload cannot inflate the reply. */
-const MAX_ISSUES = 100
-
-const toIssues = (error: Schema.SchemaError): ReadonlyArray<ActionResult.Issue> =>
-  issueFormatter(error.issue).issues.slice(0, MAX_ISSUES).map((issue) => ({
-    message: issue.message,
-    path: (issue.path ?? []).map((segment) => {
-      const key = typeof segment === "object" && segment !== null ? segment.key : segment
-      return typeof key === "number" ? key : String(key)
-    }),
-  }))
-
-/**
- * Input with more values than this reports only its first issue. Collecting
- * every issue costs time and memory per value, so a hostile payload of
- * 500k bad items would otherwise stall the server on each request.
- */
-const MAX_VALUES_FOR_ALL_ISSUES = 1000
-
-/** True when `raw` holds at most `limit` values. Stops counting at the limit. */
-const hasAtMostValues = (raw: unknown, limit: number): boolean => {
-  let budget = limit
-  const stack: Array<unknown> = [raw]
-  while (stack.length > 0) {
-    const value = stack.pop()
-    if (--budget < 0) return false
-    if (isFormData(value)) {
-      for (const _ of value.keys()) if (--budget < 0) return false
-    } else if (Array.isArray(value)) {
-      if (value.length > budget) return false
-      stack.push(...value)
-    } else if (typeof value === "object" && value !== null && !(value instanceof Blob)) {
-      const values = Object.values(value)
-      if (values.length > budget) return false
-      stack.push(...values)
-    }
-  }
-  return true
-}
-
-/**
- * Decodes with one codec into `InvalidInputFailure` on a mismatch. Built once
- * per entry point.
- */
-const issueDecoder = (codec: Codec) => {
-  const first = Schema.decodeUnknownEffect(codec, { errors: "first" })
-  const all = Schema.decodeUnknownExit(codec, { errors: "all" })
-  return (raw: unknown): Effect.Effect<unknown, InvalidInputFailure> =>
-    Effect.mapError(first(raw), (error) => {
-      if (!hasAtMostValues(raw, MAX_VALUES_FOR_ALL_ISSUES)) return new InvalidInputFailure(toIssues(error))
-      const every = Exit.findError(all(raw))
-      return new InvalidInputFailure(toIssues(Result.isSuccess(every) ? every.success : error))
-    })
-}
-
-/** Decodes an action input or a route body: FormData from strings, anything else as written. */
-const inputDecoder = (schema: Codec) => {
-  const data = issueDecoder(schema)
-  const form = issueDecoder(Schema.fromFormData(fromStrings(schema)))
-  return (raw: unknown): Effect.Effect<unknown, InvalidInputFailure> => (isFormData(raw) ? form : data)(raw)
-}
 
 /**
  * The declared fields of a failure, read by key. A spread would miss
@@ -623,8 +516,8 @@ export const makeApp = <R>(key: string): App<R> => {
     const [options, handler] = maybeHandler === undefined
       ? [{} as PageOptions, optionsOrHandler as Handler<any, ReactNode, unknown, unknown>]
       : [optionsOrHandler as PageOptions, maybeHandler]
-    const decodeParams = paramsDecoder(options.params, "params")
-    const decodeSearch = paramsDecoder(options.searchParams, "searchParams")
+    const decodeParams = Decode.paramsDecoder(options.params, "params")
+    const decodeSearch = Decode.paramsDecoder(options.searchParams, "searchParams")
     return async (props: NextPageProps): Promise<ReactNode> => {
       const snap = snapshot()
       const rawParams = options.params === undefined ? undefined : await props.params
@@ -647,7 +540,7 @@ export const makeApp = <R>(key: string): App<R> => {
     const [options, handler] = maybeHandler === undefined
       ? [{} as LayoutOptions, optionsOrHandler as Handler<any, ReactNode, unknown, unknown>]
       : [optionsOrHandler as LayoutOptions, maybeHandler]
-    const decodeParams = paramsDecoder(options.params, "params")
+    const decodeParams = Decode.paramsDecoder(options.params, "params")
     const slots = (options.slots ?? []).filter((name) => name !== "params" && name !== "children")
     return async (props: NextLayoutProps): Promise<ReactNode> => {
       const snap = snapshot()
@@ -682,9 +575,9 @@ export const makeApp = <R>(key: string): App<R> => {
     /** Bad input and declared errors become a Failure value, so they are not reported. */
     const expected = (cause: Cause.Cause<unknown>): boolean => {
       const failed = firstFailure(cause)
-      return failed !== undefined && (failed.value instanceof InvalidInputFailure || matchDeclared(failed.value) !== undefined)
+      return failed !== undefined && (failed.value instanceof Decode.InvalidInputFailure || matchDeclared(failed.value) !== undefined)
     }
-    const decodeInput = options.input === undefined ? undefined : inputDecoder(options.input)
+    const decodeInput = options.input === undefined ? undefined : Decode.inputDecoder(options.input)
     return async (...args: ReadonlyArray<unknown>): Promise<ActionResult.ActionResult<unknown, unknown>> => {
       const snap = snapshot()
       const raw = pickInput(args)
@@ -718,7 +611,7 @@ export const makeApp = <R>(key: string): App<R> => {
       rethrowNextErrors(exit.cause)
       const failed = firstFailure(exit.cause)
       if (failed !== undefined) {
-        if (failed.value instanceof InvalidInputFailure) {
+        if (failed.value instanceof Decode.InvalidInputFailure) {
           return dropped(args, ActionResult.failure({ _tag: "InvalidInput", issues: failed.value.issues }))
         }
         const match = matchDeclared(failed.value)
@@ -743,9 +636,9 @@ export const makeApp = <R>(key: string): App<R> => {
     const isOptions = maybeHandler !== undefined
     const options = (isOptions ? optionsOrHandler : {}) as RouteOptions
     const handler = (isOptions ? maybeHandler : optionsOrHandler) as Effect.Effect<Response, unknown, unknown> | RouteFn
-    const decodeParams = paramsDecoder(options.params, "params")
-    const decodeSearch = options.searchParams === undefined ? undefined : issueDecoder(fromStrings(options.searchParams))
-    const decodeBody = options.body === undefined ? undefined : inputDecoder(options.body)
+    const decodeParams = Decode.paramsDecoder(options.params, "params")
+    const decodeSearch = options.searchParams === undefined ? undefined : Decode.queryDecoder(options.searchParams)
+    const decodeBody = options.body === undefined ? undefined : Decode.inputDecoder(options.body)
     const maxBodySize = options.maxBodySize ?? Body.DEFAULT_MAX_BODY_SIZE
     // NaN passes every size check, so a cap read from an unset env var would turn the cap off.
     if (typeof maxBodySize !== "number" || !Number.isFinite(maxBodySize) || maxBodySize < 0) {
@@ -857,8 +750,8 @@ export const makeApp = <R>(key: string): App<R> => {
     }
     const options = optionsOrHandler
     const handler = maybeHandler!
-    const decodeParams = paramsDecoder(options.params, "params")
-    const decodeSearch = paramsDecoder(options.searchParams, "searchParams")
+    const decodeParams = Decode.paramsDecoder(options.params, "params")
+    const decodeSearch = Decode.paramsDecoder(options.searchParams, "searchParams")
     return async (props: NextFnProps, ...rest: ReadonlyArray<unknown>): Promise<unknown> => {
       const snap = snapshot()
       const rawParams = options.params === undefined ? undefined : await props.params
