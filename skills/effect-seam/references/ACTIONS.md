@@ -127,7 +127,6 @@ export function JobForm() {
 
 import { Nav, Seam } from "effect-seam"
 import { Effect, Schema } from "effect"
-import { revalidatePath } from "next/cache"
 import { App } from "@/lib/app"
 import { Jobs } from "@/lib/jobs"
 
@@ -138,8 +137,14 @@ export const archiveJob = App.action(
     yield* jobs.archive(id)
     yield* Seam.setCookie("last-archived", id, { httpOnly: true, sameSite: "lax" })
     yield* Seam.deleteCookie("draft", { path: "/jobs" }) // the path it was set with
-    yield* Effect.sync(() => revalidatePath("/jobs"))
+    yield* Seam.revalidatePath("/jobs")
     return yield* Nav.redirect("/jobs")
   }),
 )
 ```
+
+Cache invalidation is typed by where Next.js allows it:
+
+- `Seam.revalidatePath(path, type?)` and `Seam.revalidateTag(tag, profile = "max")` need `CacheWriter`: actions and routes.
+- `Seam.updateTag(tag)` and `Seam.refresh` need `ActionResponse`: actions only. Use `updateTag` for read-your-own-writes after a mutation.
+- Never import them from `next/cache` inside an Effect. The seam versions run in the request's context, and `SeamTest` records them in `outcome.cache`.

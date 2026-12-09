@@ -44,17 +44,30 @@ Both need `CookieWriter`, which only actions and route handlers provide.
 
 `deleteCookie` options: `path`, `domain`. Pass the ones the cookie was set with.
 
+### Refreshing cached data
+
+| Name | Type |
+| --- | --- |
+| `Seam.revalidatePath(path, type?)` | `Effect<void, never, CacheWriter>` |
+| `Seam.revalidateTag(tag, profile = "max")` | `Effect<void, never, CacheWriter>` |
+| `Seam.updateTag(tag)` | `Effect<void, never, ActionResponse>` |
+| `Seam.refresh` | `Effect<void, never, ActionResponse>` |
+
+Actions provide both services. Routes provide `CacheWriter` only. Pages provide neither.
+
 ### Services
 
 - `Seam.RequestContext` reads the request.
 - `Seam.CookieWriter` writes response cookies.
+- `Seam.CacheWriter` invalidates cached data. Actions and routes provide it.
+- `Seam.ActionResponse` shapes an action's response, for `updateTag` and `refresh`. Only actions provide it.
 - `Seam.ErrorReporter` receives each failure nobody handled, as `{ entry, cause }`. Provide it in the app layer. The default does nothing.
 
 Name them in a service method's requirements when that method needs the request.
 
 ### `Seam.testLayer(init?)`
 
-A `Layer<RequestContext | CookieWriter>` built from plain values, for unit tests. `init` takes `headers` and `cookies`.
+A `Layer<RequestContext | CookieWriter | CacheWriter | ActionResponse>` built from plain values, for unit tests. The cache services do nothing. `init` takes `headers` and `cookies`.
 
 ## App
 
@@ -64,8 +77,8 @@ A `Layer<RequestContext | CookieWriter>` built from plain values, for unit tests
 | --- | --- | --- |
 | `App.page(options?, handler)` | default export for `page.tsx` | `R`, `RequestContext` |
 | `App.layout(options?, handler)` | default export for `layout.tsx` | `R`, `RequestContext` |
-| `App.action(options?, handler)` | a server action | `R`, `RequestContext`, `CookieWriter` |
-| `App.route(options?, handler)` | a `GET`, `POST`... export | `R`, `RequestContext`, `CookieWriter` |
+| `App.action(options?, handler)` | a server action | `R`, `RequestContext`, `CookieWriter`, `CacheWriter`, `ActionResponse` |
+| `App.route(options?, handler)` | a `GET`, `POST`... export | `R`, `RequestContext`, `CookieWriter`, `CacheWriter` |
 | `App.api(routesLayer)` | `{ GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS }` | `R` |
 | `App.component(handler)` | an async server component | `R`, `RequestContext` |
 | `App.fn(handler)` | an async function with the same arguments | `R`, `RequestContext` |

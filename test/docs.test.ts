@@ -131,6 +131,21 @@ const snippets = () => {
   void GET
   void LIST
 
+  // ACTIONS.md: after a mutation, with typed cache invalidation.
+  const archiveJob = App.action(
+    { input: Schema.Struct({ id: Schema.String }) },
+    Effect.fn("archiveJob")(function*({ id }) {
+      const jobs = yield* Jobs
+      yield* jobs.find(id)
+      yield* Seam.setCookie("last-archived", id, { httpOnly: true, sameSite: "lax" })
+      yield* Seam.deleteCookie("draft", { path: "/jobs" })
+      yield* Seam.revalidatePath("/jobs")
+      yield* Seam.updateTag("jobs")
+      return yield* Nav.redirect("/jobs")
+    }),
+  )
+  void archiveJob
+
   // PAGES.md: params plus searchParams.
   App.page(
     {

@@ -31,6 +31,10 @@
     "#next/headers": {
       "react-server": "next/headers",
       "default": "next/headers.js"
+    },
+    "#next/cache": {
+      "react-server": "next/cache",
+      "default": "next/cache.js"
     }
   },
   "files": [

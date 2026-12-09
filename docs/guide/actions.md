@@ -99,7 +99,22 @@ The `archiveJob` action above shows the usual steps:
 1. Check the session, and redirect to `/login` without one.
 2. Do the work through a service.
 3. Write a cookie with `Seam.setCookie`.
-4. Revalidate with `revalidatePath`, wrapped in `Effect.sync`.
+4. Revalidate with `Seam.revalidatePath`.
 5. Redirect with `Nav.redirect`.
 
 `Nav.redirect` has the type `Effect<never, Navigation>`, so `return yield*` it.
+
+## Refreshing cached data
+
+seam wraps Next.js's cache functions as Effects. The compiler checks where each one may run:
+
+| Effect | Does | Works in |
+| --- | --- | --- |
+| `Seam.revalidatePath(path, type?)` | marks a path's data stale | actions, routes |
+| `Seam.revalidateTag(tag, profile?)` | marks tagged data stale. The profile defaults to `"max"` | actions, routes |
+| `Seam.updateTag(tag)` | expires tagged data at once, so this response shows the change | actions |
+| `Seam.refresh` | reruns the page's dynamic work in this response | actions |
+
+Calling `updateTag` in a route, or any of them in a page, is a compile error. Next.js would throw at runtime.
+
+After a mutation, use `updateTag` when the user must see their own change at once. Use `revalidateTag` with `"max"` when a short delay is fine.

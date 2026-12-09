@@ -30,3 +30,6 @@ export const thrown = async (f: () => Promise<unknown>): Promise<unknown> => {
 
 export const digestOf = (error: unknown): string =>
   typeof error === "object" && error !== null && "digest" in error ? String(error.digest) : "<no digest>"
+
+/** Every call the mocked next/cache received, oldest first. */
+export const cacheCalls: Array<ReadonlyArray<unknown>> = []

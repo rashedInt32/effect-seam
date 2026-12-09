@@ -21,6 +21,16 @@ export type {
   RawParams,
   RouteContext,
 } from "./App.ts"
+export {
+  ActionResponse,
+  type CacheCall,
+  CacheWriter,
+  refresh,
+  type RevalidateProfile,
+  revalidatePath,
+  revalidateTag,
+  updateTag,
+} from "./Cache.ts"
 export { type Entry, type ErrorReport, ErrorReporter } from "./ErrorReporter.ts"
 export {
   cookie,

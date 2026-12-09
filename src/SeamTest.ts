@@ -16,7 +16,7 @@
 import type { ReactNode } from "react"
 import type * as ActionResult from "./ActionResult.ts"
 import type { Action } from "./App.ts"
-import { isTestNavigation, testRequests } from "./internal/testStore.ts"
+import { type CacheCall, isTestNavigation, testRequests } from "./internal/testStore.ts"
 import type { Navigation } from "./Nav.ts"
 
 /**
@@ -60,7 +60,11 @@ export type PageOutcome = Rendered | Navigated
  */
 export type ActionOutcome<A, E> =
   & ({ readonly _tag: "Result"; readonly result: ActionResult.ActionResult<A, E> } | Navigated)
-  & { readonly cookies: Readonly<Record<string, string>> }
+  & {
+    readonly cookies: Readonly<Record<string, string>>
+    /** The cache calls the action made, in order, such as `updateTag`. */
+    readonly cache: ReadonlyArray<CacheCall>
+  }
 
 /**
  * The route's response, plus the cookie jar after it ran.
@@ -70,6 +74,8 @@ export type ActionOutcome<A, E> =
 export interface RouteOutcome {
   readonly response: Response
   readonly cookies: Readonly<Record<string, string>>
+  /** The cache calls the route made, in order, such as `revalidateTag`. */
+  readonly cache: ReadonlyArray<CacheCall>
 }
 
 type PageExport = (props: { readonly params: Promise<unknown>; readonly searchParams: Promise<unknown> }) => Promise<ReactNode>
@@ -85,8 +91,9 @@ type Params = Readonly<Record<string, string | ReadonlyArray<string> | undefined
 
 const within = <T>(headers: Headers, init: RequestInit, f: () => Promise<T>) => {
   const jar = new Map(Object.entries(init.cookies ?? {}))
-  const run = testRequests.run({ headers, jar }, f)
-  return { run, cookies: () => Object.fromEntries(jar) }
+  const cache: Array<CacheCall> = []
+  const run = testRequests.run({ headers, jar, cache }, f)
+  return { run, cookies: () => Object.fromEntries(jar), cache }
 }
 
 const rendered = async (run: Promise<ReactNode>): Promise<PageOutcome> => {
@@ -152,12 +159,12 @@ export const action = async <In, A, E>(
   init: RequestInit = {},
 ): Promise<ActionOutcome<A, E>> => {
   const call = act as unknown as (input: unknown) => Promise<ActionResult.ActionResult<A, E>>
-  const { run, cookies } = within(new Headers(init.headers), init, () => call(input))
+  const { run, cookies, cache } = within(new Headers(init.headers), init, () => call(input))
   try {
     const result = await run
-    return { _tag: "Result", result, cookies: cookies() }
+    return { _tag: "Result", result, cookies: cookies(), cache }
   } catch (error) {
-    if (isTestNavigation(error)) return { _tag: "Navigated", navigation: error.navigation, cookies: cookies() }
+    if (isTestNavigation(error)) return { _tag: "Navigated", navigation: error.navigation, cookies: cookies(), cache }
     throw error
   }
 }
@@ -176,7 +183,7 @@ export const route = async (
   const req = typeof request === "string" ? new Request(request) : request
   const headers = new Headers(req.headers)
   new Headers(init.headers).forEach((value, name) => headers.set(name, value))
-  const { run, cookies } = within(headers, init, () => handler(req, { params: Promise.resolve(init.params ?? {}) }))
+  const { run, cookies, cache } = within(headers, init, () => handler(req, { params: Promise.resolve(init.params ?? {}) }))
   const response = await run
-  return { response, cookies: cookies() }
+  return { response, cookies: cookies(), cache }
 }

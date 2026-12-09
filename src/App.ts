@@ -7,6 +7,7 @@ import { Cause, Effect, Exit, type FileSystem, type Layer, type Path, Predicate,
 import type { Etag, HttpPlatform, HttpRouter } from "effect/http"
 import type { ReactNode } from "react"
 import * as ActionResult from "./ActionResult.ts"
+import { ActionResponse, CacheWriter, liveActionResponse, liveCacheWriter } from "./Cache.ts"
 import { mountApi, routeKey } from "./internal/api.ts"
 import * as Body from "./internal/body.ts"
 import { observe, parentFrom, whenTracing } from "./internal/observe.ts"
@@ -281,10 +282,10 @@ export interface App<R, ER> {
    *   }))
    */
   readonly action: {
-    <A, E, R2 extends R | RequestContext | CookieWriter>(
+    <A, E, R2 extends R | RequestContext | CookieWriter | CacheWriter | ActionResponse>(
       handler: Handler<void, A, E, R2>,
     ): Action<void, A, never>
-    <const O extends ActionOptions, A, E, R2 extends R | RequestContext | CookieWriter>(
+    <const O extends ActionOptions, A, E, R2 extends R | RequestContext | CookieWriter | CacheWriter | ActionResponse>(
       options: O,
       handler: Handler<InputOf<O>, ReturnOf<O, A>, E, R2>,
     ): Action<InputEncodedOf<O>, ValueOf<O, A>, ErrorOf<O>>
@@ -295,12 +296,12 @@ export interface App<R, ER> {
    * The request's abort signal interrupts the Effect.
    */
   readonly route: {
-    <E, R2 extends R | RequestContext | CookieWriter>(
+    <E, R2 extends R | RequestContext | CookieWriter | CacheWriter>(
       handler:
         | Effect.Effect<Response, E, R2>
         | ((request: Request, context: RouteContext<RawParams>) => Effect.Effect<Response, E, R2>),
     ): (request: Request, context: NextRouteContext) => Promise<Response>
-    <const O extends RouteOptions, E, R2 extends R | RequestContext | CookieWriter>(
+    <const O extends RouteOptions, E, R2 extends R | RequestContext | CookieWriter | CacheWriter>(
       options: O,
       handler:
         | Effect.Effect<Response, E, R2>
@@ -611,6 +612,8 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
       ).pipe(
         Effect.provideService(RequestContext, liveRequestContext(snap)),
         Effect.provideService(CookieWriter, liveCookieWriter(snap)),
+        Effect.provideService(CacheWriter, liveCacheWriter(snap)),
+        Effect.provideService(ActionResponse, liveActionResponse(snap)),
       )
       const exit = await runExit(key, program)
       if (Exit.isSuccess(exit)) return ActionResult.success(exit.value)
@@ -695,6 +698,7 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
         }),
         Effect.provideService(RequestContext, liveRequestContext(snap)),
         Effect.provideService(CookieWriter, liveCookieWriter(snap)),
+        Effect.provideService(CacheWriter, liveCacheWriter(snap)),
       )
       const exit = await Runtime.withSlot(key, async (slot, runtime) => {
         const exit = await runtime.runPromiseExit(program as Effect.Effect<Response, unknown, unknown>, {

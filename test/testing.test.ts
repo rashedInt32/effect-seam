@@ -82,7 +82,7 @@ describe("SeamTest.action", () => {
         return input.count
       }))
     const outcome = await SeamTest.action(create, { count: 2 }, { cookies: { draft: "x", keep: "y" } })
-    expect(outcome).toEqual({ _tag: "Result", result: ActionResult.success(2), cookies: { keep: "y", last: "2" } })
+    expect(outcome).toEqual({ _tag: "Result", result: ActionResult.success(2), cookies: { keep: "y", last: "2" }, cache: [] })
   })
 
   it("decodes a FormData like a form post", async () => {

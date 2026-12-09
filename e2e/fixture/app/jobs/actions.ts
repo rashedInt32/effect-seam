@@ -1,5 +1,6 @@
 "use server"
 
+import { Seam } from "effect-seam"
 import { Effect } from "effect"
 import { App } from "@/lib/app"
 import { NewJob } from "@/lib/job"
@@ -12,6 +13,8 @@ export const submitJob = App.action(
   Effect.fn("submitJob")(function*({ type }) {
     const jobs = yield* Jobs
     const job = yield* jobs.submit(type)
+    // Resolves next/cache through seam's #next/cache map in a real action.
+    yield* Seam.revalidatePath("/jobs")
     return { id: job.id, type: job.type }
   }),
 )

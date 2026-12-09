@@ -14,6 +14,7 @@ import { Context, Effect, Layer } from "effect"
 // `react-server` condition and get the bare specifier, which Next aliases per
 // layer. Node and vitest get the `.js` file, which plain ESM can resolve.
 import { cookies as nextCookies, headers as nextHeaders } from "#next/headers"
+import { ActionResponse, CacheWriter } from "./Cache.ts"
 import { testRequests } from "./internal/testStore.ts"
 
 /**
@@ -203,14 +204,15 @@ export const liveCookieWriter = (snap: Snapshot): CookieWriter["Service"] =>
 
 /**
  * Request services built from plain values, for unit tests without Next.js.
- * Cookie writes update the same jar, so later `cookie` reads see them.
+ * Cookie writes update the same jar, so later `cookie` reads see them. The
+ * cache services do nothing. Use `SeamTest` to see which cache calls ran.
  *
  * @since 0.1.0
  */
 export const testLayer = (init: {
   readonly headers?: Record<string, string> | Headers
   readonly cookies?: Record<string, string>
-} = {}): Layer.Layer<RequestContext | CookieWriter> => {
+} = {}): Layer.Layer<RequestContext | CookieWriter | CacheWriter | ActionResponse> => {
   const requestHeaders = new Headers(init.headers)
   const jar = new Map(Object.entries(init.cookies ?? {}))
   return Layer.mergeAll(
@@ -234,5 +236,7 @@ export const testLayer = (init: {
           }),
       }),
     ),
+    Layer.succeed(CacheWriter, CacheWriter.of({ revalidatePath: () => Effect.void, revalidateTag: () => Effect.void })),
+    Layer.succeed(ActionResponse, ActionResponse.of({ updateTag: () => Effect.void, refresh: Effect.void })),
   )
 }

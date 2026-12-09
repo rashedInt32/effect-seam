@@ -3,7 +3,6 @@
 
 import { Nav, Seam } from "effect-seam"
 import { Effect, Schema } from "effect"
-import { revalidatePath } from "next/cache"
 import { App } from "@/lib/app"
 import { Jobs } from "@/lib/jobs"
 import { NewJob, QueueFull } from "@/lib/jobs/schema"
@@ -34,7 +33,7 @@ export const archiveJob = App.action(
       secure: true,
       sameSite: "lax",
     })
-    yield* Effect.sync(() => revalidatePath("/jobs"))
+    yield* Seam.revalidatePath("/jobs")
     return yield* Nav.redirect("/jobs")
   }),
 )

@@ -184,11 +184,12 @@ client-safe `ActionResult` helpers and types and never imports `next/headers`.
 Effect, Next and React are peers. There are no runtime dependencies.
 
 **D9. Next imports go through a conditional `#next` map.** Added during T10.
-`package.json` maps `#next/navigation` and `#next/headers`. Next's server
-bundles match `react-server` and get the bare specifier, which Next aliases per
-layer. Node and vitest get the `.js` file, which plain ESM resolves. Without
-this, a user's vitest test that imports seam fails to load. Verified with
-Turbopack dev and prod, webpack prod, Node and vitest.
+`package.json` maps `#next/navigation`, `#next/headers` and, since V1.1,
+`#next/cache`. Next's server bundles match `react-server` and get the bare
+specifier, which Next aliases per layer. Node and vitest get the `.js` file,
+which plain ESM resolves. Without this, a user's vitest test that imports seam
+fails to load. Verified with Turbopack dev and prod, webpack prod, Node and
+vitest.
 
 **D10. Route exports take a required context.** Added during T9. Next's
 generated route types check the second argument against
@@ -232,11 +233,19 @@ read and write the store instead of `next/headers`, and `navigate` throws a
 marker that `SeamTest` returns as a `Navigated` value. Outside it, nothing
 changes but one store lookup per request read.
 
+**D16. Cache invalidation is typed by scope.** Added in V1.1. Next allows
+`revalidatePath` and `revalidateTag` in actions and route handlers, and
+`updateTag` and `refresh` in actions only. Two services carry those scopes:
+`CacheWriter` for actions and routes, `ActionResponse` for actions. Pages get
+neither, so a call during render is a compile error, not a runtime throw. Each
+call runs in the request's AsyncLocalStorage snapshot, through `#next/cache`
+(see D9). `revalidateTag` defaults its profile to `"max"`, as Next recommends.
+
 ## API
 
 Names below are the V1 contract. The Success Criteria define the behavior. V1.1
 adds the options in D11 to D13, `Seam.ErrorReporter` in D14 and
-`effect-seam/testing` in D15.
+`effect-seam/testing` in D15, and cache helpers in D16.
 
 ```ts
 // lib/app.ts: one per app

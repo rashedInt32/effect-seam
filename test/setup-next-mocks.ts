@@ -1,5 +1,5 @@
 import { vi } from "vitest"
-import { cookieDeletes, requestStore } from "./helpers.ts"
+import { cacheCalls, cookieDeletes, requestStore } from "./helpers.ts"
 
 process.env.__NEXT_EXPERIMENTAL_AUTH_INTERRUPTS = "true"
 
@@ -26,5 +26,19 @@ vi.mock("next/headers", () => {
         },
       }
     },
+  }
+})
+
+// next/cache records each call, and like the real one needs a request.
+vi.mock("next/cache", () => {
+  const call = (name: string) => (...args: ReadonlyArray<unknown>) => {
+    if (requestStore.getStore() === undefined) throw new Error(`${name}() called outside a request`)
+    cacheCalls.push([name, ...args])
+  }
+  return {
+    revalidatePath: call("revalidatePath"),
+    revalidateTag: call("revalidateTag"),
+    updateTag: call("updateTag"),
+    refresh: call("refresh"),
   }
 })

@@ -7,9 +7,17 @@
 import { AsyncLocalStorage } from "node:async_hooks"
 import type { Navigation } from "../Nav.ts"
 
+/** One cache call `SeamTest` recorded instead of sending to Next.js. */
+export type CacheCall =
+  | { readonly _tag: "revalidatePath"; readonly path: string; readonly type?: "page" | "layout" }
+  | { readonly _tag: "revalidateTag"; readonly tag: string; readonly profile: string | { readonly expire?: number } }
+  | { readonly _tag: "updateTag"; readonly tag: string }
+  | { readonly _tag: "refresh" }
+
 export interface TestRequest {
   readonly headers: Headers
   readonly jar: Map<string, string>
+  readonly cache: Array<CacheCall>
 }
 
 const STORE = Symbol.for("effect-seam/test-request")
