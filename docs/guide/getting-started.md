@@ -4,10 +4,6 @@ This page takes you from an existing Next.js app to a working seam page in four 
 
 ## 1. Install
 
-::: warning Not on npm yet
-I haven't published seam yet. The command below works once I do.
-:::
-
 ```sh
 npm install effect-seam effect
 ```

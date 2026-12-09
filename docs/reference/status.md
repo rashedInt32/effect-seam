@@ -2,7 +2,7 @@
 
 ## Version
 
-seam 0.1, with the 0.2 features on top. I haven't published any version to npm yet.
+seam 0.1, with the 0.2 features on top.
 
 ## New since 0.1
 

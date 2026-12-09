@@ -27,8 +27,6 @@ Effect 4 has no Next.js adapter yet, so I wrote one. seam owns the runtime, prov
 
 ## Install
 
-Not on npm yet.
-
 ```sh
 npm install effect-seam effect next react react-dom
 ```
