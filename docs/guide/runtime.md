@@ -1,0 +1,63 @@
+# The app runtime
+
+## One runtime per app
+
+`Seam.make(layer)` registers the layer and returns `App`. Call it once, at module scope, in the module every entry point imports.
+
+seam owns the runtime. Your app code never calls `ManagedRuntime.make`, `Effect.runPromise` or `Effect.runFork` at module scope. It never stores a runtime on `globalThis`.
+
+The layer must be fully provided: `Layer<R, E, never>`.
+
+## Lifecycle
+
+### In production
+
+- The layer builds on the first request that needs it.
+- One runtime serves the process until shutdown.
+- If the build fails, say because the database is briefly down, that request fails. The next request builds again.
+
+### In `next dev`
+
+- Each edit to a service evaluates your app module again and installs a fresh runtime.
+- New requests use the new runtime.
+- The old one finishes its open requests, then disposes. That runs its finalizers, so workers stop and pools close.
+- A streaming response holds its runtime until the body ends. An edit never cuts a live stream.
+- A page-only edit keeps the existing runtime.
+- An edit to only the [`App.api`](./http-api) routes module keeps the runtime and builds a fresh API handler.
+
+Two quirks are worth knowing:
+
+- **Turbopack can build the layer twice after an edit.** It keeps two module graphs. Webpack builds once. Keep layer construction cheap and safe to repeat.
+- **In-memory state can reset once after `next dev` starts,** even with no edit. The first request in each module graph installs a runtime. Keep state you care about outside the process.
+
+## Build time
+
+`next build` prerenders static pages. That runs their Effects and builds the layer inside the build workers. `generateStaticParams` and static metadata do the same.
+
+If your layer needs runtime-only resources, mark those pages `export const dynamic = "force-dynamic"`, or read request data in them.
+
+## Background work
+
+Start long-lived work inside the layer, scoped to the runtime. The `Jobs` service does this with its worker:
+
+```ts
+yield* Effect.gen(function*() {
+  const job = yield* Queue.take(queue)
+  yield* save({ ...job, status: "processing" })
+  yield* Effect.sleep("1 second")
+  yield* save({ ...job, status: "done" })
+}).pipe(Effect.forever, Effect.forkScoped)
+```
+
+- `Effect.forkScoped` ties the worker to the runtime. A dev reload or shutdown interrupts it.
+- Open connections and pools with `Effect.acquireRelease` in the layer, so disposal closes them.
+- Handlers hand work to such services, for example by offering to a queue. They don't fork fibers of their own. A handler's fibers end with its request.
+
+## Several apps in one process
+
+One app needs no key. Two apps each need their own:
+
+```ts
+export const App = Seam.make(AppLive)
+export const Admin = Seam.make(AdminLive, { key: "admin" })
+```

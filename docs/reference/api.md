@@ -1,0 +1,136 @@
+# API
+
+seam has two entry points.
+
+```ts
+// server code: pages, layouts, actions, routes, lib/
+import { ActionResult, Form, Nav, Seam } from "effect-seam"
+
+// client components
+import { ActionResult, Form } from "effect-seam/client"
+```
+
+## Seam
+
+### `Seam.make(layer, options?)`
+
+Creates the app from a fully provided layer, `Layer<R, E, never>`. Returns `App`. Call it once, at module scope.
+
+| Option | Default | Use |
+| --- | --- | --- |
+| `key` | `"app"` | Only when one process runs more than one seam app |
+
+### Reading the request
+
+All need `RequestContext`, which every seam handler provides.
+
+| Name | Type |
+| --- | --- |
+| `Seam.header(name)` | `Effect<string \| undefined, never, RequestContext>` |
+| `Seam.headers` | `Effect<ReadonlyHeaders, never, RequestContext>` |
+| `Seam.cookie(name)` | `Effect<string \| undefined, never, RequestContext>` |
+| `Seam.cookies` | `Effect<ReadonlyArray<{ name, value }>, never, RequestContext>` |
+
+### Writing cookies
+
+Both need `CookieWriter`, which only actions and route handlers provide.
+
+| Name | Type |
+| --- | --- |
+| `Seam.setCookie(name, value, options?)` | `Effect<void, never, CookieWriter>` |
+| `Seam.deleteCookie(name, options?)` | `Effect<void, never, CookieWriter>` |
+
+`setCookie` options: `path`, `domain`, `maxAge`, `expires`, `httpOnly`, `secure`, `sameSite`, `priority`, `partitioned`.
+
+`deleteCookie` options: `path`, `domain`. Pass the ones the cookie was set with.
+
+### Services
+
+- `Seam.RequestContext` reads the request.
+- `Seam.CookieWriter` writes response cookies.
+
+Name them in a service method's requirements when that method needs the request.
+
+### `Seam.testLayer(init?)`
+
+A `Layer<RequestContext | CookieWriter>` built from plain values, for unit tests. `init` takes `headers` and `cookies`.
+
+## App
+
+`App<R, E>` is what `Seam.make` returns. `R` is what your layer provides.
+
+| Method | Returns | Handler may use |
+| --- | --- | --- |
+| `App.page(options?, handler)` | default export for `page.tsx` | `R`, `RequestContext` |
+| `App.layout(options?, handler)` | default export for `layout.tsx` | `R`, `RequestContext` |
+| `App.action(options?, handler)` | a server action | `R`, `RequestContext`, `CookieWriter` |
+| `App.route(options?, handler)` | a `GET`, `POST`... export | `R`, `RequestContext`, `CookieWriter` |
+| `App.api(routesLayer)` | `{ GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS }` | `R` |
+| `App.fn(handler)` | an async function with the same arguments | `R`, `RequestContext` |
+| `App.run(effect)` | `Promise<A>` | `R`, `RequestContext` |
+| `App.key` | the registry key | |
+
+A handler is an Effect, or a function from props to an Effect.
+
+### Page options
+
+| Option | Decodes |
+| --- | --- |
+| `params` | route segments. A failure is a 404 |
+| `searchParams` | the query string. A failure is a 404. Makes the page dynamic |
+
+Props: `{ params, searchParams }`. Layouts take only `params`, and get `{ params, children }`.
+
+### Action options
+
+| Option | Does |
+| --- | --- |
+| `input` | decodes the argument, from data or `FormData`. A failure returns `InvalidInput` |
+| `errors` | the `Schema.TaggedError` classes the browser gets as values |
+| `output` | encodes the success value before it reaches the browser |
+
+The action resolves to `ActionResult<A, E>`. Undeclared failures throw.
+
+### Route options
+
+| Option | Decodes |
+| --- | --- |
+| `params` | route segments. A failure answers 404 |
+
+The handler is an Effect, or `(request, { params }) => Effect`, and it returns a `Response`.
+
+## Nav
+
+| Name | Type | Result |
+| --- | --- | --- |
+| `Nav.redirect(url, { replace? })` | `Effect<never, Navigation>` | 307 |
+| `Nav.permanentRedirect(url, { replace? })` | `Effect<never, Navigation>` | 308 |
+| `Nav.notFound` | `Effect<never, Navigation>` | 404 |
+| `Nav.forbidden` | `Effect<never, Navigation>` | 403 |
+| `Nav.unauthorized` | `Effect<never, Navigation>` | 401 |
+| `Nav.isNavigation(u)` | `u is Navigation` | |
+
+`Nav.forbidden` and `Nav.unauthorized` need `experimental: { authInterrupts: true }` in `next.config`.
+
+## ActionResult
+
+Import from `effect-seam/client` in client components.
+
+| Name | What |
+| --- | --- |
+| `ActionResult.initial` | the `Idle` state, for `useActionState` |
+| `ActionResult.isSuccess(state)` | narrows to `{ _tag: "Success", value }` |
+| `ActionResult.isFailure(state)` | narrows to `{ _tag: "Failure", error }` |
+| `ActionResult.isIdle(state)` | narrows to `{ _tag: "Idle" }` |
+| `ActionResult.isInvalidInput(error)` | narrows an error to `InvalidInput` |
+| `ActionResult.fieldErrors(state)` | messages keyed by form field name. Form-level issues use `""` |
+| `ActionResult.match(state, { onIdle, onSuccess, onFailure })` | folds a state into one value |
+| `ActionResult.Of<typeof action>` | the result type of an action |
+
+`InvalidInput` is `{ _tag: "InvalidInput", issues }`. Each issue is `{ path, message }`.
+
+## Form
+
+| Name | What |
+| --- | --- |
+| `Form.File` | a schema for a `File` field in form data. Use it instead of `Schema.File` |

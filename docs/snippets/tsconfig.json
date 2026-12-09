@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "effect-seam": ["../../src/index.ts"],
+      "effect-seam/client": ["../../src/client.ts"],
+      "@/*": ["./*"]
+    }
+  },
+  "include": ["."]
+}

@@ -1,0 +1,7 @@
+/*
+ * Room for 80-column code samples. [class] matches the specificity of
+ * VitePress's scoped rule, and this file loads after it.
+ */
+.VPDoc.has-aside .content-container[class] {
+  max-width: 784px;
+}

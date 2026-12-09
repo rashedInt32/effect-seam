@@ -1,0 +1,100 @@
+# Server actions
+
+An action is an Effect that runs when the browser submits a form or calls a function. `App.action` decodes the input, runs your Effect, and returns a typed result.
+
+## Define one
+
+Export actions from a `"use server"` file:
+
+<<< @/snippets/actions/actions.ts
+
+::: tip A "use server" file exports only actions
+Next.js registers every export of a `"use server"` file as an action. Keep schemas, errors and programs in `lib/`, and import them.
+:::
+
+## Options
+
+All three are optional.
+
+- **`input`** decodes the argument with a schema. A mismatch returns `InvalidInput`, listing up to 100 issues.
+- **`errors`** lists the `Schema.TaggedError` classes the browser receives as typed values. Anything not listed stays hidden.
+- **`output`** encodes the success value before it crosses to the browser. Plain data needs none. Use it when the value holds class instances such as `Option` or `DateTime`, which React can't serialize.
+
+An action with no input takes the handler alone: `App.action(Effect.gen(function*() { ... }))`.
+
+### Form data
+
+When the browser posts a form, the input is a `FormData`. seam decodes it with your same schema.
+
+- Fields decode from strings. `Schema.Int` accepts `"3"`.
+- Nested fields use bracket names, like `address[zip]` or `tags[0]`.
+- File fields use `Form.File`, not `Schema.File`:
+
+```ts
+import { Form } from "effect-seam"
+
+const Upload = Schema.Struct({ title: Schema.String, avatar: Form.File })
+```
+
+`Form.File` only proves the field is a file. Check its `type` and `size` in your handler before you store it.
+
+## Call it three ways
+
+One export works with all three.
+
+### 1. With data, from an event handler
+
+<<< @/snippets/actions/QuickSubmit.tsx
+
+The result is a value, never a throw, for declared errors and bad input. Narrow on `_tag`.
+
+### 2. As a plain form action
+
+```tsx
+<form action={submitJob}>...</form>
+```
+
+This works without JavaScript. The result is dropped:
+
+- On success, the action does its job, often a `Nav.redirect`.
+- On a declared error or bad input, the page re-renders with no message.
+
+To show errors, use the third shape.
+
+### 3. With `useActionState`
+
+<<< @/snippets/actions/JobForm.tsx
+
+Helpers from `effect-seam/client`:
+
+- `ActionResult.initial` is the starting state.
+- `ActionResult.fieldErrors(state)` keys messages by form field name, like `"note"` or `"address[zip]"`. Form-level issues use the key `""`.
+- `ActionResult.isSuccess`, `isFailure` and `isIdle` narrow the state.
+- `ActionResult.match(state, { onIdle, onSuccess, onFailure })` folds it into one value.
+- `ActionResult.Of<typeof submitJob>` names the result type.
+
+::: tip Client components import effect-seam/client
+The main entry is server code. The client entry has no Next.js server or Node.js imports.
+:::
+
+## What the browser receives
+
+| The action... | The browser gets |
+| --- | --- |
+| succeeds | `{ _tag: "Success", value }` |
+| fails with a listed error | `{ _tag: "Failure", error }`, with the error's fields and `_tag` |
+| gets bad input | `{ _tag: "Failure", error: { _tag: "InvalidInput", issues } }` |
+| yields `Nav.redirect` | a redirect |
+| fails any other way, or dies | a throw to the nearest error boundary. Production shows only a digest |
+
+## After a mutation
+
+The `archiveJob` action above shows the usual steps:
+
+1. Check the session, and redirect to `/login` without one.
+2. Do the work through a service.
+3. Write a cookie with `Seam.setCookie`.
+4. Revalidate with `revalidatePath`, wrapped in `Effect.sync`.
+5. Redirect with `Nav.redirect`.
+
+`Nav.redirect` has the type `Effect<never, Navigation>`, so `return yield*` it.

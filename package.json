@@ -36,7 +36,10 @@
     "README.md"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p docs/snippets",
+    "docs:dev": "npm --prefix docs run dev",
+    "docs:build": "npm --prefix docs run build",
+    "docs:preview": "npm --prefix docs run preview",
     "test": "vitest run",
     "test:e2e": "node e2e/run.mjs all",
     "test:pack": "node e2e/pack/run.mjs",
