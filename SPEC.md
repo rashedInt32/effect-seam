@@ -243,9 +243,11 @@ call runs in the request's AsyncLocalStorage snapshot, through `#next/cache`
 
 **D17. Work after the response goes through Next's `after`.** Added in V1.1.
 `Seam.after(effect)` captures the caller's context and hands Next a callback
-that runs the Effect, through `#next/server` (see D9). Every entry point
-provides the `AfterResponse` service, so it type-checks anywhere a request
-exists. The task runs in its own span and reports failures as entry
+that runs the Effect, through `#next/server` (see D9). The scheduler lives on
+`RequestContext`, which every entry point provides, so it type-checks anywhere
+a request exists. A separate service cost about 0.3 µs on every request, used
+or not. All request services go in through one `Effect.updateContext` per
+call for the same reason. The task runs in its own span and reports failures as entry
 `"after"`. It never rejects, because Next would log an unhandled error. In
 dev the task holds the runtime slot from scheduling until it settles, so a
 reload never disposes services under it. `SeamTest` runs the tasks before it
@@ -270,8 +272,9 @@ request, so it shares a result across a layout, page, `generateMetadata` and
 components in one render, and does nothing elsewhere. Each slot holds a
 `Deferred`, so concurrent callers share one run, failures included. An
 interrupted first run clears its slot, and a waiter reruns. The slot lookup
-runs in the call's AsyncLocalStorage snapshot (D4), found through a WeakMap on
-the live `RequestContext`, so it adds no requirement. `Seam.connection` wraps
+runs in the call's AsyncLocalStorage snapshot (D4), found through a symbol property on
+the live `RequestContext`, so it adds no requirement. A WeakMap cost 0.4 µs
+per request. `Seam.connection` wraps
 Next's `connection()` on `RequestContext`. `Seam.prerenderClock` is opt-in:
 Effect stamps spans and logs with `Date.now()`, which fails a Cache Components
 prerender, and the clock reads `performance.timeOrigin + performance.now()`

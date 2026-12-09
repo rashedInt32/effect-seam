@@ -21,7 +21,7 @@ export type {
   RawParams,
   RouteContext,
 } from "./App.ts"
-export { after, AfterResponse } from "./After.ts"
+export { after } from "./After.ts"
 export { cached } from "./Cached.ts"
 export { prerenderClock } from "./PrerenderClock.ts"
 export { sse, type SseOptions } from "./internal/sse.ts"

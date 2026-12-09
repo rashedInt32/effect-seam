@@ -15,7 +15,6 @@ import { Context, Effect, Layer } from "effect"
 // layer. Node and vitest get the `.js` file, which plain ESM can resolve.
 import { cookies as nextCookies, headers as nextHeaders } from "#next/headers"
 import { connection as nextConnection } from "#next/server"
-import { AfterResponse } from "./After.ts"
 import { ActionResponse, CacheWriter } from "./Cache.ts"
 import { testRequests } from "./internal/testStore.ts"
 
@@ -63,6 +62,8 @@ export class RequestContext extends Context.Service<RequestContext, {
   readonly cookies: Effect.Effect<ReadonlyArray<RequestCookie>>
   /** Waits for a real request, like Next's `connection()`. */
   readonly connection: Effect.Effect<void>
+  /** Schedules a task for after the response. Use `Seam.after`. */
+  readonly after: (task: () => Promise<void>) => Effect.Effect<void>
 }>()("effect-seam/RequestContext") {}
 
 /**
@@ -177,17 +178,24 @@ export const snapshot = (): Snapshot => {
   return (fn) => run(fn)
 }
 
-const snapshots = new WeakMap<RequestContext["Service"], Snapshot>()
+// A property on the service, not a WeakMap entry: a WeakMap set costs about 0.4 µs per request.
+const SNAPSHOT = Symbol.for("effect-seam/snapshot")
+
+type WithSnapshot = RequestContext["Service"] & { readonly [SNAPSHOT]?: Snapshot }
 
 /** The async context of the seam call that built this RequestContext, for `Seam.cached`. */
-export const snapshotOf = (request: RequestContext["Service"]): Snapshot | undefined => snapshots.get(request)
+export const snapshotOf = (request: RequestContext["Service"]): Snapshot | undefined => (request as WithSnapshot)[SNAPSHOT]
 
 /**
  * The live RequestContext for one call. Inside `SeamTest`, it reads the fake
  * request instead of Next.js.
  */
-export const liveRequestContext = (snap: Snapshot): RequestContext["Service"] => {
-  const request = RequestContext.of({
+export const liveRequestContext = (
+  snap: Snapshot,
+  after: (task: () => Promise<void>) => Effect.Effect<void>,
+): RequestContext["Service"] =>
+  RequestContext.of({
+    [SNAPSHOT]: snap,
     headers: Effect.promise(() =>
       snap(async () => {
         const test = testRequests.getStore()
@@ -202,10 +210,8 @@ export const liveRequestContext = (snap: Snapshot): RequestContext["Service"] =>
       })
     ),
     connection: Effect.promise(() => snap(() => testRequests.getStore() === undefined ? nextConnection() : Promise.resolve())),
-  })
-  snapshots.set(request, snap)
-  return request
-}
+    after,
+  } as WithSnapshot)
 
 /** The live CookieWriter for one call. Inside `SeamTest`, it writes the fake jar. */
 export const liveCookieWriter = (snap: Snapshot): CookieWriter["Service"] =>
@@ -243,7 +249,7 @@ export const liveCookieWriter = (snap: Snapshot): CookieWriter["Service"] =>
 export const testLayer = (init: {
   readonly headers?: Record<string, string> | Headers
   readonly cookies?: Record<string, string>
-} = {}): Layer.Layer<RequestContext | CookieWriter | CacheWriter | ActionResponse | AfterResponse> => {
+} = {}): Layer.Layer<RequestContext | CookieWriter | CacheWriter | ActionResponse> => {
   const requestHeaders = new Headers(init.headers)
   const jar = new Map(Object.entries(init.cookies ?? {}))
   return Layer.mergeAll(
@@ -253,6 +259,7 @@ export const testLayer = (init: {
         headers: Effect.sync(() => requestHeaders),
         cookies: Effect.sync(() => [...jar].map(([name, value]) => ({ name, value }))),
         connection: Effect.void,
+        after: (task) => Effect.promise(task),
       }),
     ),
     Layer.succeed(
@@ -270,6 +277,5 @@ export const testLayer = (init: {
     ),
     Layer.succeed(CacheWriter, CacheWriter.of({ revalidatePath: () => Effect.void, revalidateTag: () => Effect.void })),
     Layer.succeed(ActionResponse, ActionResponse.of({ updateTag: () => Effect.void, refresh: Effect.void })),
-    Layer.succeed(AfterResponse, AfterResponse.of({ schedule: (task) => Effect.promise(task) })),
   )
 }

@@ -77,24 +77,23 @@ Actions provide both services. Routes provide `CacheWriter` only. Pages provide 
 
 | Name | Type |
 | --- | --- |
-| `Seam.after(effect)` | `Effect<void, never, AfterResponse \| R>` |
+| `Seam.after(effect)` | `Effect<void, never, RequestContext \| R>` |
 
-Every entry point provides `AfterResponse`. The task runs once the response is sent. Its failures go to `Seam.ErrorReporter` as entry `"after"`.
+It works in every entry point. The task runs once the response is sent. Its failures go to `Seam.ErrorReporter` as entry `"after"`.
 
 ### Services
 
-- `Seam.RequestContext` reads the request, and waits for it with `connection`.
+- `Seam.RequestContext` reads the request, waits for it with `connection`, and schedules `Seam.after` tasks.
 - `Seam.CookieWriter` writes response cookies.
 - `Seam.CacheWriter` invalidates cached data. Actions and routes provide it.
 - `Seam.ActionResponse` shapes an action's response, for `updateTag` and `refresh`. Only actions provide it.
-- `Seam.AfterResponse` schedules `Seam.after` tasks. Every entry point provides it.
 - `Seam.ErrorReporter` receives each failure nobody handled, as `{ entry, cause }`. Provide it in the app layer. The default does nothing.
 
 Name them in a service method's requirements when that method needs the request.
 
 ### `Seam.testLayer(init?)`
 
-A `Layer<RequestContext | CookieWriter | CacheWriter | ActionResponse | AfterResponse>` built from plain values, for unit tests. The cache services do nothing. `Seam.after` runs its task at once. `init` takes `headers` and `cookies`.
+A `Layer<RequestContext | CookieWriter | CacheWriter | ActionResponse>` built from plain values, for unit tests. The cache services do nothing. `Seam.after` runs its task at once. `init` takes `headers` and `cookies`.
 
 ## App
 

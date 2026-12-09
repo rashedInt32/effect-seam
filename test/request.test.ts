@@ -20,7 +20,7 @@ describe("live request context", () => {
   it("reads lazily: nothing touches next/headers until asked", async () => {
     // Outside a request the mock throws, so building the context must not read it.
     const snap = Request.snapshot()
-    const context = Request.liveRequestContext(snap)
+    const context = Request.liveRequestContext(snap, () => Effect.void)
     expect(context).toBeDefined()
   })
 
@@ -32,7 +32,7 @@ describe("live request context", () => {
           yield* Effect.yieldNow
           yield* Effect.sleep(Math.floor(Math.random() * 5))
           return yield* Request.header("x-id")
-        }).pipe(Effect.provideService(Request.RequestContext, Request.liveRequestContext(snap))))
+        }).pipe(Effect.provideService(Request.RequestContext, Request.liveRequestContext(snap, () => Effect.void))))
       })))
     expect(results).toEqual(Array.from({ length: 50 }, (_, i) => String(i)))
   })
@@ -45,7 +45,7 @@ describe("live request context", () => {
         yield* Request.setCookie("b", "2")
       }).pipe(Effect.provideService(Request.CookieWriter, Request.liveCookieWriter(snap))))
       return Effect.runPromise(
-        Request.cookies.pipe(Effect.provideService(Request.RequestContext, Request.liveRequestContext(snap))),
+        Request.cookies.pipe(Effect.provideService(Request.RequestContext, Request.liveRequestContext(snap, () => Effect.void))),
       )
     })
     expect(jar).toEqual([{ name: "a", value: "1" }, { name: "b", value: "2" }])
