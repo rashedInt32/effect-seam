@@ -1,0 +1,76 @@
+---
+name: seam
+description: |
+  Writing Next.js App Router code as Effect v4 programs with seam (`@rashed.parvez/seam`). Use when code imports `@rashed.parvez/seam`, or when wiring Effect into Next.js pages, layouts, server actions, route handlers or an HttpApi.
+license: MIT
+compatibility: seam 0.1 with Effect 4.2+, Next.js 16.5+ (App Router, Node runtime) and React 19.2+.
+---
+
+# seam
+
+seam runs every Next.js entry point as an Effect on one app runtime. You write the Effect. seam builds the layer, provides the request, decodes input, and turns each failure into what Next.js expects.
+
+This skill covers the boundary with Next.js. Use the `effect` skill for services, layers, schemas and streams.
+
+## Setup
+
+Done when every entry point imports `App` from one module.
+
+```ts
+// lib/app.ts
+import { Seam } from "@rashed.parvez/seam"
+import { Layer } from "effect"
+import { JobsLive } from "./jobs"
+import { MailerLive } from "./mailer"
+
+export const App = Seam.make(Layer.mergeAll(JobsLive, MailerLive))
+```
+
+The layer is fully provided (`Layer<R, E, never>`). It builds on first use, once per production server. In `next dev`, an edit to a service swaps in a fresh runtime and disposes the old one once idle.
+
+## Entry points
+
+| Next.js file | Export | Handler may use |
+| --- | --- | --- |
+| `page.tsx` | `export default App.page(...)` | app services, request reads |
+| `layout.tsx` | `export default App.layout(...)` | app services, request reads |
+| `"use server"` file | `export const x = App.action(...)` | the above, plus cookie writes |
+| `route.ts` | `export const GET = App.route(...)` | the above, plus cookie writes |
+| `app/api/[...path]/route.ts` | `export const { GET, POST } = App.api(ApiLayer)` | app services |
+| `generateMetadata` and other server exports | `App.fn(...)` | app services, request reads |
+| scripts, one-off server code | `await App.run(effect)` | app services, request reads |
+
+The compiler enforces the last column. A cookie write in a page is a type error, and so is a service the app layer does not provide.
+
+A handler is an Effect, or a function from props to an Effect. `Effect.fn("Name")(function*(props) { ... })` fits directly.
+
+## Defaults
+
+- Keep entry points thin: decode, read the request, call a service, return JSX or a `Response`. Business rules live in services.
+- Decode every input where it enters: `params` and `searchParams` options on pages, `input` on actions, `params` on routes, `Schema.decodeUnknownEffect` for request bodies.
+- Model expected failures as `Schema.TaggedError`. List the ones the browser should see in the action's `errors`.
+- Navigate with `yield* Nav.redirect(url)`, `Nav.notFound`, `Nav.forbidden` or `Nav.unauthorized`. They are typed failures that return `never`.
+- Recover with `Effect.catchTag("Tag", ...)`. A catch-all recovery re-fails any value where `Nav.isNavigation(error)` holds.
+- Read the request with `Seam.header`, `Seam.headers`, `Seam.cookie` and `Seam.cookies`. Write cookies with `Seam.setCookie` and `Seam.deleteCookie`.
+- Start long-lived work (workers, subscriptions, pools) inside the layer with `Effect.forkScoped` or `Effect.acquireRelease`, so reloads and shutdown dispose it.
+- Client components import from `@rashed.parvez/seam/client`. The main entry is server code.
+- A `"use server"` file exports only `App.action(...)` results. Next.js registers every export there as an action, so schemas, errors and programs live in `lib/`.
+
+## Branches
+
+Read every reference that matches the task before writing code:
+
+- Pages, layouts, params, search params, metadata, static or dynamic rendering: [references/PAGES.md](references/PAGES.md)
+- Server actions, forms, `useActionState`, field errors: [references/ACTIONS.md](references/ACTIONS.md)
+- Route handlers, request bodies, streaming and SSE, `App.api` with HttpApi: [references/ROUTES.md](references/ROUTES.md)
+- Redirects, 404, 403, 401, error handling and what users see: [references/ERRORS.md](references/ERRORS.md)
+- Layer lifecycle, dev reloads, build-time construction, background work, several apps: [references/RUNTIME.md](references/RUNTIME.md)
+- Unit tests for code that reads the request: [references/TESTING.md](references/TESTING.md)
+
+## Next.js itself
+
+Next.js 16 ships its docs in `node_modules/next/dist/docs/`. Read the guide there for file conventions, config and caching.
+
+## Scope of 0.1
+
+seam 0.1 targets the App Router on the Node runtime. The Pages Router, the edge runtime and Cache Components (`cacheComponents: true`) are untested.

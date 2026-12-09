@@ -1,0 +1,221 @@
+# seam
+
+Write Next.js App Router pages, layouts, server actions and route handlers as Effect v4 programs.
+
+```tsx
+// app/jobs/[id]/page.tsx
+export default App.page(
+  { params: Schema.Struct({ id: Schema.String }) },
+  Effect.fn("JobPage")(function*({ params }) {
+    const jobs = yield* Jobs
+    const job = yield* jobs.find(params.id)
+    return <JobView job={job} />
+  }),
+)
+```
+
+## Why I built it
+
+I write the server side of my Next.js apps with Effect. Every app grew the same hand wiring:
+
+- a `ManagedRuntime` pinned on `globalThis`, typed `any`, so hot reload would not leak it,
+- `runtime.runPromise` at the top of every handler,
+- request bodies cast to a type instead of decoded,
+- a broad `catchAll` that quietly swallowed `redirect()`.
+
+Effect 4 has no Next.js adapter yet, so I wrote one. seam owns the runtime, provides the request, decodes input at the boundary, and turns each failure into what Next.js expects.
+
+## Install
+
+```sh
+npm install @rashed.parvez/seam effect next react react-dom
+```
+
+Peers: `effect` 4.2 or later, `next` 16.5 or later, `react` 19.2 or later.
+
+## Quick start
+
+Create the app once, from your layer:
+
+```ts
+// lib/app.ts
+import { Seam } from "@rashed.parvez/seam"
+import { Layer } from "effect"
+import { JobsLive } from "./jobs"
+
+export const App = Seam.make(Layer.mergeAll(JobsLive))
+```
+
+Then every entry point is one call:
+
+| Next.js file | Export |
+| --- | --- |
+| `page.tsx` | `export default App.page(...)` |
+| `layout.tsx` | `export default App.layout(...)` |
+| `"use server"` file | `export const submitJob = App.action(...)` |
+| `route.ts` | `export const POST = App.route(...)` |
+| `app/api/[...path]/route.ts` | `export const { GET, POST } = App.api(ApiRoutes)` |
+| `generateMetadata` and friends | `export const generateMetadata = App.fn(...)` |
+
+An action with decoded input and a typed error:
+
+```ts
+// app/jobs/actions.ts
+"use server"
+
+import { Effect } from "effect"
+import { App } from "@/lib/app"
+import { Jobs } from "@/lib/jobs"
+import { NewJob, QueueFull } from "@/lib/jobs/schema"
+
+export const submitJob = App.action(
+  { input: NewJob, errors: [QueueFull] },
+  Effect.fn("submitJob")(function*(input) {
+    const jobs = yield* Jobs
+    return yield* jobs.submit(input.type)
+  }),
+)
+```
+
+The same export works as `submitJob(data)`, as `<form action={submitJob}>`, and with `useActionState`:
+
+```tsx
+"use client"
+
+import { ActionResult } from "@rashed.parvez/seam/client"
+import { useActionState } from "react"
+import { submitJob } from "./actions"
+
+export function JobForm() {
+  const [state, formAction, pending] = useActionState(submitJob, ActionResult.initial)
+  const errors = ActionResult.fieldErrors(state)
+  return (
+    <form action={formAction}>
+      <input name="type" />
+      {errors.type?.map((message) => <p key={message}>{message}</p>)}
+      {ActionResult.isFailure(state) && state.error._tag === "QueueFull" && <p>Busy, try again shortly.</p>}
+      <button type="submit" disabled={pending}>Add job</button>
+    </form>
+  )
+}
+```
+
+## Before and after
+
+This is the job queue from my `next-effect` app. Before seam, the runtime lived on `globalThis`:
+
+```ts
+// lib/runtime.ts
+const g = globalThis as unknown as { __jobRuntime?: ManagedRuntime.ManagedRuntime<any, any> }
+export const runtime = (g.__jobRuntime ??= ManagedRuntime.make(AppLayer))
+```
+
+and each route ran its own program on it, trusting the body:
+
+```ts
+// app/api/jobs/route.ts
+export async function POST(req: NextRequest) {
+  const body = await req.json()
+  const program = Effect.gen(function*() {
+    const jobPubSub = yield* JobPubSub
+    const jobQueue = yield* JobQueue
+    const job = new Job({ id: crypto.randomUUID(), type: body.type as Type, status: "queued", createdAt: new Date() })
+    yield* jobPubSub.publish(job)
+    yield* jobQueue.offer(job)
+    return job
+  })
+  const job = await runtime.runPromise(program)
+  return NextResponse.json(job)
+}
+```
+
+With seam, `lib/app.ts` is the `Seam.make` call above, and the route decodes the body and gives each failure a status:
+
+```ts
+// app/api/jobs/route.ts
+export const POST = App.route(Effect.fn("postJob")(function*(request) {
+  const body = yield* Effect.tryPromise(() => request.json()).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(NewJob)),
+    Effect.option,
+  )
+  if (Option.isNone(body)) return Response.json({ error: "Expected a job" }, { status: 400 })
+  const jobs = yield* Jobs
+  return yield* jobs.submit(body.value.type).pipe(
+    Effect.map((job) => Response.json(job, { status: 201 })),
+    Effect.catchTag("QueueFull", (error) => Effect.succeed(Response.json(error, { status: 503 }))),
+  )
+}))
+```
+
+What changed:
+
+- The runtime has real types. A service missing from the layer is a compile error.
+- Editing a service in `next dev` takes effect on the next request. The old runtime and its worker are disposed once idle.
+- An unknown job type is a 400, not a job with a bad type.
+- A full queue is a 503 with a typed body, not unbounded growth.
+- The page submits through a typed action and reads updates from a server-sent event stream on the same services.
+
+The full port is in `e2e/fixture`, with checks for every path.
+
+## What seam handles
+
+- **One runtime.** Built lazily, once per production server. In dev, the latest module evaluation wins and old runtimes drain before disposal.
+- **The request.** `Seam.header`, `Seam.cookie` and friends work in any handler, with no props to thread. `Seam.setCookie` works in actions and routes, and the compiler rejects it in pages.
+- **Decoded input.** `params` and `searchParams` on pages, `input` on actions. A bad URL is a 404. Bad action input returns `InvalidInput` with every issue and its field path.
+- **Typed action results.** Declared errors reach the browser as typed values. Anything undeclared stays hidden behind Next's digest.
+- **Navigation as values.** `yield* Nav.redirect(url)`, `Nav.notFound`, `Nav.forbidden`, `Nav.unauthorized`. Finalizers run before Next.js navigates, and Next's own `redirect()` still works inside `Effect.tryPromise`.
+- **Route failures.** Navigation becomes 307, 308, 404, 403 or 401. Other failures become a 500 with the cause in the server log. A client that disconnects interrupts the Effect.
+- **HttpApi.** `App.api` serves an Effect `HttpApi` from a catch-all route, on the same services.
+
+## Things to know
+
+- **Static pages build the layer during `next build`.** A page that reads no request data is prerendered, which runs its Effect. If your layer needs runtime-only resources such as a database, add `export const dynamic = "force-dynamic"` to that page.
+- **`Nav.forbidden` and `Nav.unauthorized`** need `experimental: { authInterrupts: true }` in `next.config`.
+- **Recover with `catchTag`.** A catch-all `Effect.catch` also catches navigation. Re-fail values where `Nav.isNavigation(error)` holds.
+- **`"use server"` files export only actions.** Next.js registers every export there as an action, so keep schemas and programs in `lib/`.
+- **Client components import `@rashed.parvez/seam/client`.** The main entry is server code.
+- **Two apps in one process** each need a key: `Seam.make(AdminLive, { key: "admin" })`.
+
+## Testing
+
+Test the programs your entry points call. `Seam.testLayer` stands in for the request, and vitest needs no extra config:
+
+```ts
+it.effect("greets the caller", () =>
+  Effect.gen(function*() {
+    expect(yield* greeting).toBe("hello ada")
+  }).pipe(Effect.provide(Seam.testLayer({ headers: { "x-who": "ada" } }))))
+```
+
+## For coding agents
+
+The package ships an agent skill, shaped like the `effect` skill, in `skills/seam`. Link it into your agent's skills folder:
+
+```sh
+mkdir -p .claude/skills
+ln -s ../../node_modules/@rashed.parvez/seam/skills/seam .claude/skills/seam
+```
+
+## Status
+
+seam 0.1 targets the App Router on the Node runtime. I test it with Next.js 16.5.1, React 19.3.1, Effect 4.2.1 and TypeScript 7.0.2, under Turbopack and webpack, in dev and production. The Pages Router, the edge runtime and Cache Components are untested.
+
+In a production build, seam adds about 0.01 ms per request over a hand-wired `runtime.runPromise`.
+
+## Development
+
+```sh
+npm run typecheck   # tsc, strict
+npm test            # unit tests
+npm run test:e2e    # real next dev, next dev --webpack, next build + next start
+npm run test:pack   # packs seam, installs it into a clean app, builds, benchmarks
+npm run build       # dist/
+```
+
+## Credits
+
+[`@mcrovero/effect-nextjs`](https://github.com/mcrovero/effect-nextjs) showed what an Effect adapter for Next.js can look like on Effect 3. seam is a separate design for Effect 4 and shares no code with it.
+
+## License
+
+MIT

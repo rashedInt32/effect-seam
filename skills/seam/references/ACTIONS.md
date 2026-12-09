@@ -1,0 +1,131 @@
+# Server actions
+
+## Define
+
+Schemas and errors live in a plain module, so client components can import them too.
+
+```ts
+// lib/jobs/schema.ts
+import { Schema } from "effect"
+
+export const NewJob = Schema.Struct({
+  type: Schema.Literals(["resize-image", "send-email"]),
+  priority: Schema.Int,
+})
+
+export class QueueFull extends Schema.TaggedError<QueueFull>()("QueueFull", {
+  retryAfterMs: Schema.Number,
+}) {}
+```
+
+The `"use server"` file exports only actions.
+
+```ts
+// app/jobs/actions.ts
+"use server"
+
+import { Effect } from "effect"
+import { App } from "@/lib/app"
+import { Jobs } from "@/lib/jobs"
+import { NewJob, QueueFull } from "@/lib/jobs/schema"
+
+export const submitJob = App.action(
+  { input: NewJob, errors: [QueueFull] },
+  Effect.fn("submitJob")(function*(input) {
+    const jobs = yield* Jobs
+    const job = yield* jobs.submit(input)
+    return { id: job.id }
+  }),
+)
+```
+
+Options, all optional:
+
+- `input` decodes the argument. A `FormData` goes through `Schema.fromFormData`, so fields decode from strings (`Schema.Int` accepts `"3"`). A mismatch returns `InvalidInput` listing every issue.
+- `errors` lists the `Schema.TaggedError` classes the browser receives as typed values.
+- `output` encodes the success value before it crosses to the browser. Plain data needs none. Use it when the value holds class instances such as `Option` or `DateTime`, which React cannot serialize. The browser then sees the encoded form.
+
+An action with no input: `App.action(Effect.gen(function*() { ... }))`.
+
+## Call it
+
+One export serves three call shapes. Client components import helpers from `@rashed.parvez/seam/client`.
+
+With data, from an event handler:
+
+```tsx
+"use client"
+
+import { ActionResult } from "@rashed.parvez/seam/client"
+import { submitJob } from "./actions"
+
+export function QuickSubmit() {
+  const onClick = async () => {
+    const result = await submitJob({ type: "send-email", priority: 1 })
+    if (ActionResult.isSuccess(result)) console.log("queued", result.value.id)
+    else if (result.error._tag === "QueueFull") console.log("busy, retry in", result.error.retryAfterMs)
+  }
+  return <button type="button" onClick={onClick}>Send</button>
+}
+```
+
+As a plain form action. It works without JavaScript, and the result is dropped:
+
+```tsx
+<form action={submitJob}>...</form>
+```
+
+With `useActionState`, which hands the result back as state:
+
+```tsx
+"use client"
+
+import { ActionResult } from "@rashed.parvez/seam/client"
+import { useActionState } from "react"
+import { submitJob } from "./actions"
+
+export function JobForm() {
+  const [state, formAction, pending] = useActionState(submitJob, ActionResult.initial)
+  const errors = ActionResult.fieldErrors(state)
+  return (
+    <form action={formAction}>
+      <select name="type">
+        <option value="resize-image">Resize</option>
+        <option value="send-email">Email</option>
+      </select>
+      <input name="priority" defaultValue="1" />
+      {errors.priority?.map((message) => <p key={message}>{message}</p>)}
+      {ActionResult.isFailure(state) && state.error._tag === "QueueFull" && <p>Busy, try again shortly.</p>}
+      <button type="submit" disabled={pending}>Add job</button>
+    </form>
+  )
+}
+```
+
+- `fieldErrors(state)` keys issues by dotted path (`"address.zip"`). Form-level issues use the key `""`.
+- `ActionResult.match(state, { onIdle, onSuccess, onFailure })` folds a state into one value.
+- `ActionResult.Of<typeof submitJob>` names the result type.
+
+## What the browser receives
+
+- Success: `{ _tag: "Success", value }`.
+- A declared error or `InvalidInput`: `{ _tag: "Failure", error }`. The error arrives as plain fields with its `_tag`, so narrow on `error._tag`.
+- Anything else, an undeclared error or a defect, throws. The browser shows the nearest error boundary, and production hides the message behind a digest. Next.js logs the detail on the server.
+- `Nav.redirect` redirects the browser.
+
+## After a mutation
+
+```ts
+import { revalidatePath } from "next/cache"
+
+export const archiveJob = App.action(
+  { input: Schema.Struct({ id: Schema.String }) },
+  Effect.fn("archiveJob")(function*({ id }) {
+    const jobs = yield* Jobs
+    yield* jobs.archive(id)
+    yield* Seam.setCookie("last-archived", id, { httpOnly: true, sameSite: "lax" })
+    yield* Effect.sync(() => revalidatePath("/jobs"))
+    return yield* Nav.redirect("/jobs")
+  }),
+)
+```

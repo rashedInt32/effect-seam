@@ -1,0 +1,94 @@
+# Pages and layouts
+
+## A page
+
+```tsx
+// app/jobs/[id]/page.tsx
+import { Effect, Schema } from "effect"
+import { App } from "@/lib/app"
+import { Jobs } from "@/lib/jobs"
+
+export default App.page(
+  { params: Schema.Struct({ id: Schema.String }) },
+  Effect.fn("JobPage")(function*({ params }) {
+    const jobs = yield* Jobs
+    const job = yield* jobs.find(params.id)
+    return <h1>{job.type}</h1>
+  }),
+)
+```
+
+With no options, pass the handler alone. `params` is then the raw record from Next.js and `searchParams` is `undefined`.
+
+```tsx
+export default App.page(Effect.gen(function*() {
+  const jobs = yield* Jobs
+  const recent = yield* jobs.recent
+  return <JobList jobs={recent} />
+}))
+```
+
+## Params and search params
+
+- Both arrive as strings. The schema decodes from that string form, so `Schema.Int` accepts `"42"` and `Schema.Literals(["open", "closed"])` accepts either word.
+- A catch-all segment `[...slug]` decodes with `Schema.Array(Schema.String)`.
+- Mark optional query keys with `Schema.optional`.
+- A value that fails its schema renders the nearest `not-found`. Bad URLs are a 404, never a crash.
+- Declaring `searchParams` makes the page dynamic.
+
+```tsx
+export default App.page(
+  {
+    params: Schema.Struct({ id: Schema.Int }),
+    searchParams: Schema.Struct({ tab: Schema.optional(Schema.Literals(["log", "files"])) }),
+  },
+  Effect.fn("RunPage")(function*({ params, searchParams }) {
+    const runs = yield* Runs
+    const run = yield* runs.find(params.id)
+    return <RunView run={run} tab={searchParams.tab ?? "log"} />
+  }),
+)
+```
+
+## Layouts
+
+`App.layout` takes the same shape. The only option is `params`, and the props carry `children`.
+
+```tsx
+// app/(app)/layout.tsx
+export default App.layout(Effect.fn("AppLayout")(function*({ children }) {
+  const sessions = yield* Sessions
+  const user = yield* sessions.current
+  return <Shell user={user}>{children}</Shell>
+}))
+```
+
+## Static or dynamic
+
+A page that reads no request data and declares no `searchParams` is static: `next build` prerenders it. Prerendering runs the Effect, so the app layer builds inside `next build`.
+
+When the layer needs something that exists only at runtime, such as a database connection or a runtime secret, add `export const dynamic = "force-dynamic"` to that page. A page that reads a header or a cookie is dynamic already.
+
+## Metadata and other server exports
+
+`App.fn` wraps any async server export with page semantics. It passes the raw arguments from Next.js through, so await `params` yourself.
+
+```tsx
+import type { Metadata } from "next"
+
+export const generateMetadata = App.fn(
+  Effect.fn("JobMetadata")(function*(props: { params: Promise<{ id: string }> }) {
+    const { id } = yield* Effect.promise(() => props.params)
+    const jobs = yield* Jobs
+    const job = yield* jobs.find(id)
+    const metadata: Metadata = { title: `Job ${job.id}` }
+    return metadata
+  }),
+)
+```
+
+`generateStaticParams` runs during `next build`, so wrapping it builds the layer there too.
+
+## Failures
+
+A typed failure in a page or layout throws to the nearest `error.tsx`. See [ERRORS.md](ERRORS.md) for what users see and how to recover.

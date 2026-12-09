@@ -1,0 +1,132 @@
+/**
+ * The README and skill snippets, compiled and run, so the docs cannot drift
+ * from the API. Each block mirrors one snippet.
+ */
+import { describe, expect, it } from "@effect/vitest"
+import { Context, Effect, Layer, Option, Schema } from "effect"
+import { ActionResult, Nav, Seam } from "../src/index.ts"
+
+class QueueFull extends Schema.TaggedError<QueueFull>()("QueueFull", { retryAfterMs: Schema.Number }) {}
+class AccountNotFound extends Schema.TaggedError<AccountNotFound>()("AccountNotFound", {}) {}
+const NewJob = Schema.Struct({ type: Schema.Literals(["resize-image", "send-email"]), priority: Schema.Int })
+type NewJob = typeof NewJob.Type
+interface Job {
+  readonly id: string
+  readonly type: string
+}
+
+class Jobs extends Context.Service<Jobs, {
+  readonly submit: (input: NewJob) => Effect.Effect<Job, QueueFull>
+  readonly find: (id: string) => Effect.Effect<Job>
+}>()("docs/Jobs") {}
+class Accounts extends Context.Service<Accounts, {
+  readonly find: (id: string) => Effect.Effect<{ readonly closed: boolean }, AccountNotFound>
+}>()("docs/Accounts") {}
+
+const JobsLive = Layer.succeed(Jobs, Jobs.of({
+  submit: (input) => Effect.succeed({ id: "j1", type: input.type }),
+  find: (id) => Effect.succeed({ id, type: "send-email" }),
+}))
+const AccountsLive = Layer.succeed(Accounts, Accounts.of({ find: () => Effect.succeed({ closed: false }) }))
+
+// TESTING.md
+const greeting = Effect.gen(function*() {
+  const who = (yield* Seam.header("x-who")) ?? "there"
+  yield* Seam.setCookie("greeted", who)
+  return `hello ${who}`
+})
+
+describe("docs", () => {
+  it.effect("TESTING.md: greets the caller from the x-who header", () =>
+    Effect.gen(function*() {
+      expect(yield* greeting).toBe("hello ada")
+      expect(yield* Seam.cookie("greeted")).toBe("ada")
+    }).pipe(Effect.provide(Seam.testLayer({ headers: { "x-who": "ada" } }))))
+
+  it("snippets compile", () => {
+    expect(typeof snippets).toBe("function")
+  })
+})
+
+// Never called: only type-checked.
+const snippets = () => {
+  const App = Seam.make(Layer.mergeAll(JobsLive, AccountsLive))
+
+  // ACTIONS.md: define and call with data.
+  const submitJob = App.action(
+    { input: NewJob, errors: [QueueFull] },
+    Effect.fn("submitJob")(function*(input) {
+      const jobs = yield* Jobs
+      const job = yield* jobs.submit(input)
+      return { id: job.id }
+    }),
+  )
+  const onClick = async () => {
+    const result = await submitJob({ type: "send-email", priority: 1 })
+    if (ActionResult.isSuccess(result)) return result.value.id
+    if (result.error._tag === "QueueFull") return result.error.retryAfterMs
+    return result.error.issues.length
+  }
+  void onClick
+
+  // ROUTES.md: decoded body, then a params route.
+  const POST = App.route(Effect.fn("postJob")(function*(request) {
+    const body = yield* Effect.tryPromise(() => request.json()).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(NewJob)),
+      Effect.option,
+    )
+    if (Option.isNone(body)) return Response.json({ error: "Expected a job" }, { status: 400 })
+    const jobs = yield* Jobs
+    return yield* jobs.submit(body.value).pipe(
+      Effect.map((job) => Response.json(job, { status: 201 })),
+      Effect.catchTag("QueueFull", (error) => Effect.succeed(Response.json(error, { status: 503 }))),
+    )
+  }))
+  const GET = App.route(
+    { params: Schema.Struct({ id: Schema.String }) },
+    (_request, { params }) =>
+      Effect.gen(function*() {
+        const jobs = yield* Jobs
+        const job = yield* jobs.find(params.id)
+        return Response.json(job)
+      }),
+  )
+  void POST
+  void GET
+
+  // PAGES.md: params plus searchParams.
+  App.page(
+    {
+      params: Schema.Struct({ id: Schema.Int }),
+      searchParams: Schema.Struct({ tab: Schema.optional(Schema.Literals(["log", "files"])) }),
+    },
+    Effect.fn("RunPage")(function*({ params, searchParams }) {
+      const tab: "log" | "files" = searchParams.tab ?? "log"
+      const id: number = params.id
+      return `${id} ${tab}`
+    }),
+  )
+
+  // PAGES.md: metadata through App.fn.
+  App.fn(Effect.fn("JobMetadata")(function*(props: { params: Promise<{ id: string }> }) {
+    const { id } = yield* Effect.promise(() => props.params)
+    const jobs = yield* Jobs
+    const job = yield* jobs.find(id)
+    return { title: `Job ${job.id}` }
+  }))
+
+  // ERRORS.md: catchTag leaves navigation alone; a catch-all re-fails it.
+  App.page(
+    Effect.gen(function*() {
+      const accounts = yield* Accounts
+      const account = yield* accounts.find("a1")
+      if (account.closed) return yield* Nav.redirect("/closed")
+      return "open"
+    }).pipe(Effect.catchTag("AccountNotFound", () => Nav.notFound)),
+  )
+  App.page(
+    Nav.redirect("/login").pipe(
+      Effect.catch((error) => Nav.isNavigation(error) ? Effect.fail(error) : Effect.succeed("fallback")),
+    ),
+  )
+}

@@ -155,7 +155,8 @@ export interface App<R, ER> {
    * @example
    * export default App.page({ params: Schema.Struct({ id: Schema.String }) },
    *   Effect.fn("JobPage")(function*({ params }) {
-   *     const job = yield* Jobs.find(params.id)
+   *     const jobs = yield* Jobs
+   *     const job = yield* jobs.find(params.id)
    *     return <JobView job={job} />
    *   }))
    */
@@ -186,7 +187,8 @@ export interface App<R, ER> {
    * @example
    * export const createJob = App.action({ input: NewJob, errors: [QueueFull] },
    *   Effect.fn("createJob")(function*(input) {
-   *     return yield* Jobs.create(input)
+   *     const jobs = yield* Jobs
+   *     return yield* jobs.create(input)
    *   }))
    */
   readonly action: {
