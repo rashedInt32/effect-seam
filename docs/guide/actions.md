@@ -51,7 +51,7 @@ One export works with all three.
 
 <<< @/snippets/actions/QuickSubmit.tsx
 
-The result is a value, never a throw, for declared errors and bad input. Narrow on `_tag`.
+The result is a value, never a throw, for declared errors and bad input. Narrow on `_tag`. A declared error that comes with a defect still throws, like any defect.
 
 ### 2. As a plain form action
 

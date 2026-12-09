@@ -20,7 +20,7 @@ Actions and route handlers can also write cookies with `Seam.setCookie` and `Sea
 
 | Entry point | App services | Read the request | Write cookies |
 | --- | --- | --- | --- |
-| page, layout, `App.fn`, `App.run` | yes | yes | no |
+| page, layout, `App.component`, `App.fn`, `App.run` | yes | yes | no |
 | action | yes | yes | yes |
 | route handler | yes | yes | yes |
 | `App.api` handlers | yes | through `HttpServerRequest` | through the response |
@@ -31,6 +31,7 @@ Input from the outside world goes through a `Schema` before your code sees it.
 
 - Page and route `params` decode from their string form. A bad value is a 404.
 - Page `searchParams` decode the same way.
+- Route `searchParams` and `body` decode too. A bad value answers 400 with `InvalidInput`.
 - Action `input` decodes from data or `FormData`. A bad value returns `InvalidInput` with every issue and its field path.
 
 Your handler gets typed values only. It never casts.
