@@ -554,6 +554,12 @@ const prodScenario = async () => {
     info(scenario, `server log error lines (expected ones from /api/fail and createJob count 7 excluded): ${unexpected.length}`)
     if (unexpected.length) console.log(unexpected.slice(0, 10).join("\n"))
 
+    // [26] Seam.cacheControl reaches the client through next start
+    const cachedRoute = await server.get("/api/cached")
+    const cacheHeader = cachedRoute.headers.get("cache-control")
+    check(scenario, "26", "a route's Seam.cacheControl header survives next start",
+      cachedRoute.status === 200 && cacheHeader === "public, max-age=60, stale-while-revalidate=86400", `${cachedRoute.status} ${cacheHeader}`)
+
     // [25] SIGTERM: instrumentation.ts calls App.dispose, the layer's finalizer runs, then the process exits.
     await server.stopAndWait()
     const tail = server.events()

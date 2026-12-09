@@ -98,7 +98,7 @@ Spec: SPEC D23 to D25 and criteria 23 to 26. Each item: tests first, then code, 
 ## Batch 1
 - [x] N1 Cold-start isolation: 50 concurrent first requests to a page and a route each read their own header (criterion 23).
 - [x] N2 `App.dispose()`: drains, runs finalizers, refuses later calls. Docs for `NEXT_MANUAL_SIG_HANDLE` (D24, criterion 25).
-- [ ] N3 `Seam.cacheControl` (D25, criterion 26).
+- [x] N3 `Seam.cacheControl` (D25, criterion 26).
 
 ## Batch 2
 - [ ] N4 `App.with` guards: types, runners, abuse-case tests (D23, criterion 24).

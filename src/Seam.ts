@@ -23,6 +23,7 @@ export type {
 } from "./App.ts"
 export { after } from "./After.ts"
 export { cached } from "./Cached.ts"
+export { type CacheAge, cacheControl, type CacheControlOptions } from "./CacheControl.ts"
 export { prerenderClock } from "./PrerenderClock.ts"
 export { sse, type SseOptions } from "./internal/sse.ts"
 export {

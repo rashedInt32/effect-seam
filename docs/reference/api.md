@@ -73,6 +73,14 @@ Actions provide both services. Routes provide `CacheWriter` only. Pages provide 
 
 `events` is a `Stream`, or an `Effect` that subscribes and returns one, such as `jobs.subscribe` with `Scope` in its requirements. Each value goes out as one JSON `data:` frame. `options.headers` adds response headers. Decode the frames with `Sse` from `effect-seam/client`.
 
+### Caching headers
+
+| Name | Type |
+| --- | --- |
+| `Seam.cacheControl(options)` | `string`, a `Cache-Control` value |
+
+`options` is `{ noStore: true }`, or a `visibility` of `"public"` or `"private"` with optional ages and flags. Ages are `maxAge`, `staleWhileRevalidate`, `staleIfError`, and on public responses `sMaxAge`. Flags are `noCache`, `mustRevalidate` and `immutable`. Ages are Effect durations such as `"1 minute"`, rounded down to seconds. A negative or infinite age throws.
+
 ### Work after the response
 
 | Name | Type |

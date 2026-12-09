@@ -61,6 +61,17 @@ Anything you don't catch becomes a plain 500. Catch the errors you expect with `
 
 GET handlers are dynamic by default in Next.js 16.
 
+## Caching headers
+
+`Seam.cacheControl` builds a `Cache-Control` value from typed parts:
+
+<<< @/snippets/routes/cached-route.ts
+
+- `visibility` is required: `"public"` for any cache, a CDN included, or `"private"` for the user's browser only. Or pass `{ noStore: true }` alone.
+- Ages are Effect durations, like `"1 minute"`, never bare numbers. Effect reads a number as milliseconds and HTTP as seconds.
+- `sMaxAge` sets how long a CDN keeps the response. Only public responses take it.
+- A negative or infinite age throws when the module loads.
+
 ## Streaming and server-sent events
 
 `Seam.sse` answers with server-sent events. Give it a Stream, or an Effect that subscribes and returns one, plus the schema of each value:
