@@ -131,6 +131,17 @@ export const layout = (
   )
 
 /**
+ * Renders an `App.component` with its props.
+ *
+ * @since 0.2.0
+ */
+export const component = <P>(
+  Component: (props: P) => Promise<ReactNode>,
+  props: P,
+  init: RequestInit = {},
+): Promise<PageOutcome> => rendered(within(new Headers(init.headers), init, () => Component(props)).run)
+
+/**
  * Calls an action with data or a `FormData`, as the browser would.
  *
  * @since 0.2.0

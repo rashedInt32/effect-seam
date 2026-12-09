@@ -1,6 +1,6 @@
 # Tracing, logs and error reports
 
-seam adds three things to every page, layout, action, route, `App.fn` and `App.run`: a span, log annotations, and a report for failures nobody handled. You install the backends in your app layer, as with any Effect program.
+seam adds three things to every page, layout, component, action, route, `App.fn` and `App.run`: a span, log annotations, and a report for failures nobody handled. You install the backends in your app layer, as with any Effect program.
 
 ## Spans
 
@@ -9,7 +9,7 @@ When your app layer installs a tracer, such as Effect's OTLP exporter, each entr
 | Entry point | Span name |
 | --- | --- |
 | route | the method and route pattern, like `GET /jobs/[id]` |
-| page, layout | `seam.page`, `seam.layout` |
+| page, layout, component | `seam.page`, `seam.layout`, `seam.component` |
 | action | `seam.action` |
 | `App.fn`, `App.run` | `seam.fn`, `seam.run` |
 

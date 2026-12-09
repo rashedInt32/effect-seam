@@ -66,6 +66,22 @@ export default App.layout(Effect.fn("AppLayout")(function*({ children }) {
 }))
 ```
 
+## Components
+
+`App.component` makes an async server component with page semantics. Render it from any server component, like `<RecentJobs limit={5} />`:
+
+```tsx
+export const RecentJobs = App.component(
+  Effect.fn("RecentJobs")(function*(props: { readonly limit: number }) {
+    const jobs = yield* Jobs
+    const recent = yield* jobs.recent
+    return <ul>{recent.slice(0, props.limit).map((job) => <li key={job.id}>{job.type}</li>)}</ul>
+  }),
+)
+```
+
+A component with no props takes a plain Effect. Wrap it in `<Suspense>` to stream it.
+
 ## Static or dynamic
 
 A page that reads no request data and declares no `searchParams` is static: `next build` prerenders it once. Prerendering runs the Effect, so the app layer builds inside `next build`, and the page shows what the services held at that moment.

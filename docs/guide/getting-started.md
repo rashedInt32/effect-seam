@@ -53,6 +53,7 @@ Run `next dev` and open `/jobs`. That's it. The page is an Effect, and `Jobs` co
 | --- | --- |
 | `page.tsx` | `export default App.page(...)` |
 | `layout.tsx` | `export default App.layout(...)` |
+| an async server component | `export const Jobs = App.component(...)` |
 | a `"use server"` file | `export const save = App.action(...)` |
 | `route.ts` | `export const POST = App.route(...)` |
 | `app/api/[...path]/route.ts` | `export const { GET, POST } = App.api(ApiRoutes)` |

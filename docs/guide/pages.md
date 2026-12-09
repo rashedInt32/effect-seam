@@ -49,6 +49,16 @@ A layout with `@team` and `@analytics` folders gets each slot as a prop. List th
 
 Each slot is typed as a `ReactNode`. A slot you don't list never reaches the handler.
 
+## Components
+
+`App.component` makes an async server component. It runs with the same services and request reads as a page. Render it from any server component:
+
+<<< @/snippets/pages/recent-jobs.tsx
+
+- The handler takes the component's props. A component with no props takes a plain Effect.
+- `Nav.notFound` and the other `Nav` values work as they do in a page.
+- Wrap it in `<Suspense>` to stream it after the rest of the page.
+
 ## Static or dynamic
 
 A page that reads no request data and declares no `searchParams` is static. `next build` prerenders it once.

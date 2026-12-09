@@ -49,6 +49,7 @@ it("answers 404 for a missing job", async () => {
 ```
 
 - `SeamTest.page(Page, init)` and `SeamTest.layout(Layout, init)` give `{ _tag: "Rendered", node }` or `{ _tag: "Navigated", navigation }`. `init` takes `params`, `searchParams`, `headers`, `cookies`, and for layouts `children` and `slots`.
+- `SeamTest.component(Component, props, init)` renders an `App.component` the same way.
 - `SeamTest.action(action, input, init)` gives `{ _tag: "Result", result }` or `Navigated`, plus `cookies`: the jar after the call. `input` is data or a `FormData`.
 - `SeamTest.route(GET, requestOrUrl, init)` gives `{ response, cookies }`.
 - A failure nobody handled rejects. Next's own `redirect()` still throws Next's error, so use `Nav.redirect` in code you test this way.

@@ -34,6 +34,7 @@ Each call takes a fake request: `headers` and `cookies`, both optional. `Seam.he
 | --- | --- |
 | `SeamTest.page(Page, { params, searchParams })` | `Rendered` with the node, or `Navigated` |
 | `SeamTest.layout(Layout, { params, children, slots })` | `Rendered` with the node, or `Navigated` |
+| `SeamTest.component(Component, props)` | `Rendered` with the node, or `Navigated` |
 | `SeamTest.action(action, input)` | `Result` with the `ActionResult`, or `Navigated`, plus `cookies` |
 | `SeamTest.route(GET, request, { params })` | the `Response`, plus `cookies` |
 

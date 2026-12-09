@@ -325,6 +325,26 @@ export interface App<R, ER> {
   readonly run: <A, E, R2 extends R | RequestContext>(effect: Effect.Effect<A, E, R2>) => Promise<A>
 
   /**
+   * An async server component, with page semantics. Render it from any
+   * server component: `<JobList limit={5} />`. A component that needs no
+   * props takes a plain Effect.
+   *
+   * @example
+   * export const JobList = App.component(Effect.fn("JobList")(function*(props: { readonly limit: number }) {
+   *   const jobs = yield* Jobs
+   *   return <ul>{(yield* jobs.recent(props.limit)).map((job) => <li key={job.id}>{job.type}</li>)}</ul>
+   * }))
+   */
+  readonly component: {
+    <A extends ReactNode, E, R2 extends R | RequestContext>(
+      handler: Effect.Effect<A, E, R2>,
+    ): (props: {}) => Promise<ReactNode>
+    <P, A extends ReactNode, E, R2 extends R | RequestContext>(
+      handler: (props: P) => Effect.Effect<A, E, R2>,
+    ): (props: P) => Promise<ReactNode>
+  }
+
+  /**
    * Wraps any async server export, such as `generateMetadata` or
    * `generateStaticParams`, with page semantics.
    */
@@ -673,6 +693,17 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
     }
   }
 
+  const component = (handler: Handler<unknown, ReactNode, unknown, unknown>) => (props: unknown): Promise<ReactNode> => {
+    const snap = snapshot()
+    return runOrThrow(
+      key,
+      toEffect(handler, props).pipe(
+        observe("component", { span: "seam.component" }),
+        Effect.provideService(RequestContext, liveRequestContext(snap)),
+      ),
+    )
+  }
+
   const run = <A, E, R2>(effect: Effect.Effect<A, E, R2>): Promise<A> => {
     const snap = snapshot()
     return runOrThrow(
@@ -701,6 +732,7 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
     layout,
     action,
     route,
+    component,
     api: <E, RA>(routes: Layer.Layer<never, E, RA>) => mountApi(key, routes),
     run,
     fn,

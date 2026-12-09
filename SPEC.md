@@ -258,6 +258,9 @@ export default App.layout(Effect.fn(function*({ children }) {
   return <Shell user={user}>{children}</Shell>
 }))
 
+// app/jobs/RecentJobs.tsx: an async server component, V1.1
+export const RecentJobs = App.component(Effect.fn(function*(props: { limit: number }) { ... }))
+
 // app/jobs/actions.ts: a server action
 "use server"
 export const createJob = App.action(

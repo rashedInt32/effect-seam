@@ -144,6 +144,16 @@ const snippets = () => {
     }),
   )
 
+  // PAGES.md: an async server component, with strings in place of JSX.
+  const RecentJobs = App.component(
+    Effect.fn("RecentJobs")(function*(props: { readonly limit: number }) {
+      const jobs = yield* Jobs
+      const recent = yield* jobs.find("recent")
+      return [recent].slice(0, props.limit).map((job) => job.id).join(",")
+    }),
+  )
+  void RecentJobs
+
   // PAGES.md: metadata through App.fn.
   App.fn(Effect.fn("JobMetadata")(function*(props: { params: Promise<{ id: string }> }) {
     const { id } = yield* Effect.promise(() => props.params)

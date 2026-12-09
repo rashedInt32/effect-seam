@@ -54,6 +54,7 @@ Then every entry point is one call:
 | --- | --- |
 | `page.tsx` | `export default App.page(...)` |
 | `layout.tsx` | `export default App.layout(...)` |
+| an async server component | `export const Jobs = App.component(...)` |
 | `"use server"` file | `export const submitJob = App.action(...)` |
 | `route.ts` | `export const POST = App.route(...)` |
 | `app/api/[...path]/route.ts` | `export const { GET, POST } = App.api(ApiRoutes)` |

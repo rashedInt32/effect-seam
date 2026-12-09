@@ -67,6 +67,7 @@ A `Layer<RequestContext | CookieWriter>` built from plain values, for unit tests
 | `App.action(options?, handler)` | a server action | `R`, `RequestContext`, `CookieWriter` |
 | `App.route(options?, handler)` | a `GET`, `POST`... export | `R`, `RequestContext`, `CookieWriter` |
 | `App.api(routesLayer)` | `{ GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS }` | `R` |
+| `App.component(handler)` | an async server component | `R`, `RequestContext` |
 | `App.fn(handler)` | an async function with the same arguments | `R`, `RequestContext` |
 | `App.run(effect)` | `Promise<A>` | `R`, `RequestContext` |
 | `App.key` | the registry key | |
@@ -111,6 +112,7 @@ From `effect-seam/testing`, for unit tests. Each call takes a fake request: `hea
 | --- | --- |
 | `SeamTest.page(Page, { params?, searchParams?, headers?, cookies? })` | `{ _tag: "Rendered", node }` or `{ _tag: "Navigated", navigation }` |
 | `SeamTest.layout(Layout, { params?, children?, slots?, headers?, cookies? })` | the same |
+| `SeamTest.component(Component, props, { headers?, cookies? })` | the same |
 | `SeamTest.action(action, input?, { headers?, cookies? })` | `{ _tag: "Result", result }` or `Navigated`, with `cookies` |
 | `SeamTest.route(handler, requestOrUrl, { params?, headers?, cookies? })` | `{ response, cookies }` |
 

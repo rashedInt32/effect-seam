@@ -55,6 +55,7 @@ The layer is fully provided (`Layer<R, E, never>`). It builds on first use, once
 | --- | --- | --- |
 | `page.tsx` | `export default App.page(...)` | app services, request reads |
 | `layout.tsx` | `export default App.layout(...)` | app services, request reads |
+| an async server component | `export const Jobs = App.component(...)` | app services, request reads |
 | `"use server"` file | `export const x = App.action(...)` | the above, plus cookie writes |
 | `route.ts` | `export const GET = App.route(...)` | the above, plus cookie writes |
 | `app/api/[...path]/route.ts` | `export const { GET, POST } = App.api(ApiLayer)` | app services |
