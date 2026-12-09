@@ -278,9 +278,6 @@ export interface App<R, ER> {
 const toEffect = <Props, A, E, R>(handler: Handler<Props, A, E, R>, props: Props): Effect.Effect<A, E, R> =>
   Effect.isEffect(handler) ? handler : Effect.suspend(() => handler(props))
 
-const notFoundOnError = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, Nav.Navigation, R> =>
-  Effect.catch(effect, () => Nav.notFound)
-
 /**
  * Reads a schema from strings, the way URLs and forms carry values. A single
  * value also fills an array field, since `?tag=a` and one checked box send no
@@ -288,11 +285,25 @@ const notFoundOnError = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect
  */
 const fromStrings = (schema: Codec): Codec => Schema.toCodecArrayFromSingle(Schema.toCodecStringTree(schema))
 
-/** Decodes params or searchParams, with a 404 on a mismatch. Built once per entry point. */
-const paramsDecoder = (schema: Codec | undefined): (raw: unknown) => Effect.Effect<unknown, Nav.Navigation> => {
+/**
+ * Decodes params or searchParams, with a 404 on a mismatch. Built once per
+ * entry point. In dev the 404 first logs the schema issue, since a schema that
+ * doesn't fit the route would otherwise look like a missing page.
+ */
+const paramsDecoder = (
+  schema: Codec | undefined,
+  what: "params" | "searchParams",
+): (raw: unknown) => Effect.Effect<unknown, Nav.Navigation> => {
   if (schema === undefined) return Effect.succeed
   const decode = Schema.decodeUnknownEffect(fromStrings(schema))
-  return (raw) => notFoundOnError(decode(raw))
+  return (raw) =>
+    Effect.catch(decode(raw), (error) =>
+      Runtime.currentMode() === "production"
+        ? Nav.notFound
+        : Effect.andThen(
+          Effect.logWarning(`seam: the ${what} do not match the schema, so the response is a 404.\n${error.message}`),
+          Nav.notFound,
+        ))
 }
 
 const isFormData = (u: unknown): u is FormData =>
@@ -407,8 +418,8 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
     const [options, handler] = maybeHandler === undefined
       ? [{} as PageOptions, optionsOrHandler as Handler<any, ReactNode, unknown, unknown>]
       : [optionsOrHandler as PageOptions, maybeHandler]
-    const decodeParams = paramsDecoder(options.params)
-    const decodeSearch = paramsDecoder(options.searchParams)
+    const decodeParams = paramsDecoder(options.params, "params")
+    const decodeSearch = paramsDecoder(options.searchParams, "searchParams")
     return async (props: NextPageProps): Promise<ReactNode> => {
       const snap = snapshot()
       const rawParams = await props.params
@@ -431,7 +442,7 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
     const [options, handler] = maybeHandler === undefined
       ? [{} as PageOptions, optionsOrHandler as Handler<any, ReactNode, unknown, unknown>]
       : [optionsOrHandler as PageOptions, maybeHandler]
-    const decodeParams = paramsDecoder(options.params)
+    const decodeParams = paramsDecoder(options.params, "params")
     return async (props: NextLayoutProps): Promise<ReactNode> => {
       const snap = snapshot()
       const rawParams = await props.params
@@ -495,7 +506,7 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
     const isOptions = maybeHandler !== undefined
     const options = (isOptions ? optionsOrHandler : {}) as PageOptions
     const handler = (isOptions ? maybeHandler : optionsOrHandler) as Effect.Effect<Response, unknown, unknown> | RouteFn
-    const decodeParams = paramsDecoder(options.params)
+    const decodeParams = paramsDecoder(options.params, "params")
     return async (request: Request, context?: NextRouteContext): Promise<Response> => {
       const snap = snapshot()
       const rawParams = await context?.params

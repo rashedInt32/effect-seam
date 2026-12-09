@@ -26,6 +26,7 @@ Next.js gives you strings. Your schema decodes from that string form.
 - An array query key takes one value or many. `?tag=a` and `?tag=a&tag=b` both decode with `Schema.Array(Schema.String)`.
 - Mark optional query keys with `Schema.optional`.
 - A value that fails its schema renders the nearest `not-found.tsx`. A bad URL is a 404, never a crash.
+- In dev, seam logs the schema issue as a warning before the 404. A schema that doesn't fit the route shows up there.
 
 <<< @/snippets/pages/search-page.tsx
 

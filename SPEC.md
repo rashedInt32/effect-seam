@@ -38,7 +38,7 @@ User stories:
 2. I edit a service in `next dev`. The next request runs the new code. Old
    runtimes and their background fibers stop.
 3. I write a page as an Effect. Params and search params arrive decoded. A bad
-   param gives a 404.
+   param gives a 404. In dev, the schema issue is logged first.
 4. I write a server action as an Effect and use it three ways: call it with
    data, pass it to `<form action>`, or pass it to `useActionState`. Input is
    decoded. Declared errors and invalid input reach the client as typed values,

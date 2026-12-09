@@ -378,3 +378,43 @@ describe("routeKey", () => {
     expect(routeKey(path, params)).toBe(key)
   })
 })
+
+// Audit A7: a params schema that did not match the route gave a silent 404.
+describe("a params mismatch in dev", () => {
+  const setup = () => {
+    const logs: Array<string> = []
+    const Observed = Layer.merge(GreeterLive, Logger.layer([Logger.make(({ message }) => logs.push(String(message)))]))
+    const App = Seam.make(Observed)
+    const Page = App.page(
+      { params: Schema.Struct({ id: Schema.Int }), searchParams: Schema.Struct({ tab: Schema.Literals(["log"]) }) },
+      () => Effect.succeed("ok"),
+    )
+    const render = (params: object, searchParams: object) =>
+      inRequest({}, () => Page({ params: Promise.resolve(params), searchParams: Promise.resolve(searchParams) }))
+        .then(() => "rendered", (error: unknown) => String((error as { digest?: string }).digest ?? error))
+    return { logs, render }
+  }
+
+  it("logs which params failed, then renders not-found", async () => {
+    const { logs, render } = setup()
+    expect(await render({ id: "nope" }, { tab: "log" })).toContain("404")
+    expect(logs.join("\n")).toMatch(/params[\s\S]*\["id"\]/)
+  })
+
+  it("logs which searchParams failed", async () => {
+    const { logs, render } = setup()
+    expect(await render({ id: "1" }, { tab: "files" })).toContain("404")
+    expect(logs.join("\n")).toMatch(/searchParams[\s\S]*\["tab"\]/)
+  })
+
+  it("stays quiet in production", async () => {
+    vi.stubEnv("NODE_ENV", "production")
+    try {
+      const { logs, render } = setup()
+      expect(await render({ id: "nope" }, {})).toContain("404")
+      expect(logs).toEqual([])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})
