@@ -59,5 +59,5 @@ Each bug gets a failing test first. typecheck and test run after every change. e
 - [x] C5 Typed fieldErrors keys. ActionResult.Of splits into ResultOf and StateOf.
 
 ## Phase D: docs
-- [ ] D1 Warn that request batching mixes callers' contexts.
-- [ ] D2 Correct SPEC's note that Atom hydration can be thin.
+- [x] D1 Warn that request batching mixes callers' contexts.
+- [x] D2 Correct SPEC's note that Atom hydration can be thin.

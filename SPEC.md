@@ -543,10 +543,13 @@ API, shape and docs:
 ## Out of Scope (Deferred)
 
 - `proxy.ts`, the former middleware: different runtime constraints. V2.
-- Caching wrappers for `"use cache"`, `revalidatePath` and `revalidateTag`. V2.
-  Users can call them inside `Effect.sync` today.
-- Atom hydration bridge from server components to client atoms. Core
-  `Hydration` exists, so V2 can be thin.
+- A wrapper for `"use cache"`. V2. D16 covers `revalidatePath`,
+  `revalidateTag`, `updateTag` and `refresh`.
+- Atom hydration bridge from server components to client atoms. V2, and not
+  thin. Core has `Hydration.dehydrate` and `hydrate` over an `AtomRegistry`,
+  but no React hooks: nothing in `effect/dist` imports `react`. `effect/ui`
+  hydrates its own components, not React's. A bridge needs a registry
+  provider, hooks and a serializer per atom, so it is a package of its own.
 - OpenTelemetry wiring. Core covers it, so V2 adds a recipe.
 - A lint rule that flags `catchCause` or `catchDefect` around navigation. V2.
 - `App.warmup()` for `instrumentation.ts`. Only if criterion 16 fails.
