@@ -58,48 +58,43 @@ export const GET = App.route(
 
 ## Streaming and server-sent events
 
-`Stream.toReadableStreamEffect` turns a Stream into a response body that runs on the app services after the handler returns. A client that disconnects cancels the body, which interrupts the stream.
+`Seam.sse(events, schema)` answers with server-sent events. `events` is a Stream, or an Effect that subscribes and returns one:
 
 ```ts
 // app/api/jobs/stream/route.ts
-import { Effect, Schema, Stream } from "effect"
-import { App } from "@/lib/app"
-import { Jobs } from "@/lib/jobs"
-import { JobJson } from "@/lib/jobs/schema"
-
-const toEvent = Schema.encodeSync(JobJson)
-
 export const GET = App.route(Effect.gen(function*() {
   const jobs = yield* Jobs
-  const events = Stream.unwrap(Effect.gen(function*() {
-    const updates = yield* jobs.subscribe
-    return Stream.make(": connected\n\n").pipe(
-      Stream.concat(updates.pipe(Stream.map((job) => `data: ${toEvent(job)}\n\n`))),
-    )
-  }))
-  const body = yield* Stream.toReadableStreamEffect(Stream.encodeText(events))
-  return new Response(body, {
-    headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform" },
-  })
+  return yield* Seam.sse(jobs.subscribe, Job)
 }))
 ```
 
-Two details make this correct:
+- Each value goes out as one `data:` frame with its JSON encoding under the schema.
+- `jobs.subscribe` has the type `Effect<Stream<Job>, never, Scope>`. Build it with `PubSub.subscribe(pubsub).pipe(Effect.map(Stream.fromSubscription))`. `Seam.sse` runs it before the opening comment flushes the headers, so a client that has the headers misses nothing.
+- A client that leaves interrupts the stream and runs its finalizers. A failure ends the stream, logged and reported as entry `"route"`, and the browser reconnects.
 
-- The opening comment flushes the headers. Node sends headers with the first body chunk, so a quiet stream would otherwise leave the client waiting.
-- `jobs.subscribe` has the type `Effect<Stream<Job>, never, Scope>`: it subscribes when it runs, and `Stream.unwrap` keeps that subscription for the life of the stream. The opening comment goes out after the subscription exists, so nothing published after the client sees the headers is lost. Build it in the service with `PubSub.subscribe(pubsub).pipe(Effect.map(Stream.fromSubscription))`.
+In a client component, decode with the same schema:
 
-`JobJson` is `Schema.fromJsonString(Schema.toCodecJson(Job))`, so the browser can decode each event with the same schema.
+```tsx
+"use client"
+import { Sse } from "effect-seam/client"
+
+useEffect(() => Sse.listen("/api/jobs/stream", Job, (job) => setJobs((all) => [job, ...all])), [])
+```
+
+`Sse.listen` returns the close function, and skips events that don't decode. `Sse.decoder(Job)` decodes one `data` string to an `Option` for your own `EventSource`. Keep `Job` in a file with no server imports.
+
+For a plain byte stream, return `new Response(yield* Stream.toReadableStreamEffect(stream))`. The body runs on the app services after the handler returns.
 
 ## An HttpApi on the same services
 
 `App.api` serves an Effect `HttpApi`, or any `HttpRouter` routes layer, from a catch-all route. Its handlers get the app services.
 
+Put the endpoints in a file with no server imports, so client components can import it:
+
 ```ts
-// lib/api.ts
-import { Effect, Layer, Schema } from "effect"
-import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
-import { Jobs } from "./jobs"
+// lib/api-definition.ts
+import { Schema } from "effect"
+import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 
 class JobsGroup extends HttpApiGroup.make("jobs")
   .add(HttpApiEndpoint.get("count", "/count", { success: Schema.Struct({ count: Schema.Number }) }))
@@ -107,6 +102,14 @@ class JobsGroup extends HttpApiGroup.make("jobs")
 {}
 
 export class Api extends HttpApi.make("api").add(JobsGroup).prefix("/api") {}
+```
+
+```ts
+// lib/api.ts
+import { Effect, Layer } from "effect"
+import { HttpApiBuilder } from "effect/http-api"
+import { Api } from "./api-definition"
+import { Jobs } from "./jobs"
 
 const JobsHandlers = HttpApiBuilder.group(Api, "jobs", Effect.fn(function*(handlers) {
   const jobs = yield* Jobs
@@ -122,6 +125,15 @@ import { App } from "@/lib/app"
 import { ApiRoutes } from "@/lib/api"
 
 export const { GET, POST, PUT, PATCH, DELETE } = App.api(ApiRoutes)
+```
+
+A client component calls it through Effect's typed client. In the browser, relative paths resolve against the page, so no base URL is needed:
+
+```ts
+const countJobs = Effect.gen(function*() {
+  const client = yield* HttpApiClient.make(Api)
+  return yield* client.jobs.count()
+}).pipe(Effect.provide(FetchHttpClient.layer))
 ```
 
 The API prefix equals the folder path of the catch-all route. `app/api/[...path]/route.ts` serves `/api/*`, so the `HttpApi` uses `.prefix("/api")`. More specific route folders, such as `app/api/jobs/stream/route.ts`, still win over the catch-all.

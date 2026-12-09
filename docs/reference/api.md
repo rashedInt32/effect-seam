@@ -55,6 +55,14 @@ Both need `CookieWriter`, which only actions and route handlers provide.
 
 Actions provide both services. Routes provide `CacheWriter` only. Pages provide neither.
 
+### Server-sent events
+
+| Name | Type |
+| --- | --- |
+| `Seam.sse(events, schema, options?)` | `Effect<Response, never, R>` |
+
+`events` is a `Stream`, or an `Effect` that subscribes and returns one, such as `jobs.subscribe` with `Scope` in its requirements. Each value goes out as one JSON `data:` frame. `options.headers` adds response headers. Decode the frames with `Sse` from `effect-seam/client`.
+
 ### Work after the response
 
 | Name | Type |
@@ -170,6 +178,17 @@ Import from `effect-seam/client` in client components.
 | `ActionResult.Of<typeof action>` | the result type of an action |
 
 `InvalidInput` is `{ _tag: "InvalidInput", issues }`. Each issue is `{ path, message }`.
+
+## Sse
+
+Import from `effect-seam/client` in client components.
+
+| Name | What |
+| --- | --- |
+| `Sse.listen(url, schema, onEvent, options?)` | opens an `EventSource` and calls `onEvent` with each decoded value. Returns a function that closes it |
+| `Sse.decoder(schema)` | turns one event's `data` into an `Option` of the schema's type |
+
+`listen` options: `onInvalid(data)` for an event that doesn't decode, and `withCredentials`.
 
 ## Form
 

@@ -1,23 +1,8 @@
-// lib/api.ts
-import { Effect, Layer, Schema } from "effect"
-import {
-  HttpApi,
-  HttpApiBuilder,
-  HttpApiEndpoint,
-  HttpApiGroup,
-} from "effect/http-api"
+// lib/api.ts: the handlers, on the server's services.
+import { Effect, Layer } from "effect"
+import { HttpApiBuilder } from "effect/http-api"
+import { Api } from "./api-definition"
 import { Jobs } from "./jobs"
-
-class JobsGroup extends HttpApiGroup.make("jobs")
-  .add(
-    HttpApiEndpoint.get("count", "/count", {
-      success: Schema.Struct({ count: Schema.Number }),
-    }),
-  )
-  .prefix("/jobs")
-{}
-
-export class Api extends HttpApi.make("api").add(JobsGroup).prefix("/api") {}
 
 const JobsHandlers = HttpApiBuilder.group(
   Api,

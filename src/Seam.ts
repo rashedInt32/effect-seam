@@ -22,6 +22,7 @@ export type {
   RouteContext,
 } from "./App.ts"
 export { after, AfterResponse } from "./After.ts"
+export { sse, type SseOptions } from "./internal/sse.ts"
 export {
   ActionResponse,
   type CacheCall,

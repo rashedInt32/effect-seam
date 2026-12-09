@@ -167,7 +167,8 @@ The full port is in `e2e/fixture`, with checks for every path.
 - **Navigation as values.** `yield* Nav.redirect(url)`, `Nav.notFound`, `Nav.forbidden`, `Nav.unauthorized`. Finalizers run before Next.js navigates, and Next's own `redirect()` still works inside `Effect.tryPromise`.
 - **Route failures.** Navigation becomes 307, 308, 404, 403 or 401. Other failures become a 500, logged with the full cause through your app's logger. A client that disconnects interrupts the Effect.
 - **Tracing and error reports.** With a tracer in your layer, each entry point runs in a span, and routes and actions join the caller's `traceparent`. Logs carry `seam.entry`. `Seam.ErrorReporter` gets every failure nobody handled.
-- **HttpApi.** `App.api` serves an Effect `HttpApi` from a catch-all route, on the same services.
+- **HttpApi.** `App.api` serves an Effect `HttpApi` from a catch-all route, on the same services. Client components call it through Effect's `HttpApiClient`, from the same definition.
+- **Server-sent events.** `Seam.sse(jobs.subscribe, Job)` streams one JSON event per value. `Sse.listen` from `effect-seam/client` decodes them in the browser with the same schema.
 - **Tests without Next.** `Seam.testLayer` stands in for the request in service tests. `SeamTest` from `effect-seam/testing` calls a page, action or route export with a fake request and returns navigation as a value.
 
 ## Things to know

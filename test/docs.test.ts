@@ -3,7 +3,10 @@
  * from the API. Each block mirrors one snippet.
  */
 import { describe, expect, it } from "@effect/vitest"
-import { Cause, Context, Effect, Layer, Option, Ref, Schema } from "effect"
+import { Cause, Context, Effect, Layer, Option, Ref, Schema, type Scope, Stream } from "effect"
+import { FetchHttpClient } from "effect/http"
+import { HttpApi, HttpApiClient, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
+import { Sse } from "../src/client.ts"
 import { ActionResult, Nav, Seam } from "../src/index.ts"
 import { SeamTest } from "../src/testing.ts"
 
@@ -229,4 +232,30 @@ const snippets = () => {
     report: ({ entry, cause }) => Effect.sync(() => tracker.capture(Cause.squash(cause), { entry })),
   })
   void ReporterLive
+
+  // ROUTES.md: server-sent events, sent and listened to with one schema.
+  const JobEvent = Schema.Struct({ id: Schema.String, createdAt: Schema.Date })
+  class JobFeed extends Context.Service<JobFeed, {
+    readonly subscribe: Effect.Effect<Stream.Stream<typeof JobEvent.Type>, never, Scope.Scope>
+  }>()("docs/JobFeed") {}
+  Seam.make(Layer.succeed(JobFeed, JobFeed.of({ subscribe: Effect.succeed(Stream.empty) }))).route(Effect.gen(function*() {
+    const jobs = yield* JobFeed
+    return yield* Seam.sse(jobs.subscribe, JobEvent)
+  }))
+  const setJobs = (_update: (all: ReadonlyArray<typeof JobEvent.Type>) => ReadonlyArray<typeof JobEvent.Type>) => undefined
+  const stop: () => void = Sse.listen("/api/jobs/stream", JobEvent, (job) => setJobs((all) => [job, ...all]))
+  void stop
+
+  // ROUTES.md: the HttpApi definition, and a typed client for it.
+  class JobsGroup extends HttpApiGroup.make("jobs")
+    .add(HttpApiEndpoint.get("count", "/count", { success: Schema.Struct({ count: Schema.Number }) }))
+    .prefix("/jobs")
+  {}
+  class Api extends HttpApi.make("api").add(JobsGroup).prefix("/api") {}
+  const countJobs = Effect.gen(function*() {
+    const client = yield* HttpApiClient.make(Api)
+    return yield* client.jobs.count()
+  }).pipe(Effect.provide(FetchHttpClient.layer))
+  const typed: Effect.Effect<{ readonly count: number }, unknown> = countJobs
+  void typed
 }

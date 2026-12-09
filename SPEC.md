@@ -251,11 +251,25 @@ dev the task holds the runtime slot from scheduling until it settles, so a
 reload never disposes services under it. `SeamTest` runs the tasks before it
 returns. `Seam.testLayer` runs each at once.
 
+**D18. Server-sent events share one schema.** Added in V1.1. `Seam.sse` frames
+each value as one `data:` line holding `fromJsonString(toCodecJson(schema))`,
+and `Sse.decoder` in `effect-seam/client` decodes with the same codec, so
+dates and other non-JSON types survive. It takes a Stream, or a scoped
+Effect that subscribes and returns one. With the Effect, the opening comment
+goes out after the subscription, because Node sends headers with the first
+chunk: a client that has the headers misses nothing. A plain Stream cannot
+promise that, since `Stream.toPull` subscribes lazily. A failure after the
+headers can only end the stream, so it is logged and reported as `"route"`,
+and the browser reconnects. seam adds no HttpApi client: Effect's
+`HttpApiClient` already resolves relative URLs against the page, so the docs
+split the definition into a client-safe file instead.
+
 ## API
 
 Names below are the V1 contract. The Success Criteria define the behavior. V1.1
 adds the options in D11 to D13, `Seam.ErrorReporter` in D14 and
-`effect-seam/testing` in D15, and cache helpers in D16.
+`effect-seam/testing` in D15, cache helpers in D16, `Seam.after` in D17, and
+`Seam.sse` with the client `Sse` in D18.
 
 ```ts
 // lib/app.ts: one per app

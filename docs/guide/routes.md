@@ -58,15 +58,21 @@ GET handlers are dynamic by default in Next.js 16.
 
 ## Streaming and server-sent events
 
-`Stream.toReadableStreamEffect` turns a Stream into a response body. The body keeps running on the app services after the handler returns.
+`Seam.sse` answers with server-sent events. Give it a Stream, or an Effect that subscribes and returns one, plus the schema of each value:
 
 <<< @/snippets/routes/stream-route.ts
 
-Two details make this correct:
+Each value goes out as one `data:` line with its JSON encoding. The body keeps running on the app services after the handler returns.
 
-- **The opening comment flushes the headers.** Node sends headers with the first body chunk. Without it, a quiet stream leaves the client waiting.
-- **The subscription exists before the first byte.** `jobs.subscribe` subscribes when it runs, and `Stream.unwrap` keeps that subscription for the life of the stream. So no update published after the client sees the headers is lost.
+- **No lost updates.** `jobs.subscribe` has the type `Effect<Stream<Job>, never, Scope>`. `Seam.sse` runs it first, then sends an opening comment that flushes the headers. So a client that has the headers is already subscribed.
+- **Disconnects clean up.** A client that leaves cancels the body. That interrupts the stream and runs its finalizers, which ends the subscription.
+- **Failures end the stream.** The response has already started, so seam logs the failure, reports it as entry `"route"`, and closes the stream. The browser reconnects on its own.
+- **Edits don't cut it off.** In `next dev`, a live stream keeps its runtime alive until it ends.
 
-A client that disconnects cancels the body, which interrupts the stream. In `next dev`, a live stream also keeps its runtime alive until it ends, so an edit never cuts it off.
+In the browser, `Sse.listen` from `effect-seam/client` decodes each event with the same schema:
 
-On the browser side, decode each event with the same `JobJson` schema.
+<<< @/snippets/routes/JobFeed.tsx
+
+It returns a function that closes the connection, so it fits a `useEffect` cleanup. An event that doesn't match the schema is skipped. Pass `onInvalid` to see it. For your own `EventSource`, `Sse.decoder(Job)` turns one event's `data` into an `Option<Job>`.
+
+To build the Stream yourself, write your own body with `Stream.toReadableStreamEffect`. `Seam.sse` adds the framing, the headers and the cleanup.

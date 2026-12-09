@@ -54,7 +54,8 @@ export interface ObserveOptions {
   readonly log?: boolean | undefined
 }
 
-const report = (entry: Entry, cause: Cause.Cause<unknown>, log: boolean): Effect.Effect<void> =>
+/** Logs a failure when `log` is set, then hands it to `Seam.ErrorReporter`. Never fails. */
+export const report = (entry: Entry, cause: Cause.Cause<unknown>, log: boolean): Effect.Effect<void> =>
   Effect.gen(function*() {
     // stderr for the default logger, as console.error was, since hosts grade stderr as errors.
     if (log) yield* Effect.provideService(Effect.logError(`seam: ${entry} failed`, cause), References.LogToStderr, true)

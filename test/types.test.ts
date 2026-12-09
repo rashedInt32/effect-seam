@@ -3,7 +3,7 @@
  * test only proves it was loaded. Each `@ts-expect-error` must stay an error.
  */
 import { describe, expect, expectTypeOf, it } from "@effect/vitest"
-import { Context, Effect, Layer, Schema } from "effect"
+import { Context, Effect, Layer, Schema, type Scope, Stream } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { type ReactNode, useActionState } from "react"
 import { ActionResult, Form, Seam } from "../src/index.ts"
@@ -45,6 +45,13 @@ const typeChecks = () => {
   // Actions and route handlers may write cookies.
   App.action(Seam.setCookie("a", "b"))
   App.route(Effect.as(Seam.setCookie("a", "b"), new Response()))
+
+  // Seam.sse: a scoped subscription's Scope is handled, and values must match the schema.
+  const subscribe = Effect.succeed(Stream.make({ n: 1 })) as Effect.Effect<Stream.Stream<{ n: number }>, never, Scope.Scope>
+  App.route(Seam.sse(subscribe, Schema.Struct({ n: Schema.Number })))
+  App.route(Seam.sse(Stream.make({ n: 1 }), Schema.Struct({ n: Schema.Number })))
+  // @ts-expect-error The stream's values do not match the schema.
+  App.route(Seam.sse(Stream.make({ n: "1" }), Schema.Struct({ n: Schema.Number })))
 
   // Call shapes.
   void createJob({ type: "email", count: 1 })

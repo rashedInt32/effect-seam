@@ -6,6 +6,12 @@ If you already describe your API with Effect's `HttpApi`, `App.api` serves it fr
 
 This is plain Effect. Nothing here is seam-specific.
 
+Keep the endpoints in their own file. It imports no server code, so client components can import it too:
+
+<<< @/snippets/lib/api-definition.ts
+
+The handlers live in a second file, on your app's services:
+
 <<< @/snippets/lib/api.ts
 
 ## Mount it
@@ -21,6 +27,14 @@ This is plain Effect. Nothing here is seam-specific.
 - **It takes any routes layer.** `App.api` accepts an `HttpApi` layer, or any `HttpRouter` routes layer.
 - **Handlers get app services.** They read the request through Effect's `HttpServerRequest`, not `Seam.header`.
 - **Your tracer and logger see each request.** A tracer or logger in your app layer gets the server's request span and its access log.
+
+## Calling it from a client component
+
+Effect's `HttpApiClient` builds a typed client from the same definition. In the browser it calls your own origin, so it needs no base URL:
+
+<<< @/snippets/routes/JobCount.tsx
+
+`client.jobs.count()` returns the endpoint's success type, and fails with its declared errors. A wrong path or payload is a compile error.
 
 ## In development
 

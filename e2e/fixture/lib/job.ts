@@ -16,6 +16,3 @@ export const Job = Schema.Struct({
 export interface Job extends Schema.Schema.Type<typeof Job> {}
 
 export const NewJob = Schema.Struct({ type: JobType })
-
-/** One job as the JSON text of a server-sent event. */
-export const JobJson = Schema.fromJsonString(Schema.toCodecJson(Job))

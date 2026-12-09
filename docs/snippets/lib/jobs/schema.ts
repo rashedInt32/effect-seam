@@ -25,6 +25,3 @@ export class JobNotFound extends Schema.TaggedError<JobNotFound>()(
   "JobNotFound",
   { id: Schema.String },
 ) {}
-
-/** One job as the JSON text of a server-sent event. */
-export const JobJson = Schema.fromJsonString(Schema.toCodecJson(Job))

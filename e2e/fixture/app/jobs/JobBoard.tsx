@@ -1,12 +1,9 @@
 "use client"
 
-import { ActionResult } from "effect-seam/client"
-import { Option, Schema } from "effect"
+import { ActionResult, Sse } from "effect-seam/client"
 import { useActionState, useEffect, useState } from "react"
-import { type Job, JobJson, type JobStatus } from "@/lib/job"
+import { Job, type JobStatus } from "@/lib/job"
 import { submitJob } from "./actions"
-
-const decodeJob = Schema.decodeUnknownOption(JobJson)
 
 const columns: ReadonlyArray<JobStatus> = ["queued", "processing", "completed", "failed"]
 
@@ -14,13 +11,10 @@ export function JobBoard() {
   const [jobs, setJobs] = useState<ReadonlyMap<string, Job>>(new Map())
   const [state, formAction, pending] = useActionState(submitJob, ActionResult.initial)
 
-  useEffect(() => {
-    const source = new EventSource("/api/jobs/stream")
-    source.onmessage = (event) => {
-      Option.map(decodeJob(event.data), (job) => setJobs((previous) => new Map(previous).set(job.id, job)))
-    }
-    return () => source.close()
-  }, [])
+  useEffect(
+    () => Sse.listen("/api/jobs/stream", Job, (job) => setJobs((previous) => new Map(previous).set(job.id, job))),
+    [],
+  )
 
   return (
     <>
