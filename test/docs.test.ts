@@ -3,12 +3,16 @@
  * from the API. Each block mirrors one snippet.
  */
 import { describe, expect, it } from "@effect/vitest"
-import { Context, Effect, Layer, Option, Schema } from "effect"
+import { Context, Effect, Layer, Option, Ref, Schema } from "effect"
 import { ActionResult, Nav, Seam } from "../src/index.ts"
 
 class QueueFull extends Schema.TaggedError<QueueFull>()("QueueFull", { retryAfterMs: Schema.Number }) {}
 class AccountNotFound extends Schema.TaggedError<AccountNotFound>()("AccountNotFound", {}) {}
-const NewJob = Schema.Struct({ type: Schema.Literals(["resize-image", "send-email"]), priority: Schema.Int })
+const NewJob = Schema.Struct({
+  type: Schema.Literals(["resize-image", "send-email"]),
+  priority: Schema.Int,
+  note: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
+})
 type NewJob = typeof NewJob.Type
 interface Job {
   readonly id: string
@@ -27,6 +31,23 @@ const JobsLive = Layer.succeed(Jobs, Jobs.of({
   submit: (input) => Effect.succeed({ id: "j1", type: input.type }),
   find: (id) => Effect.succeed({ id, type: "send-email" }),
 }))
+// SKILL.md: the minimal service.
+class Notes extends Context.Service<Notes, {
+  readonly list: Effect.Effect<ReadonlyArray<string>>
+  readonly add: (text: string) => Effect.Effect<void>
+}>()("app/Notes") {}
+
+const NotesLive = Layer.effect(
+  Notes,
+  Effect.gen(function*() {
+    const notes = yield* Ref.make<ReadonlyArray<string>>([])
+    return Notes.of({
+      list: Ref.get(notes),
+      add: (text) => Ref.update(notes, (all) => [...all, text]),
+    })
+  }),
+)
+
 const AccountsLive = Layer.succeed(Accounts, Accounts.of({ find: () => Effect.succeed({ closed: false }) }))
 
 // TESTING.md
@@ -42,6 +63,13 @@ describe("docs", () => {
       expect(yield* greeting).toBe("hello ada")
       expect(yield* Seam.cookie("greeted")).toBe("ada")
     }).pipe(Effect.provide(Seam.testLayer({ headers: { "x-who": "ada" } }))))
+
+  it.effect("SKILL.md: the minimal service keeps notes", () =>
+    Effect.gen(function*() {
+      const notes = yield* Notes
+      yield* notes.add("one")
+      expect(yield* notes.list).toEqual(["one"])
+    }).pipe(Effect.provide(NotesLive)))
 
   it("snippets compile", () => {
     expect(typeof snippets).toBe("function")
@@ -62,7 +90,7 @@ const snippets = () => {
     }),
   )
   const onClick = async () => {
-    const result = await submitJob({ type: "send-email", priority: 1 })
+    const result = await submitJob({ type: "send-email", priority: 1, note: "weekly digest" })
     if (ActionResult.isSuccess(result)) return result.value.id
     if (result.error._tag === "QueueFull") return result.error.retryAfterMs
     return result.error.issues.length
@@ -91,8 +119,13 @@ const snippets = () => {
         return Response.json(job)
       }),
   )
+  const LIST = App.route(Effect.gen(function*() {
+    const jobs = yield* Jobs
+    return Response.json(yield* jobs.find("recent"))
+  }))
   void POST
   void GET
+  void LIST
 
   // PAGES.md: params plus searchParams.
   App.page(

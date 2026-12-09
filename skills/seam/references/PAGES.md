@@ -65,9 +65,14 @@ export default App.layout(Effect.fn("AppLayout")(function*({ children }) {
 
 ## Static or dynamic
 
-A page that reads no request data and declares no `searchParams` is static: `next build` prerenders it. Prerendering runs the Effect, so the app layer builds inside `next build`.
+A page that reads no request data and declares no `searchParams` is static: `next build` prerenders it once. Prerendering runs the Effect, so the app layer builds inside `next build`, and the page shows what the services held at that moment.
 
-When the layer needs something that exists only at runtime, such as a database connection or a runtime secret, add `export const dynamic = "force-dynamic"` to that page. A page that reads a header or a cookie is dynamic already.
+Add `export const dynamic = "force-dynamic"` to a page when either holds:
+
+- it shows data that changes at runtime, such as service state or database rows,
+- the layer needs something that exists only at runtime, such as a database connection or a runtime secret.
+
+A page that reads a header or a cookie is dynamic already.
 
 ## Metadata and other server exports
 

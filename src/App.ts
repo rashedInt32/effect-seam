@@ -123,6 +123,7 @@ type ParamsOf<O> = O extends { readonly params: infer P extends Codec } ? P["Typ
 type SearchOf<O> = O extends { readonly searchParams: infer S extends Codec } ? S["Type"] : undefined
 type InputOf<O> = O extends { readonly input: infer I extends Codec } ? I["Type"] : void
 type InputEncodedOf<O> = O extends { readonly input: infer I extends Codec } ? I["Encoded"] : void
+type ReturnOf<O, A> = O extends { readonly output: infer X extends Codec } ? X["Type"] : A
 type ValueOf<O, A> = O extends { readonly output: infer X extends Codec } ? X["Encoded"] : A
 type ErrorOf<O> =
   | (O extends { readonly errors: ReadonlyArray<infer X extends ErrorCodec> } ? X["Encoded"] : never)
@@ -197,7 +198,7 @@ export interface App<R, ER> {
     ): Action<void, A, never>
     <const O extends ActionOptions, A, E, R2 extends R | RequestContext | CookieWriter>(
       options: O,
-      handler: Handler<InputOf<O>, A, E, R2>,
+      handler: Handler<InputOf<O>, ReturnOf<O, A>, E, R2>,
     ): Action<InputEncodedOf<O>, ValueOf<O, A>, ErrorOf<O>>
   }
 

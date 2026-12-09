@@ -23,9 +23,17 @@ export const POST = App.route(Effect.fn("postJob")(function*(request) {
 }))
 ```
 
-- The handler is an Effect, or `(request, { params }) => Effect`.
+- The handler is an Effect, or `(request, { params }) => Effect`. A handler that needs no request is a plain Effect:
+
+  ```ts
+  export const GET = App.route(Effect.gen(function*() {
+    const jobs = yield* Jobs
+    return Response.json(yield* jobs.recent)
+  }))
+  ```
+
 - Pass `{ params: Schema }` first to decode segments. A bad segment answers 404.
-- Give every expected failure a deliberate status with `catchTag`.
+- Give every expected failure a deliberate status with `catchTag`. `Response.json(error)` on a `Schema.TaggedError` sends its fields plus `_tag`, for example `{"_tag":"QueueFull","retryAfterMs":1000}`.
 - GET handlers are dynamic by default in Next.js 16.
 
 ```ts

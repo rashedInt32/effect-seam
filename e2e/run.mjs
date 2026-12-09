@@ -153,9 +153,9 @@ class Server {
     }
     return { status: response.status, headers: response.headers, raw, value, error }
   }
-  async formPost(name, fields, path = "/probe") {
+  async formPost(name, fields, path = "/probe", file = `${path.slice(1)}/actions`) {
     const form = new FormData()
-    form.append(`$ACTION_ID_${this.actionId(name)}`, "")
+    form.append(`$ACTION_ID_${this.actionId(name, file)}`, "")
     for (const [k, v] of Object.entries(fields)) form.append(k, v)
     return nativeFetch(this.base + path, { method: "POST", body: form, redirect: "manual" })
   }
@@ -455,6 +455,20 @@ const prodScenario = async () => {
       accepted > 0 && refused > 0 && accepted + refused === 40, `accepted ${accepted} refused ${refused}`)
     sse.close()
     await sse.done
+
+    // [22] the notes feature a fresh agent wrote from the skill alone
+    const json = (body) => ({ method: "POST", headers: { "content-type": "application/json" }, body })
+    const noteOk = await server.get("/api/notes", json('{"text":"hello"}'))
+    const noteDup = await server.get("/api/notes", json('{"text":"hello"}'))
+    const noteEmpty = await server.get("/api/notes", json('{"text":""}'))
+    const noteJunk = await server.get("/api/notes", json("nope"))
+    const noteStatuses = [noteOk, noteDup, noteEmpty, noteJunk].map((r) => r.status).join(",")
+    check(scenario, "22", "skill-written route answers 201, 409, 400, 400", noteStatuses === "201,409,400,400", noteStatuses)
+    const noteForm = await server.formPost("addNote", { text: "from-form" }, "/notes")
+    const notesPage = await (await server.get("/notes")).text()
+    const listed = [...notesPage.matchAll(/<li class="note">([^<]*)<\/li>/g)].map((m) => m[1])
+    check(scenario, "22", "skill-written action works as a plain form and the page lists both notes",
+      noteForm.status === 303 && listed.join(",") === "hello,from-form", `${noteForm.status} [${listed.join(",")}]`)
 
     // [17] HttpApi on the app services
     const api = await server.get("/v1/probe/hello")

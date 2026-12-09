@@ -17,13 +17,34 @@ This skill covers the boundary with Next.js. Use the `effect` skill for services
 Done when every entry point imports `App` from one module.
 
 ```ts
+// lib/notes.ts: a service, as the effect skill describes
+import { Context, Effect, Layer, Ref } from "effect"
+
+export class Notes extends Context.Service<Notes, {
+  readonly list: Effect.Effect<ReadonlyArray<string>>
+  readonly add: (text: string) => Effect.Effect<void>
+}>()("app/Notes") {}
+
+export const NotesLive = Layer.effect(
+  Notes,
+  Effect.gen(function*() {
+    const notes = yield* Ref.make<ReadonlyArray<string>>([])
+    return Notes.of({
+      list: Ref.get(notes),
+      add: (text) => Ref.update(notes, (all) => [...all, text]),
+    })
+  }),
+)
+```
+
+```ts
 // lib/app.ts
 import { Seam } from "@rashed.parvez/seam"
 import { Layer } from "effect"
-import { JobsLive } from "./jobs"
 import { MailerLive } from "./mailer"
+import { NotesLive } from "./notes"
 
-export const App = Seam.make(Layer.mergeAll(JobsLive, MailerLive))
+export const App = Seam.make(Layer.mergeAll(NotesLive, MailerLive))
 ```
 
 The layer is fully provided (`Layer<R, E, never>`). It builds on first use, once per production server. In `next dev`, an edit to a service swaps in a fresh runtime and disposes the old one once idle.
@@ -50,6 +71,7 @@ A handler is an Effect, or a function from props to an Effect. `Effect.fn("Name"
 - Decode every input where it enters: `params` and `searchParams` options on pages, `input` on actions, `params` on routes, `Schema.decodeUnknownEffect` for request bodies.
 - Model expected failures as `Schema.TaggedError`. List the ones the browser should see in the action's `errors`.
 - Navigate with `yield* Nav.redirect(url)`, `Nav.notFound`, `Nav.forbidden` or `Nav.unauthorized`. They are typed failures that return `never`.
+- A page that reads no request data is prerendered once by `next build`. Give a page that shows live data, such as service state or database rows, `export const dynamic = "force-dynamic"`.
 - Recover with `Effect.catchTag("Tag", ...)`. A catch-all recovery re-fails any value where `Nav.isNavigation(error)` holds.
 - Read the request with `Seam.header`, `Seam.headers`, `Seam.cookie` and `Seam.cookies`. Write cookies with `Seam.setCookie` and `Seam.deleteCookie`.
 - Start long-lived work (workers, subscriptions, pools) inside the layer with `Effect.forkScoped` or `Effect.acquireRelease`, so reloads and shutdown dispose it.

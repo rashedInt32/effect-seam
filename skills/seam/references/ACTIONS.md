@@ -11,6 +11,7 @@ import { Schema } from "effect"
 export const NewJob = Schema.Struct({
   type: Schema.Literals(["resize-image", "send-email"]),
   priority: Schema.Int,
+  note: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
 })
 
 export class QueueFull extends Schema.TaggedError<QueueFull>()("QueueFull", {
@@ -61,7 +62,7 @@ import { submitJob } from "./actions"
 
 export function QuickSubmit() {
   const onClick = async () => {
-    const result = await submitJob({ type: "send-email", priority: 1 })
+    const result = await submitJob({ type: "send-email", priority: 1, note: "weekly digest" })
     if (ActionResult.isSuccess(result)) console.log("queued", result.value.id)
     else if (result.error._tag === "QueueFull") console.log("busy, retry in", result.error.retryAfterMs)
   }
@@ -69,7 +70,7 @@ export function QuickSubmit() {
 }
 ```
 
-As a plain form action. It works without JavaScript, and the result is dropped:
+As a plain form action. It works without JavaScript, and the result is dropped: on success it does whatever the action does (often `Nav.redirect`), and on a declared error or `InvalidInput` the page re-renders with no message. Use `useActionState` to show errors.
 
 ```tsx
 <form action={submitJob}>...</form>
@@ -94,6 +95,7 @@ export function JobForm() {
         <option value="send-email">Email</option>
       </select>
       <input name="priority" defaultValue="1" />
+      <input name="note" />
       {errors.priority?.map((message) => <p key={message}>{message}</p>)}
       {ActionResult.isFailure(state) && state.error._tag === "QueueFull" && <p>Busy, try again shortly.</p>}
       <button type="submit" disabled={pending}>Add job</button>
@@ -116,7 +118,13 @@ export function JobForm() {
 ## After a mutation
 
 ```ts
+"use server"
+
+import { Nav, Seam } from "@rashed.parvez/seam"
+import { Effect, Schema } from "effect"
 import { revalidatePath } from "next/cache"
+import { App } from "@/lib/app"
+import { Jobs } from "@/lib/jobs"
 
 export const archiveJob = App.action(
   { input: Schema.Struct({ id: Schema.String }) },

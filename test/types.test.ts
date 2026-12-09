@@ -71,6 +71,14 @@ const typeChecks = () => {
     },
   )
 
+  // With `output`, the handler returns the schema's Type and the client sees its Encoded form.
+  const Stamp = Schema.Struct({ at: Schema.DateFromString })
+  const stamped = App.action({ output: Stamp }, Effect.succeed({ at: new Date(0) }))
+  type StampedValue = ActionResult.Of<typeof stamped> extends infer R ? R extends { readonly _tag: "Success"; readonly value: infer V } ? V : never : never
+  expectTypeOf<StampedValue>().toEqualTypeOf<{ readonly at: string }>()
+  // @ts-expect-error the handler must return the output schema's Type
+  App.action({ output: Stamp }, Effect.succeed({ at: "not a date" }))
+
   // `next build` rejects a route export whose second argument type admits
   // `undefined` or does not fit `{ params: Promise<Segments> }`.
   type SecondArg<F> = F extends (...args: [any, infer C]) => any ? C : never
