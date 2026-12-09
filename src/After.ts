@@ -5,11 +5,9 @@
  * @since 0.2.0
  */
 import { Effect } from "effect"
-// `#next/...` is mapped in package.json, like `#next/headers`.
-import { after as nextAfter } from "#next/server"
 import { observe } from "./internal/observe.ts"
+import { host } from "./internal/host.ts"
 import { hold, type Slot } from "./internal/runtime.ts"
-import { testRequests } from "./internal/testStore.ts"
 import type { Snapshot } from "./internal/snapshot.ts"
 import { RequestContext } from "./Request.ts"
 
@@ -44,11 +42,7 @@ export const scheduleAfter = (snap: Snapshot, slot: Slot) => (task: () => Promis
     const release = hold(slot)
     const held = () => task().finally(release)
     try {
-      snap(() => {
-        const test = testRequests.getStore()
-        if (test === undefined) nextAfter(held)
-        else test.after.push(held)
-      })
+      snap(() => host().after(held))
     } catch (error) {
       release()
       throw error

@@ -89,4 +89,4 @@ Three independent reviews: modularity, simplification, quality. Each bug gets a 
 
 ## Batch 2: refactors
 - [x] R7 One drain primitive for slots and API mounts. Slot is opaque outside runtime.ts.
-- [ ] R8 One Host module is the only importer of #next/*.
+- [x] R8 One Host module is the only importer of #next/*.

@@ -20,7 +20,7 @@ An Effect v4 adapter for the Next.js App Router. `SPEC.md` is the contract: deci
 
 ## Gotchas
 
-- `src/` imports Next only through `#next/navigation`, `#next/headers`, `#next/cache` and `#next/server`, which the `imports` map in `package.json` resolves.
+- `src/` imports Next only in `src/internal/host.ts`, and only through `#next/navigation`, `#next/headers`, `#next/cache` and `#next/server`, which the `imports` map in `package.json` resolves. `test/host.test.ts` checks it.
   - Next's server bundles match `react-server` and get the bare specifier, which Next aliases per layer.
   - Node and vitest get the `.js` file.
   - A bare `next/navigation` import breaks vitest for users. A `.js` import breaks Turbopack route handlers.

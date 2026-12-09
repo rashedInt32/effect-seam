@@ -245,8 +245,10 @@ logger already logs them, so seam only reports. Routes also log it through the a
 runs an export inside a fake request: an AsyncLocalStorage store keyed on
 `Symbol.for`, so module copies share it. Inside it the live request services
 read and write the store instead of `next/headers`, and `navigate` throws a
-marker that `SeamTest` returns as a `Navigated` value. Outside it, nothing
-changes but one store lookup per request read.
+marker that `SeamTest` returns as a `Navigated` value. One internal module,
+`internal/host.ts`, makes every call to Next and picks the Next or test
+adapter per call. Outside a test, nothing changes but one store lookup per
+request read.
 
 **D16. Cache invalidation is typed by scope.** Added in V1.1. Next allows
 `revalidatePath` and `revalidateTag` in actions and route handlers, and

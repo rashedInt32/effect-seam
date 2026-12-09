@@ -2,12 +2,8 @@
  * Turning a failed Exit into Next.js behavior. See SPEC D2 and D7.
  */
 import { Cause, Context } from "effect"
-// `#next/...` is mapped in package.json. Next's server bundles match the
-// `react-server` condition and get the bare specifier, which Next aliases per
-// layer. Node and vitest get the `.js` file, which plain ESM can resolve.
-import * as NextNavigation from "#next/navigation"
 import { isNavigation, type Navigation } from "../Nav.ts"
-import { testNavigation, testRequests } from "./testStore.ts"
+import { host, rethrowNext } from "./host.ts"
 
 /** Every error value in a cause, typed failures and defects, in order. */
 export const causeValues = (cause: Cause.Cause<unknown>): ReadonlyArray<unknown> => {
@@ -48,26 +44,7 @@ export const findNavigation = (cause: Cause.Cause<unknown>): Navigation | undefi
  * Performs a seam navigation through Next.js. Next throws, so this never
  * returns. Inside `SeamTest` it throws a marker that becomes a value instead.
  */
-export const navigate = (nav: Navigation): never => {
-  if (testRequests.getStore() !== undefined) throw testNavigation(nav)
-  const type = nav.replace === undefined
-    ? undefined
-    : nav.replace
-    ? NextNavigation.RedirectType.replace
-    : NextNavigation.RedirectType.push
-  switch (nav.kind) {
-    case "redirect":
-      return NextNavigation.redirect(nav.url ?? "/", type)
-    case "permanentRedirect":
-      return NextNavigation.permanentRedirect(nav.url ?? "/", type)
-    case "notFound":
-      return NextNavigation.notFound()
-    case "forbidden":
-      return NextNavigation.forbidden()
-    case "unauthorized":
-      return NextNavigation.unauthorized()
-  }
-}
+export const navigate = (nav: Navigation): never => host().navigate(nav)
 
 /** The HTTP response for a navigation inside a route handler. No Next.js flags needed. */
 export const navigationResponse = (nav: Navigation): Response => {
@@ -95,7 +72,7 @@ const MAX_CAUSE_DEPTH = 8
 const rethrowNextError = (value: unknown): void => {
   let current: unknown = value
   for (let depth = 0; depth < MAX_CAUSE_DEPTH && current != null; depth++) {
-    NextNavigation.unstable_rethrow(current)
+    rethrowNext(current)
     current = typeof current === "object" && "cause" in current ? current.cause : undefined
   }
 }

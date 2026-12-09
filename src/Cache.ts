@@ -11,9 +11,8 @@
  * @since 0.2.0
  */
 import { Context, Effect } from "effect"
-// `#next/...` is mapped in package.json, like `#next/headers`.
-import * as NextCache from "#next/cache"
-import { type CacheCall, testRequests } from "./internal/testStore.ts"
+import { host } from "./internal/host.ts"
+import type { CacheCall } from "./internal/testStore.ts"
 import type { Snapshot } from "./internal/snapshot.ts"
 
 export type { CacheCall } from "./internal/testStore.ts"
@@ -83,31 +82,19 @@ export const updateTag = (tag: string): Effect.Effect<void, never, ActionRespons
 export const refresh: Effect.Effect<void, never, ActionResponse> = ActionResponse.use((response) => response.refresh)
 
 /** Runs a Next.js cache call in the request's context, or records it inside `SeamTest`. */
-const call = (snap: Snapshot, record: CacheCall, live: () => void): Effect.Effect<void> =>
-  Effect.sync(() =>
-    snap(() => {
-      const test = testRequests.getStore()
-      if (test === undefined) live()
-      else test.cache.push(record)
-    })
-  )
+const call = (snap: Snapshot, record: CacheCall): Effect.Effect<void> => Effect.sync(() => snap(() => host().cache(record)))
 
 /** The live CacheWriter for one call. */
 export const liveCacheWriter = (snap: Snapshot): CacheWriter["Service"] =>
   CacheWriter.of({
     revalidatePath: (path, type) =>
-      call(
-        snap,
-        type === undefined ? { _tag: "revalidatePath", path } : { _tag: "revalidatePath", path, type },
-        () => type === undefined ? NextCache.revalidatePath(path) : NextCache.revalidatePath(path, type),
-      ),
-    revalidateTag: (tag, profile) =>
-      call(snap, { _tag: "revalidateTag", tag, profile }, () => NextCache.revalidateTag(tag, profile)),
+      call(snap, type === undefined ? { _tag: "revalidatePath", path } : { _tag: "revalidatePath", path, type }),
+    revalidateTag: (tag, profile) => call(snap, { _tag: "revalidateTag", tag, profile }),
   })
 
 /** The live ActionResponse for one call. */
 export const liveActionResponse = (snap: Snapshot): ActionResponse["Service"] =>
   ActionResponse.of({
-    updateTag: (tag) => call(snap, { _tag: "updateTag", tag }, () => NextCache.updateTag(tag)),
-    refresh: call(snap, { _tag: "refresh" }, () => NextCache.refresh()),
+    updateTag: (tag) => call(snap, { _tag: "updateTag", tag }),
+    refresh: call(snap, { _tag: "refresh" }),
   })
