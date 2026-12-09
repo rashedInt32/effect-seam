@@ -61,6 +61,13 @@ describe("Seam.after", () => {
     expect(await inRequest({}, () => logOf(App))).toEqual(["after"])
   })
 
+  it("runs inside SeamTest before a thrown failure returns", async () => {
+    const App = Seam.make(AuditLive)
+    const Page = App.page(Effect.andThen(Seam.after(record("after")), Effect.die("page broke")))
+    await expect(SeamTest.page(Page)).rejects.toThrow("page broke")
+    expect(await inRequest({}, () => logOf(App))).toEqual(["after"])
+  })
+
   it("holds the dev runtime until the task ends, across a reload", async () => {
     const events: Array<string> = []
     const Tracked = Layer.effect(

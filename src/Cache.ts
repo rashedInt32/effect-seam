@@ -53,10 +53,7 @@ export class ActionResponse extends Context.Service<ActionResponse, {
  * @since 0.2.0
  */
 export const revalidatePath = (path: string, type?: "page" | "layout"): Effect.Effect<void, never, CacheWriter> =>
-  Effect.gen(function*() {
-    const writer = yield* CacheWriter
-    yield* writer.revalidatePath(path, type)
-  })
+  CacheWriter.use((writer) => writer.revalidatePath(path, type))
 
 /**
  * Marks tagged data stale. The next request serves stale data while it
@@ -66,10 +63,7 @@ export const revalidatePath = (path: string, type?: "page" | "layout"): Effect.E
  * @since 0.2.0
  */
 export const revalidateTag = (tag: string, profile: RevalidateProfile = "max"): Effect.Effect<void, never, CacheWriter> =>
-  Effect.gen(function*() {
-    const writer = yield* CacheWriter
-    yield* writer.revalidateTag(tag, profile)
-  })
+  CacheWriter.use((writer) => writer.revalidateTag(tag, profile))
 
 /**
  * Expires tagged data at once, so the action's response shows the change.
@@ -78,10 +72,7 @@ export const revalidateTag = (tag: string, profile: RevalidateProfile = "max"): 
  * @since 0.2.0
  */
 export const updateTag = (tag: string): Effect.Effect<void, never, ActionResponse> =>
-  Effect.gen(function*() {
-    const response = yield* ActionResponse
-    yield* response.updateTag(tag)
-  })
+  ActionResponse.use((response) => response.updateTag(tag))
 
 /**
  * Reruns the current route's dynamic work in the action's response, without
@@ -89,10 +80,7 @@ export const updateTag = (tag: string): Effect.Effect<void, never, ActionRespons
  *
  * @since 0.2.0
  */
-export const refresh: Effect.Effect<void, never, ActionResponse> = Effect.gen(function*() {
-  const response = yield* ActionResponse
-  yield* response.refresh
-})
+export const refresh: Effect.Effect<void, never, ActionResponse> = ActionResponse.use((response) => response.refresh)
 
 /** Runs a Next.js cache call in the request's context, or records it inside `SeamTest`. */
 const call = (snap: Snapshot, record: CacheCall, live: () => void): Effect.Effect<void> =>

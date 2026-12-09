@@ -3,7 +3,7 @@
  *
  * @since 0.1.0
  */
-import { Cause, Context, Effect, Exit, type FileSystem, type Layer, type Path, Schema, SchemaIssue } from "effect"
+import { Cause, Context, Effect, Exit, type FileSystem, type Layer, type Path, Result, Schema, SchemaIssue } from "effect"
 import type { Etag, HttpPlatform, HttpRouter } from "effect/http"
 import type { ReactNode } from "react"
 import * as ActionResult from "./ActionResult.ts"
@@ -559,9 +559,8 @@ const issueDecoder = (codec: Codec) => {
   return (raw: unknown): Effect.Effect<unknown, InvalidInputFailure> =>
     Effect.mapError(first(raw), (error) => {
       if (!hasAtMostValues(raw, MAX_VALUES_FOR_ALL_ISSUES)) return new InvalidInputFailure(toIssues(error))
-      const exit = all(raw)
-      const every = Exit.isFailure(exit) ? firstFailure(exit.cause)?.value : undefined
-      return new InvalidInputFailure(toIssues(every instanceof Schema.SchemaError ? every : error))
+      const every = Exit.findError(all(raw))
+      return new InvalidInputFailure(toIssues(Result.isSuccess(every) ? every.success : error))
     })
 }
 

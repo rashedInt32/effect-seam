@@ -29,6 +29,11 @@ describe("navigation through throwFailure", () => {
     expect(digestOf(error)).toMatch(/^NEXT_REDIRECT;push;\/a;307;/)
   })
 
+  it("permanentRedirect with replace false pushes", async () => {
+    const error = await failWith(Nav.permanentRedirect("/b", { replace: false }))
+    expect(digestOf(error)).toMatch(/^NEXT_REDIRECT;push;\/b;308;/)
+  })
+
   it("permanentRedirect uses 308", async () => {
     const error = await failWith(Nav.permanentRedirect("/new"))
     expect(digestOf(error)).toMatch(/^NEXT_REDIRECT;replace;\/new;308;/)

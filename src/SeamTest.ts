@@ -97,16 +97,7 @@ const within = <T>(headers: Headers, init: RequestInit, f: () => Promise<T>) => 
   const drain = async () => {
     for (let i = 0; i < after.length; i++) await after[i]!()
   }
-  const run = testRequests.run({ headers, jar, cache, after }, f).then(
-    async (value) => {
-      await drain()
-      return value
-    },
-    async (error: unknown) => {
-      await drain()
-      throw error
-    },
-  )
+  const run = testRequests.run({ headers, jar, cache, after }, f).finally(drain)
   return { run, cookies: () => Object.fromEntries(jar), cache }
 }
 

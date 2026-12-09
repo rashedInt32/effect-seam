@@ -29,7 +29,7 @@ export const after = <E, R>(effect: Effect.Effect<void, E, R>): Effect.Effect<vo
   Effect.gen(function*() {
     const context = yield* Effect.context<R>()
     const request = yield* RequestContext
-    const task = effect.pipe(observe("after", { span: "seam.after", log: true }), Effect.catchCause(() => Effect.void))
+    const task = effect.pipe(observe("after", { span: "seam.after", log: true }), Effect.ignoreCause)
     yield* request.after(() => Effect.runPromiseWith(context)(task))
   })
 

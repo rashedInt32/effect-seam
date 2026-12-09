@@ -99,13 +99,17 @@ describe("spans", () => {
     const Page = App.page(() => Effect.succeed("p"))
     const Layout = App.layout(() => Effect.succeed("l"))
     const fn = App.fn(() => Effect.succeed("f"))
+    const fnWithParams = App.fn({ params: Schema.Struct({ id: Schema.String }) }, () => Effect.succeed("m"))
+    const Component = App.component(Effect.succeed("c"))
     await inRequest({}, async () => {
       await Page({ params: Promise.resolve({}), searchParams: Promise.resolve({}) })
       await Layout({ params: Promise.resolve({}), children: null })
       await fn()
+      await fnWithParams({ params: Promise.resolve({ id: "1" }) })
+      await Component({})
       await App.run(Effect.void)
     })
-    expect(names(spans)).toEqual(["seam.page", "seam.layout", "seam.fn", "seam.run"])
+    expect(names(spans)).toEqual(["seam.page", "seam.layout", "seam.fn", "seam.fn", "seam.component", "seam.run"])
   })
 })
 

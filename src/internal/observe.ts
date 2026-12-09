@@ -61,7 +61,7 @@ export const report = (entry: Entry, cause: Cause.Cause<unknown>, log: boolean):
     // stderr for the default logger, as console.error was, since hosts grade stderr as errors.
     if (log) yield* Effect.provideService(Effect.logError(`seam: ${entry} failed`, cause), References.LogToStderr, true)
     const reporter = yield* ErrorReporter
-    yield* Effect.catchCause(Effect.suspend(() => reporter.report({ entry, cause })), () => Effect.void)
+    yield* Effect.ignoreCause(Effect.suspend(() => reporter.report({ entry, cause })))
   })
 
 /** True when a tracer backend is installed, so spans have a reader. */

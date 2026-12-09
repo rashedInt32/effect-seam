@@ -93,10 +93,9 @@ export interface DeleteCookieOptions {
  *
  * @since 0.1.0
  */
-export const headers: Effect.Effect<ReadonlyHeaders, never, RequestContext> = Effect.gen(function*() {
-  const request = yield* RequestContext
-  return yield* request.headers
-})
+export const headers: Effect.Effect<ReadonlyHeaders, never, RequestContext> = RequestContext.use((request) =>
+  request.headers
+)
 
 /**
  * One request header, or `undefined` when it is missing.
@@ -111,10 +110,9 @@ export const header = (name: string): Effect.Effect<string | undefined, never, R
  *
  * @since 0.1.0
  */
-export const cookies: Effect.Effect<ReadonlyArray<RequestCookie>, never, RequestContext> = Effect.gen(function*() {
-  const request = yield* RequestContext
-  return yield* request.cookies
-})
+export const cookies: Effect.Effect<ReadonlyArray<RequestCookie>, never, RequestContext> = RequestContext.use((
+  request,
+) => request.cookies)
 
 /**
  * Waits for an incoming request, through Next's `connection()`. Everything
@@ -128,10 +126,9 @@ export const cookies: Effect.Effect<ReadonlyArray<RequestCookie>, never, Request
  *
  * @since 0.2.0
  */
-export const connection: Effect.Effect<void, never, RequestContext> = Effect.gen(function*() {
-  const request = yield* RequestContext
-  yield* request.connection
-})
+export const connection: Effect.Effect<void, never, RequestContext> = RequestContext.use((request) =>
+  request.connection
+)
 
 /**
  * One request cookie value, or `undefined` when it is missing.
@@ -151,11 +148,7 @@ export const setCookie = (
   name: string,
   value: string,
   options?: CookieOptions,
-): Effect.Effect<void, never, CookieWriter> =>
-  Effect.gen(function*() {
-    const writer = yield* CookieWriter
-    yield* writer.set(name, value, options)
-  })
+): Effect.Effect<void, never, CookieWriter> => CookieWriter.use((writer) => writer.set(name, value, options))
 
 /**
  * Deletes a response cookie. Server actions and route handlers only. Pass the
@@ -164,10 +157,7 @@ export const setCookie = (
  * @since 0.1.0
  */
 export const deleteCookie = (name: string, options?: DeleteCookieOptions): Effect.Effect<void, never, CookieWriter> =>
-  Effect.gen(function*() {
-    const writer = yield* CookieWriter
-    yield* writer.delete(name, options)
-  })
+  CookieWriter.use((writer) => writer.delete(name, options))
 
 /** Runs a function inside the async context captured when the seam call started. */
 export type Snapshot = <T>(fn: () => T) => T
