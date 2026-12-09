@@ -77,14 +77,14 @@ Three independent reviews: modularity, simplification, quality. Each bug gets a 
 - [x] B7 Dev: a reload closes held event streams, so EventSource reconnects to the new runtime.
 - [x] B8 fieldErrors survives fields named like Object.prototype keys.
 - [x] B9 App.api is observed: handler defects reach ErrorReporter.
-- [ ] B10 A declared action error that fails to encode is reported (fixed by R2).
+- [x] B10 A declared action error that fails to encode is reported (fixed by R2).
 
 ## Batch 1: refactors
 - [x] R4 Effect v4 built-ins: Service.use, Effect.failSync, Cause.findError, Effect.ignoreCause, Promise.finally.
 - [x] R6 Dead code: Runtime.currentSlot, the unused ER parameter. ActionResult.success and failure are public.
 - [x] R5 Named service sets per scope, shared Next export types, no Request and Cache type cycle.
 - [x] R1 Input decoding moves to internal/decode.ts.
-- [ ] R2 Action failures become results inside the program.
+- [x] R2 Action failures become results inside the program.
 - [ ] R3 One runner for page, layout, component, fn and run. One D11 helper. One options-or-handler split.
 
 ## Batch 2: refactors

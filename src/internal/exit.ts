@@ -41,14 +41,6 @@ export const hintMissingService = (cause: Cause.Cause<unknown>, key: string): vo
   }
 }
 
-/** The first typed failure, ignoring defects and interruptions. */
-export const firstFailure = (cause: Cause.Cause<unknown>): { readonly value: unknown } | undefined => {
-  for (const reason of cause.reasons) {
-    if (Cause.isFailReason(reason)) return { value: reason.error }
-  }
-  return undefined
-}
-
 export const findNavigation = (cause: Cause.Cause<unknown>): Navigation | undefined =>
   causeValues(cause).find(isNavigation)
 

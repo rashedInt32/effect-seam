@@ -35,9 +35,9 @@ These are expected, so seam never reports them:
 - navigation, like `Nav.redirect` or `Nav.notFound`
 - Next.js's own control flow, like a redirect thrown inside `tryPromise`
 - interruption, such as a client that disconnects
-- an action's declared errors and its bad input
+- an action's declared errors and its bad input, which end the action's span without an error
 
-A failure can have several parts, such as a redirect plus a cleanup step that died. seam reports it if any part is outside this list. The redirect still happens.
+A failure can have several parts, such as a redirect plus a cleanup step that died. seam reports it if any part is outside this list. The redirect still happens. An action's declared error beside a defect, or one whose fields fail to encode, is reported and thrown too.
 
 Everything else is a failure nobody handled. seam then does two things:
 

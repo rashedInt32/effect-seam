@@ -13,15 +13,7 @@ import { mountApi, routeKey } from "./internal/api.ts"
 import * as Body from "./internal/body.ts"
 import * as Decode from "./internal/decode.ts"
 import { observe, parentFrom, whenTracing } from "./internal/observe.ts"
-import {
-  findNavigation,
-  firstFailure,
-  navigate,
-  navigationResponse,
-  rethrowNextErrors,
-  throwFailure,
-  toThrowable,
-} from "./internal/exit.ts"
+import { findNavigation, isControlFlow, navigationResponse, rethrowNextErrors, throwFailure } from "./internal/exit.ts"
 import * as Runtime from "./internal/runtime.ts"
 import { findUnsendable, openFieldWarning, unsendableMessage } from "./internal/sendable.ts"
 import * as Nav from "./Nav.ts"
@@ -467,6 +459,21 @@ const pickFields = (value: unknown, fields: Schema.Struct.Fields): Record<string
   return out
 }
 
+/**
+ * The answer to a route that failed: the navigation's response, Next's
+ * control flow rethrown, 499 when the client left, else 500. The program
+ * logged its own failure through the app logger. One that never ran, such as
+ * when the app layer fails to build, has no app logger, so it goes to stderr.
+ */
+const failureResponse = (cause: Cause.Cause<unknown>, request: Request, ran: boolean): Response => {
+  const nav = findNavigation(cause)
+  if (nav) return navigationResponse(nav)
+  rethrowNextErrors(cause)
+  if (!ran) console.error(Cause.pretty(cause))
+  if (request.signal.aborted) return new Response(null, { status: 499 })
+  return new Response("Internal Server Error", { status: 500 })
+}
+
 /** What a call may do: render, or also write cookies and the cache, or also shape an action's response. */
 type Scope = "render" | "route" | "action"
 
@@ -569,13 +576,33 @@ export const makeApp = <R>(key: string): App<R> => {
         if (warning !== undefined) console.warn(warning)
       }
     }
-    /** The declared error a failure matches, by its fields. */
-    const matchDeclared = (value: unknown) =>
-      declared.find(({ fields, struct }) => Schema.is(struct)(pickFields(value, fields)))
-    /** Bad input and declared errors become a Failure value, so they are not reported. */
-    const expected = (cause: Cause.Cause<unknown>): boolean => {
-      const failed = firstFailure(cause)
-      return failed !== undefined && (failed.value instanceof Decode.InvalidInputFailure || matchDeclared(failed.value) !== undefined)
+    /**
+     * Bad input and declared errors become a Failure value inside the observed
+     * program, so they end the span cleanly and are never reported. Anything
+     * else, a defect beside them included, stays a failure. So does a declared
+     * error that fails to encode, which is then reported like any fault.
+     */
+    const toResult = (cause: Cause.Cause<unknown>): Effect.Effect<ActionResult.Failure<unknown>, unknown> => {
+      const reasons = cause.reasons.filter((reason) => !Cause.isInterruptReason(reason))
+      const only = reasons.length === 1 ? reasons[0]! : undefined
+      if (only === undefined || !Cause.isFailReason(only) || isControlFlow(only.error)) return Effect.failCause(cause)
+      const error = only.error
+      if (error instanceof Decode.InvalidInputFailure) {
+        return Effect.succeed(ActionResult.failure({ _tag: "InvalidInput", issues: error.issues }))
+      }
+      const match = declared.find(({ fields, struct }) => Schema.is(struct)(pickFields(error, fields)))
+      if (match === undefined) return Effect.failCause(cause)
+      const encode = Schema.encodeUnknownEffect(match.struct)(pickFields(error, match.fields)) as Effect.Effect<
+        unknown,
+        Schema.SchemaError
+      >
+      return encode.pipe(
+        Effect.map(ActionResult.failure),
+        Effect.mapError((issue) =>
+          new Error(`seam: the declared error ${String((error as { _tag?: unknown })._tag)} failed to encode.`, { cause: issue })
+        ),
+        Effect.orDie,
+      )
     }
     const decodeInput = options.input === undefined ? undefined : Decode.inputDecoder(options.input)
     return async (...args: ReadonlyArray<unknown>): Promise<ActionResult.ActionResult<unknown, unknown>> => {
@@ -601,31 +628,12 @@ export const makeApp = <R>(key: string): App<R> => {
               Effect.catchCause(() => Effect.succeed(null)),
             )
             : null
-          return yield* observe("action", { key, span: () => ({ name: "seam.action", parent: parentFrom(traceparent) }), expected })(body)
+          const result = Effect.catchCause(Effect.map(body, ActionResult.success), toResult)
+          return yield* observe("action", { key, span: () => ({ name: "seam.action", parent: parentFrom(traceparent) }) })(result)
         })
       )
       const exit = await runExit(key, snap, program, "action")
-      if (Exit.isSuccess(exit)) return ActionResult.success(exit.value)
-      const nav = findNavigation(exit.cause)
-      if (nav) navigate(nav)
-      rethrowNextErrors(exit.cause)
-      const failed = firstFailure(exit.cause)
-      if (failed !== undefined) {
-        if (failed.value instanceof Decode.InvalidInputFailure) {
-          return dropped(args, ActionResult.failure({ _tag: "InvalidInput", issues: failed.value.issues }))
-        }
-        const match = matchDeclared(failed.value)
-        if (match !== undefined) {
-          const encoded = await Effect.runPromiseExit(
-            Schema.encodeUnknownEffect(match.struct)(pickFields(failed.value, match.fields)) as Effect.Effect<
-              unknown,
-              Schema.SchemaError
-            >,
-          )
-          if (Exit.isSuccess(encoded)) return dropped(args, ActionResult.failure(encoded.value))
-        }
-      }
-      throw toThrowable(exit.cause)
+      return Exit.isSuccess(exit) ? dropped(args, exit.value) : throwFailure(exit.cause)
     }
   }
 
@@ -699,15 +707,7 @@ export const makeApp = <R>(key: string): App<R> => {
         )
         return Exit.isSuccess(exit) ? Exit.succeed(Runtime.holdForBody(slot, exit.value, undefined, request)) : exit
       })
-      if (Exit.isSuccess(exit)) return exit.value
-      const nav = findNavigation(exit.cause)
-      if (nav) return navigationResponse(nav)
-      rethrowNextErrors(exit.cause)
-      // The program logged its own failure through the app logger. One that
-      // never ran has no app logger to use.
-      if (!ran) console.error(Cause.pretty(exit.cause))
-      if (request.signal.aborted) return new Response(null, { status: 499 })
-      return new Response("Internal Server Error", { status: 500 })
+      return Exit.isSuccess(exit) ? exit.value : failureResponse(exit.cause, request, ran)
     }
   }
 

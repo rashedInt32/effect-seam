@@ -49,8 +49,6 @@ export interface ObserveOptions {
   readonly span: string | (() => SpanSpec)
   /** Log annotations. Include `"seam.entry"`. Defaults to just that. */
   readonly annotations?: Record<string, unknown> | undefined
-  /** Failures the entry point turns into a value, such as declared action errors. */
-  readonly expected?: ((cause: Cause.Cause<unknown>) => boolean) | undefined
   /** Also log the failure. For routes, where seam answers 500 itself, so Next never sees it. */
   readonly log?: boolean | undefined
 }
@@ -79,7 +77,7 @@ export const observe = (entry: Entry, options: ObserveOptions) =>
   const observed = effect.pipe(
     // onError, not tapCause: it runs uninterruptibly, so a failure that raced a disconnect is still reported.
     Effect.onError((cause) => {
-      if (isQuiet(cause) || options.expected?.(cause) === true) return Effect.void
+      if (isQuiet(cause)) return Effect.void
       if (options.key !== undefined) hintMissingService(cause, options.key)
       return report(entry, cause, options.log === true)
     }),

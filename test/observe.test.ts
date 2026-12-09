@@ -1,7 +1,7 @@
 // Audit B2: a span and log annotations per entry point, traceparent for routes
 // and actions, and an ErrorReporter for failures nobody handled.
 import { afterEach, describe, expect, it, vi } from "@effect/vitest"
-import { Effect, Layer, Logger, Option, References, Schema, Tracer } from "effect"
+import { Cause, Effect, Exit, Layer, Logger, Option, References, Schema, SchemaGetter, Tracer } from "effect"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import * as Runtime from "../src/internal/runtime.ts"
 import { ActionResult, Nav, Seam } from "../src/index.ts"
@@ -187,6 +187,36 @@ describe("failures nobody handled", () => {
     })
     expect(reports.map((r) => r.entry)).toEqual(["route", "page"])
     expect(reports.every((r) => r.cause.includes("rollback failed"))).toBe(true)
+  })
+
+  it("are reported when a declared action error fails to encode (review B10)", async () => {
+    const { reports, App } = observed()
+    const Unsendable = Schema.String.pipe(Schema.decode({
+      decode: SchemaGetter.passthrough(),
+      encode: SchemaGetter.forbidden(() => "this field cannot cross to the browser"),
+    }))
+    class Odd extends Schema.TaggedError<Odd>()("Odd", { note: Unsendable }) {}
+    const act = App.action({ errors: [Odd] }, Effect.fail(new Odd({ note: "x" })))
+    await expect(inRequest({}, () => act())).rejects.toBeDefined()
+    expect(reports.map((r) => r.entry)).toEqual(["action"])
+  })
+
+  it("are reported when a defect shares the cause with a declared action error (review R2)", async () => {
+    const { reports, App } = observed()
+    // Two parallel steps: one fails as declared, the other dies.
+    const act = App.action({ errors: [Busy] }, Effect.failCause(Cause.combine(Cause.fail(new Busy()), Cause.die(new Error("db down")))))
+    await thrown(() => inRequest({}, () => act()))
+    expect(reports.map((r) => r.entry)).toEqual(["action"])
+  })
+
+  it("end the action span cleanly for a declared error or bad input (review R2)", async () => {
+    const { spans, App } = observed()
+    const declared = App.action({ errors: [Busy] }, Effect.fail(new Busy()))
+    const strict = App.action({ input: Schema.Struct({ n: Schema.Int }) }, () => Effect.succeed(1))
+    await declared()
+    await strict({ n: "x" } as never)
+    const ended = spans.map((span) => span.status._tag === "Ended" && Exit.isSuccess(span.status.exit))
+    expect(ended).toEqual([true, true])
   })
 
   it("survive a reporter that dies", async () => {

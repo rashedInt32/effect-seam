@@ -232,7 +232,10 @@ seam opens no span, since nothing could read it, which keeps the per-call cost
 under a microsecond for pages. A failure that is not navigation, Next.js
 control flow, interruption, a declared action error or bad input goes to
 `Seam.ErrorReporter`. A cause is quiet only when every part of it is one of
-these, so a defect beside a redirect is still reported. `App.api` reports as
+these, so a defect beside a redirect is still reported. An action turns a
+declared error or bad input into its `Failure` value inside its span, so the
+span ends without an error. A declared error that fails to encode, or one
+beside a defect, stays a failure and is reported. `App.api` reports as
 entry `"api"` through a server middleware: HttpApi turns declared errors into
 responses, so only defects and undeclared failures reach it. The server's own
 logger already logs them, so seam only reports. Routes also log it through the app logger, replacing
