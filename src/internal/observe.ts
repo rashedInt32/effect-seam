@@ -4,7 +4,7 @@
  */
 import { Cause, Effect, References, Tracer } from "effect"
 import { type Entry, ErrorReporter } from "../ErrorReporter.ts"
-import { findNavigation, hintMissingService, rethrowNextErrors } from "./exit.ts"
+import { hintMissingService, isControlFlow } from "./exit.ts"
 
 /** W3C trace context, version 00: lowercase hex, fixed lengths. */
 const TRACEPARENT = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/
@@ -24,17 +24,16 @@ export const parentFrom = (header: string | null | undefined): Tracer.ExternalSp
   return Tracer.externalSpan({ traceId, spanId, sampled: (Number.parseInt(flags, 16) & 1) === 1 })
 }
 
-/** Navigation, Next.js control flow, or interruption: how a request ends, never a fault. */
-export const isQuiet = (cause: Cause.Cause<unknown>): boolean => {
-  if (Cause.hasInterruptsOnly(cause)) return true
-  if (findNavigation(cause) !== undefined) return true
-  try {
-    rethrowNextErrors(cause)
-  } catch {
-    return true
-  }
-  return false
-}
+/**
+ * True when every part of the cause is navigation, Next.js control flow or
+ * interruption. A defect beside a redirect, such as a cleanup step that died,
+ * is still a fault and is reported.
+ */
+export const isQuiet = (cause: Cause.Cause<unknown>): boolean =>
+  cause.reasons.length > 0 && cause.reasons.every((reason) =>
+    Cause.isInterruptReason(reason) ||
+    (Cause.isFailReason(reason) ? isControlFlow(reason.error) : isControlFlow(reason.defect))
+  )
 
 export interface SpanSpec {
   readonly name: string

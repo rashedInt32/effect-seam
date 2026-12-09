@@ -71,7 +71,7 @@ Three independent reviews: modularity, simplification, quality. Each bug gets a 
 - [x] B2a Route body with no Content-Type answers 415 instead of parsing as JSON.
 - [x] B2b Route form bodies from another site answer 403: Origin must match Host, as Next checks for actions.
 - [x] B3 Dev check: a declared action error with a Defect, Unknown or Any field. Docs say every declared field reaches the client.
-- [ ] B4 A navigation no longer hides another defect in the same cause.
+- [x] B4 A navigation no longer hides another defect in the same cause.
 - [ ] B5 maxBodySize must be a finite number of zero or more.
 - [ ] B6 FormData is checked with instanceof, so a fake one is plain input.
 - [ ] B7 Dev: a reload closes held event streams, so EventSource reconnects to the new runtime.

@@ -37,6 +37,8 @@ These are expected, so seam never reports them:
 - interruption, such as a client that disconnects
 - an action's declared errors and its bad input
 
+A failure can have several parts, such as a redirect plus a cleanup step that died. seam reports it if any part is outside this list. The redirect still happens.
+
 Everything else is a failure nobody handled. seam then does two things:
 
 1. **Routes log it.** A route answers 500 itself, so Next.js never sees the error. seam logs it through your app's logger at error level, with the full cause. The default logger writes it to stderr.

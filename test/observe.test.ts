@@ -169,6 +169,21 @@ describe("failures nobody handled", () => {
     expect(reports).toEqual([])
   })
 
+  it("are reported when a navigation shares the cause with a defect (review B4)", async () => {
+    const { reports, App } = observed()
+    // A cleanup step that dies while the handler navigates, like a failed rollback.
+    const dyingCleanup = <A, E>(effect: Effect.Effect<A, E>) =>
+      Effect.scoped(Effect.andThen(Effect.addFinalizer(() => Effect.die(new Error("rollback failed"))), effect))
+    const GET = App.route(dyingCleanup(Nav.notFound))
+    const Page = App.page(dyingCleanup(Nav.redirect("/login")))
+    await inRequest({}, async () => {
+      expect((await GET(new Request("http://x/a"), { params: Promise.resolve({}) })).status).toBe(404)
+      await thrown(() => Page({ params: Promise.resolve({}), searchParams: Promise.resolve({}) }))
+    })
+    expect(reports.map((r) => r.entry)).toEqual(["route", "page"])
+    expect(reports.every((r) => r.cause.includes("rollback failed"))).toBe(true)
+  })
+
   it("survive a reporter that dies", async () => {
     const App = Seam.make(Layer.succeed(Seam.ErrorReporter, { report: () => Effect.die("reporter down") }))
     const GET = App.route(Effect.fail(new Broken()))

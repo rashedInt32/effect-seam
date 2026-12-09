@@ -96,18 +96,32 @@ export const navigationResponse = (nav: Navigation): Response => {
 const MAX_CAUSE_DEPTH = 8
 
 /**
- * Rethrows Next.js control-flow errors found anywhere in the cause, including
- * inside `cause` chains of wrapper errors such as `tryPromise`'s. Covers
- * redirects, notFound, dynamic usage bailouts and postpones.
+ * Rethrows a Next.js control-flow error, itself or inside the `cause` chain
+ * of a wrapper error such as `tryPromise`'s. Covers redirects, notFound,
+ * dynamic usage bailouts and postpones.
  */
-export const rethrowNextErrors = (cause: Cause.Cause<unknown>): void => {
-  for (const value of causeValues(cause)) {
-    let current: unknown = value
-    for (let depth = 0; depth < MAX_CAUSE_DEPTH && current != null; depth++) {
-      NextNavigation.unstable_rethrow(current)
-      current = typeof current === "object" && "cause" in current ? current.cause : undefined
-    }
+const rethrowNextError = (value: unknown): void => {
+  let current: unknown = value
+  for (let depth = 0; depth < MAX_CAUSE_DEPTH && current != null; depth++) {
+    NextNavigation.unstable_rethrow(current)
+    current = typeof current === "object" && "cause" in current ? current.cause : undefined
   }
+}
+
+/** Rethrows the first Next.js control-flow error found anywhere in the cause. */
+export const rethrowNextErrors = (cause: Cause.Cause<unknown>): void => {
+  for (const value of causeValues(cause)) rethrowNextError(value)
+}
+
+/** True for a seam navigation or a Next.js control-flow error: how a request ends, never a fault. */
+export const isControlFlow = (value: unknown): boolean => {
+  if (isNavigation(value)) return true
+  try {
+    rethrowNextError(value)
+  } catch {
+    return true
+  }
+  return false
 }
 
 /** The value to throw for an unhandled failure: the original Error when there is one. */
