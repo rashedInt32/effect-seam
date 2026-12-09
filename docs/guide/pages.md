@@ -74,19 +74,25 @@ A page that reads a header or a cookie is dynamic already.
 
 ## Metadata and other server exports
 
-`App.fn` wraps any async server export, such as `generateMetadata` or `generateStaticParams`. It passes the raw arguments from Next.js through, so you await `params` yourself:
+`App.fn` wraps any async server export, such as `generateMetadata`, an image route or `generateStaticParams`.
+
+Give it a `params` schema, and it decodes the props Next.js passes, like a page does:
 
 ```tsx
-type MetadataProps = { params: Promise<{ id: string }> }
-
 export const generateMetadata = App.fn(
-  Effect.fn("JobMetadata")(function*(props: MetadataProps) {
-    const { id } = yield* Effect.promise(() => props.params)
-    const metadata: Metadata = { title: `Job ${id}` }
+  { params: Schema.Struct({ id: Schema.String }) },
+  Effect.fn("JobMetadata")(function*({ params }) {
+    const metadata: Metadata = { title: `Job ${params.id}` }
     return metadata
   }),
 )
 ```
+
+- `searchParams` works too. Each is awaited only when you declare it.
+- A param that fails its schema renders `not-found`.
+- Other arguments pass through, such as `generateMetadata`'s `parent`.
+
+Without options, `App.fn` passes the raw arguments through. Use that for `generateStaticParams` and any other export.
 
 `generateStaticParams` runs during `next build`, so wrapping it builds the layer there too.
 

@@ -154,13 +154,15 @@ const snippets = () => {
   )
   void RecentJobs
 
-  // PAGES.md: metadata through App.fn.
-  App.fn(Effect.fn("JobMetadata")(function*(props: { params: Promise<{ id: string }> }) {
-    const { id } = yield* Effect.promise(() => props.params)
-    const jobs = yield* Jobs
-    const job = yield* jobs.find(id)
-    return { title: `Job ${job.id}` }
-  }))
+  // PAGES.md: metadata through App.fn with a params schema.
+  App.fn(
+    { params: Schema.Struct({ id: Schema.String }) },
+    Effect.fn("JobMetadata")(function*({ params }) {
+      const jobs = yield* Jobs
+      const job = yield* jobs.find(params.id)
+      return { title: `Job ${job.id}` }
+    }),
+  )
 
   // ERRORS.md: catchTag leaves navigation alone; a catch-all re-fails it.
   App.page(

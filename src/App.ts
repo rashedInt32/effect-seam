@@ -194,6 +194,8 @@ type ErrorOf<O> =
   | (O extends { readonly input: Codec } ? ActionResult.InvalidInput : never)
 
 type NextPageProps = { readonly params: Promise<unknown>; readonly searchParams: Promise<unknown> }
+// biome-ignore lint/suspicious/noExplicitAny: generateMetadata and image routes get per-route params from Next
+type NextFnProps = { readonly params: Promise<any>; readonly searchParams?: Promise<any> }
 type NextLayoutProps = { readonly params: Promise<unknown>; readonly children: ReactNode; readonly [slot: string]: unknown }
 // Next checks each route export's second argument against its own
 // `{ params: Promise<SegmentParams> }`, so this must not admit `undefined`
@@ -348,9 +350,28 @@ export interface App<R, ER> {
    * Wraps any async server export, such as `generateMetadata` or
    * `generateStaticParams`, with page semantics.
    */
-  readonly fn: <Args extends ReadonlyArray<unknown>, A, E, R2 extends R | RequestContext>(
-    handler: (...args: Args) => Effect.Effect<A, E, R2>,
-  ) => (...args: Args) => Promise<A>
+  readonly fn: {
+    <Args extends ReadonlyArray<unknown>, A, E, R2 extends R | RequestContext>(
+      handler: (...args: Args) => Effect.Effect<A, E, R2>,
+    ): (...args: Args) => Promise<A>
+    /**
+     * With options, the first argument is Next's props, and its `params` and
+     * `searchParams` decode like a page's. A param that fails its schema
+     * renders `not-found`. Other arguments, like `generateMetadata`'s
+     * `parent`, pass through.
+     *
+     * @example
+     * export const generateMetadata = App.fn({ params: Schema.Struct({ id: JobId }) },
+     *   Effect.fn("JobMetadata")(function*({ params }) {
+     *     const job = yield* Jobs.find(params.id)
+     *     return { title: job.title }
+     *   }))
+     */
+    <const O extends PageOptions, Rest extends ReadonlyArray<unknown>, A, E, R2 extends R | RequestContext>(
+      options: O,
+      handler: (props: PageProps<DeclaredParamsOf<O>, SearchOf<O>>, ...rest: Rest) => Effect.Effect<A, E, R2>,
+    ): (props: NextFnProps, ...rest: Rest) => Promise<A>
+  }
 }
 
 const toEffect = <Props, A, E, R>(handler: Handler<Props, A, E, R>, props: Props): Effect.Effect<A, E, R> =>
@@ -712,18 +733,41 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
     )
   }
 
-  const fn = <Args extends ReadonlyArray<unknown>, A, E, R2>(
-    handler: (...args: Args) => Effect.Effect<A, E, R2>,
-  ) =>
-  (...args: Args): Promise<A> => {
-    const snap = snapshot()
-    return runOrThrow(
-      key,
-      Effect.suspend(() => handler(...args)).pipe(
-        observe("fn", { span: "seam.fn" }),
-        Effect.provideService(RequestContext, liveRequestContext(snap)),
-      ),
-    )
+  const fn = (
+    optionsOrHandler: PageOptions | ((...args: ReadonlyArray<unknown>) => Effect.Effect<unknown, unknown, unknown>),
+    maybeHandler?: (props: unknown, ...rest: ReadonlyArray<unknown>) => Effect.Effect<unknown, unknown, unknown>,
+  ) => {
+    if (typeof optionsOrHandler === "function") {
+      const handler = optionsOrHandler
+      return (...args: ReadonlyArray<unknown>): Promise<unknown> => {
+        const snap = snapshot()
+        return runOrThrow(
+          key,
+          Effect.suspend(() => handler(...args)).pipe(
+            observe("fn", { span: "seam.fn" }),
+            Effect.provideService(RequestContext, liveRequestContext(snap)),
+          ),
+        )
+      }
+    }
+    const options = optionsOrHandler
+    const handler = maybeHandler!
+    const decodeParams = paramsDecoder(options.params, "params")
+    const decodeSearch = paramsDecoder(options.searchParams, "searchParams")
+    return async (props: NextFnProps, ...rest: ReadonlyArray<unknown>): Promise<unknown> => {
+      const snap = snapshot()
+      const rawParams = options.params === undefined ? undefined : await props.params
+      const rawSearch = options.searchParams === undefined ? undefined : await props.searchParams
+      const program = Effect.gen(function*() {
+        const params = options.params === undefined ? undefined : yield* decodeParams(rawParams ?? {})
+        const searchParams = options.searchParams === undefined ? undefined : yield* decodeSearch(rawSearch ?? {})
+        return yield* handler({ ...props, params, searchParams }, ...rest)
+      })
+      return runOrThrow(
+        key,
+        program.pipe(observe("fn", { span: "seam.fn" }), Effect.provideService(RequestContext, liveRequestContext(snap))),
+      )
+    }
   }
 
   return {

@@ -16,12 +16,10 @@ export default App.page(
   }),
 )
 
-type MetadataProps = { params: Promise<{ id: string }> }
-
 export const generateMetadata = App.fn(
-  Effect.fn("JobMetadata")(function*(props: MetadataProps) {
-    const { id } = yield* Effect.promise(() => props.params)
-    const metadata: Metadata = { title: `Job ${id}` }
+  { params: Schema.Struct({ id: Schema.String }) },
+  Effect.fn("JobMetadata")(function*({ params }) {
+    const metadata: Metadata = { title: `Job ${params.id}` }
     return metadata
   }),
 )

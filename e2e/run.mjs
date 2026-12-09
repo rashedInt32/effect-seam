@@ -376,6 +376,8 @@ const prodScenario = async () => {
     check(scenario, "8", "decoded param renders, bad param gives 404",
       good.status === 200 && goodText.includes("item <!-- -->42") || goodText.includes("item 42") ? bad.status === 404 : false,
       `good=${good.status} bad=${bad.status}`)
+    check(scenario, "8", "App.fn decodes params for generateMetadata", goodText.includes("<title>Item 42</title>"),
+      goodText.match(/<title>[^<]*<\/title>/)?.[0] ?? "no title")
 
     // [9] route failure
     const fail = await server.get("/api/fail")

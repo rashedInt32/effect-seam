@@ -199,7 +199,9 @@ The `App.api` handlers take it too, since A6 of the 2026-12-09 audit.
 `params` or `searchParams` makes a segment dynamic under Cache Components. So a
 page or layout awaits each one only when its options declare a schema for it.
 An undeclared one reaches the handler as `undefined`. Routes always await
-params, since a route handler is dynamic anyway.
+params, since a route handler is dynamic anyway. `App.fn(options, handler)`
+decodes the same way from its first argument, for `generateMetadata` and image
+routes.
 
 **D12. Layout slots are declared.** Added in V1.1. Next passes each
 parallel-route slot as a layout prop. `App.layout({ slots: [...] })` lists the
@@ -284,7 +286,7 @@ export const GET = App.route(Effect.fn(function*(request) {
 export const { GET, POST, PUT, PATCH, DELETE } = App.api(ApiLive)
 
 // anything else: generateMetadata, generateStaticParams, scripts
-export const generateMetadata = App.fn(Effect.fn(function*({ params }) { ... }))
+export const generateMetadata = App.fn({ params: Schema.Struct({ id: JobId }) }, Effect.fn(function*({ params }) { ... }))
 await App.run(Effect.log("hi"))
 
 // unit tests: no Next needed

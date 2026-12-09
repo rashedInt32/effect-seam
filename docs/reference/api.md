@@ -69,6 +69,7 @@ A `Layer<RequestContext | CookieWriter>` built from plain values, for unit tests
 | `App.api(routesLayer)` | `{ GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS }` | `R` |
 | `App.component(handler)` | an async server component | `R`, `RequestContext` |
 | `App.fn(handler)` | an async function with the same arguments | `R`, `RequestContext` |
+| `App.fn(options, handler)` | the same, with `params` and `searchParams` decoded from the first argument | `R`, `RequestContext` |
 | `App.run(effect)` | `Promise<A>` | `R`, `RequestContext` |
 | `App.key` | the registry key | |
 
