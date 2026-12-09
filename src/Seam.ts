@@ -22,6 +22,8 @@ export type {
   RouteContext,
 } from "./App.ts"
 export { after, AfterResponse } from "./After.ts"
+export { cached } from "./Cached.ts"
+export { prerenderClock } from "./PrerenderClock.ts"
 export { sse, type SseOptions } from "./internal/sse.ts"
 export {
   ActionResponse,
@@ -35,6 +37,7 @@ export {
 } from "./Cache.ts"
 export { type Entry, type ErrorReport, ErrorReporter } from "./ErrorReporter.ts"
 export {
+  connection,
   cookie,
   type CookieOptions,
   cookies,

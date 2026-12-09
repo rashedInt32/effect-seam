@@ -59,6 +59,16 @@ Each slot is typed as a `ReactNode`. A slot you don't list never reaches the han
 - `Nav.notFound` and the other `Nav` values work as they do in a page.
 - Wrap it in `<Suspense>` to stream it after the rest of the page.
 
+## Sharing a load across the render
+
+A page and its `generateMetadata` often need the same record. `Seam.cached` runs each lookup once per request, and every caller in the render shares the result:
+
+<<< @/snippets/pages/cached-job.tsx
+
+- It works across pages, layouts, `App.component` and `App.fn` in one render. A failure, such as `Nav.notFound`, is shared too.
+- It is built on React's `cache`. In actions, route handlers and tests, each call runs.
+- Arguments match like React's: strings and numbers by value, objects by identity.
+
 ## Static or dynamic
 
 A page that reads no request data and declares no `searchParams` is static. `next build` prerenders it once.
@@ -71,6 +81,21 @@ Add `export const dynamic = "force-dynamic"` when either is true:
 - the layer needs something that exists only at runtime, such as a database connection or a secret.
 
 A page that reads a header or a cookie is dynamic already.
+
+### With Cache Components
+
+Under `cacheComponents: true` in `next.config`, Next.js doesn't allow `export const dynamic`. Two changes make seam work there:
+
+1. **Merge `Seam.prerenderClock` into the app layer.** Effect reads the time for every span and log line. Next.js fails a prerender that reads `Date.now()`, so a page using `Effect.fn("name")` or `Effect.log` would fail `next build`.
+2. **Start dynamic work with `yield* Seam.connection`.** It waits for a real request, like Next's `connection()`. Put it in a component inside `<Suspense>`, so the rest of the page still prerenders.
+
+```ts
+export const App = Seam.make(Layer.mergeAll(AppLive, Seam.prerenderClock))
+```
+
+<<< @/snippets/pages/live-clock.tsx
+
+With `Seam.prerenderClock`, Next.js no longer flags your own reads of the time either. Read the time after `Seam.connection` when it must be fresh.
 
 ## Metadata and other server exports
 

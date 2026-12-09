@@ -72,7 +72,8 @@ A handler is an Effect, or a function from props to an Effect. `Effect.fn("Name"
 - Decode every input where it enters: `params` and `searchParams` options on pages, `input` on actions, `params`, `searchParams` and `body` on routes.
 - Model expected failures as `Schema.TaggedError`. List the ones the browser should see in the action's `errors`.
 - Navigate with `yield* Nav.redirect(url)`, `Nav.notFound`, `Nav.forbidden` or `Nav.unauthorized`. They are typed failures that return `never`.
-- A page that reads no request data is prerendered once by `next build`. Give a page that shows live data, such as service state or database rows, `export const dynamic = "force-dynamic"`.
+- A page that reads no request data is prerendered once by `next build`. Give a page that shows live data, such as service state or database rows, `export const dynamic = "force-dynamic"`. Under `cacheComponents: true`, use `yield* Seam.connection` and merge `Seam.prerenderClock` into the app layer instead. See PAGES.md.
+- Share a lookup between a page, its layout and `generateMetadata` with `Seam.cached`.
 - Recover with `Effect.catchTag("Tag", ...)`. A catch-all recovery re-fails any value where `Nav.isNavigation(error)` holds.
 - Read the request with `Seam.header`, `Seam.headers`, `Seam.cookie` and `Seam.cookies`. Write cookies with `Seam.setCookie` and `Seam.deleteCookie`.
 - Start long-lived work (workers, subscriptions, pools) inside the layer with `Effect.forkScoped` or `Effect.acquireRelease`, so reloads and shutdown dispose it.
@@ -96,4 +97,4 @@ Next.js 16 ships its docs in `node_modules/next/dist/docs/`. Read the guide ther
 
 ## Scope of 0.1
 
-seam 0.1 targets the App Router on the Node runtime. The Pages Router, the edge runtime and Cache Components (`cacheComponents: true`) are untested.
+seam 0.1 targets the App Router on the Node runtime. The Pages Router and the edge runtime are untested. Cache Components (`cacheComponents: true`) is checked only by a build: see PAGES.md.

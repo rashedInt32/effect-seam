@@ -36,3 +36,6 @@ export const cacheCalls: Array<ReadonlyArray<unknown>> = []
 
 /** Every callback the mocked next/server after() received, oldest first. */
 export const afterCallbacks: Array<() => unknown> = []
+
+/** The x-request header of each request that called the mocked next/server connection(). */
+export const connections: Array<string> = []

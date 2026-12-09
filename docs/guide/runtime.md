@@ -34,7 +34,7 @@ Two quirks are worth knowing:
 
 `next build` prerenders static pages. That runs their Effects and builds the layer inside the build workers. `generateStaticParams` and static metadata do the same.
 
-If your layer needs runtime-only resources, mark those pages `export const dynamic = "force-dynamic"`, or read request data in them.
+If your layer needs runtime-only resources, mark those pages `export const dynamic = "force-dynamic"`, or read request data in them. Under Cache Components, start them with `yield* Seam.connection`.
 
 ## Background work
 

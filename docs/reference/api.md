@@ -55,6 +55,16 @@ Both need `CookieWriter`, which only actions and route handlers provide.
 
 Actions provide both services. Routes provide `CacheWriter` only. Pages provide neither.
 
+### Rendering
+
+| Name | Type |
+| --- | --- |
+| `Seam.cached(f)` | `(...args) => Effect<A, E, R>`, the same as `f` |
+| `Seam.connection` | `Effect<void, never, RequestContext>` |
+| `Seam.prerenderClock` | `Layer<never>` |
+
+`Seam.cached` runs each set of arguments once per React server render. Elsewhere it runs every call. `Seam.connection` waits for a real request, like Next's `connection()`. `Seam.prerenderClock` reads wall time without `Date.now()`, for `cacheComponents: true`. Merge it into the app layer.
+
 ### Server-sent events
 
 | Name | Type |
@@ -73,7 +83,7 @@ Every entry point provides `AfterResponse`. The task runs once the response is s
 
 ### Services
 
-- `Seam.RequestContext` reads the request.
+- `Seam.RequestContext` reads the request, and waits for it with `connection`.
 - `Seam.CookieWriter` writes response cookies.
 - `Seam.CacheWriter` invalidates cached data. Actions and routes provide it.
 - `Seam.ActionResponse` shapes an action's response, for `updateTag` and `refresh`. Only actions provide it.

@@ -264,12 +264,29 @@ and the browser reconnects. seam adds no HttpApi client: Effect's
 `HttpApiClient` already resolves relative URLs against the page, so the docs
 split the definition into a client-safe file instead.
 
+**D19. Rendering helpers sit on React and Next primitives.** Added in V1.1.
+`Seam.cached` memoizes through React's `cache`, which keys on the React
+request, so it shares a result across a layout, page, `generateMetadata` and
+components in one render, and does nothing elsewhere. Each slot holds a
+`Deferred`, so concurrent callers share one run, failures included. An
+interrupted first run clears its slot, and a waiter reruns. The slot lookup
+runs in the call's AsyncLocalStorage snapshot (D4), found through a WeakMap on
+the live `RequestContext`, so it adds no requirement. `Seam.connection` wraps
+Next's `connection()` on `RequestContext`. `Seam.prerenderClock` is opt-in:
+Effect stamps spans and logs with `Date.now()`, which fails a Cache Components
+prerender, and the clock reads `performance.timeOrigin + performance.now()`
+instead. It also hides user time reads from Next's check, so it is not on by
+default. A throwaway `cacheComponents: true` build confirmed both: the page
+fails without the clock and builds static with it, and a `Seam.connection`
+component builds as a partial prerender.
+
 ## API
 
 Names below are the V1 contract. The Success Criteria define the behavior. V1.1
 adds the options in D11 to D13, `Seam.ErrorReporter` in D14 and
 `effect-seam/testing` in D15, cache helpers in D16, `Seam.after` in D17, and
-`Seam.sse` with the client `Sse` in D18.
+`Seam.sse` with the client `Sse` in D18, and `Seam.cached`, `Seam.connection`
+and `Seam.prerenderClock` in D19.
 
 ```ts
 // lib/app.ts: one per app

@@ -14,6 +14,7 @@ import { Context, Effect, Layer } from "effect"
 // `react-server` condition and get the bare specifier, which Next aliases per
 // layer. Node and vitest get the `.js` file, which plain ESM can resolve.
 import { cookies as nextCookies, headers as nextHeaders } from "#next/headers"
+import { connection as nextConnection } from "#next/server"
 import { AfterResponse } from "./After.ts"
 import { ActionResponse, CacheWriter } from "./Cache.ts"
 import { testRequests } from "./internal/testStore.ts"
@@ -60,6 +61,8 @@ export interface CookieOptions {
 export class RequestContext extends Context.Service<RequestContext, {
   readonly headers: Effect.Effect<ReadonlyHeaders>
   readonly cookies: Effect.Effect<ReadonlyArray<RequestCookie>>
+  /** Waits for a real request, like Next's `connection()`. */
+  readonly connection: Effect.Effect<void>
 }>()("effect-seam/RequestContext") {}
 
 /**
@@ -113,6 +116,23 @@ export const cookies: Effect.Effect<ReadonlyArray<RequestCookie>, never, Request
 })
 
 /**
+ * Waits for an incoming request, through Next's `connection()`. Everything
+ * after it renders at request time, never in a prerender. Use it under Cache
+ * Components, where `export const dynamic = "force-dynamic"` is not allowed,
+ * before reading the time, random values or anything else that must be fresh.
+ *
+ * @example
+ * yield* Seam.connection
+ * const now = yield* DateTime.now
+ *
+ * @since 0.2.0
+ */
+export const connection: Effect.Effect<void, never, RequestContext> = Effect.gen(function*() {
+  const request = yield* RequestContext
+  yield* request.connection
+})
+
+/**
  * One request cookie value, or `undefined` when it is missing.
  *
  * @since 0.1.0
@@ -157,12 +177,17 @@ export const snapshot = (): Snapshot => {
   return (fn) => run(fn)
 }
 
+const snapshots = new WeakMap<RequestContext["Service"], Snapshot>()
+
+/** The async context of the seam call that built this RequestContext, for `Seam.cached`. */
+export const snapshotOf = (request: RequestContext["Service"]): Snapshot | undefined => snapshots.get(request)
+
 /**
  * The live RequestContext for one call. Inside `SeamTest`, it reads the fake
  * request instead of Next.js.
  */
-export const liveRequestContext = (snap: Snapshot): RequestContext["Service"] =>
-  RequestContext.of({
+export const liveRequestContext = (snap: Snapshot): RequestContext["Service"] => {
+  const request = RequestContext.of({
     headers: Effect.promise(() =>
       snap(async () => {
         const test = testRequests.getStore()
@@ -176,7 +201,11 @@ export const liveRequestContext = (snap: Snapshot): RequestContext["Service"] =>
         return (await nextCookies()).getAll().map((c) => ({ name: c.name, value: c.value }))
       })
     ),
+    connection: Effect.promise(() => snap(() => testRequests.getStore() === undefined ? nextConnection() : Promise.resolve())),
   })
+  snapshots.set(request, snap)
+  return request
+}
 
 /** The live CookieWriter for one call. Inside `SeamTest`, it writes the fake jar. */
 export const liveCookieWriter = (snap: Snapshot): CookieWriter["Service"] =>
@@ -223,6 +252,7 @@ export const testLayer = (init: {
       RequestContext.of({
         headers: Effect.sync(() => requestHeaders),
         cookies: Effect.sync(() => [...jar].map(([name, value]) => ({ name, value }))),
+        connection: Effect.void,
       }),
     ),
     Layer.succeed(

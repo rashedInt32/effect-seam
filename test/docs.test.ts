@@ -233,6 +233,22 @@ const snippets = () => {
   })
   void ReporterLive
 
+  // PAGES.md: one load per render with Seam.cached.
+  class JobNotFound extends Schema.TaggedError<JobNotFound>()("JobNotFound", { id: Schema.String }) {}
+  class JobStore extends Context.Service<JobStore, {
+    readonly find: (id: string) => Effect.Effect<{ readonly type: string }, JobNotFound>
+  }>()("docs/JobStore") {}
+  const Params = Schema.Struct({ id: Schema.String })
+  const PagesApp = Seam.make(Layer.succeed(JobStore, JobStore.of({ find: () => Effect.succeed({ type: "send-email" }) })))
+  const findJob = Seam.cached((id: string) =>
+    Effect.gen(function*() {
+      const jobs = yield* JobStore
+      return yield* jobs.find(id)
+    }).pipe(Effect.catchTag("JobNotFound", () => Nav.notFound))
+  )
+  PagesApp.page({ params: Params }, ({ params }) => Effect.map(findJob(params.id), (job) => job.type))
+  PagesApp.fn({ params: Params }, ({ params }) => Effect.map(findJob(params.id), (job) => ({ title: job.type })))
+
   // ROUTES.md: server-sent events, sent and listened to with one schema.
   const JobEvent = Schema.Struct({ id: Schema.String, createdAt: Schema.Date })
   class JobFeed extends Context.Service<JobFeed, {

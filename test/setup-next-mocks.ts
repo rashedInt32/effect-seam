@@ -1,5 +1,5 @@
 import { vi } from "vitest"
-import { afterCallbacks, cacheCalls, cookieDeletes, requestStore } from "./helpers.ts"
+import { afterCallbacks, cacheCalls, connections, cookieDeletes, requestStore } from "./helpers.ts"
 
 process.env.__NEXT_EXPERIMENTAL_AUTH_INTERRUPTS = "true"
 
@@ -48,5 +48,12 @@ vi.mock("next/server", () => ({
   after: (callback: () => unknown) => {
     if (requestStore.getStore() === undefined) throw new Error("after() called outside a request")
     afterCallbacks.push(callback)
+  },
+  // connection() resolves inside a request, like the real one at request time.
+  connection: () => {
+    const store = requestStore.getStore()
+    if (store === undefined) return Promise.reject(new Error("connection() called outside a request"))
+    connections.push(store.headers.get("x-request") ?? "")
+    return Promise.resolve()
   },
 }))

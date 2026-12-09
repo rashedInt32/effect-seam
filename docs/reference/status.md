@@ -26,7 +26,7 @@ These are untested in 0.1:
 
 - the Pages Router
 - the edge runtime
-- Cache Components (`cacheComponents: true`)
+- Cache Components (`cacheComponents: true`) beyond a build check: `Seam.prerenderClock` and `Seam.connection` build, but the test suite doesn't run in that mode
 - OpenTelemetry wiring
 - caching wrappers
 

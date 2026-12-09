@@ -347,6 +347,7 @@ const prodScenario = async () => {
     buildEvents.length === buildPids.size, `${buildEvents.length} builds in ${buildPids.size} workers`)
   check(scenario, "14", "a seam page that reads no request data is static", /○ \/\n/.test(buildOut) || /┌ ○ \/\s/.test(buildOut))
   check(scenario, "14", "a seam page that reads a header is dynamic", /ƒ \/probe/.test(buildOut))
+  check(scenario, "14", "a seam page that awaits Seam.connection is dynamic", /ƒ \/live/.test(buildOut))
   await server.start()
   try {
     const serverPid = (async () => {
@@ -378,6 +379,8 @@ const prodScenario = async () => {
       `good=${good.status} bad=${bad.status}`)
     check(scenario, "8", "App.fn decodes params for generateMetadata", goodText.includes("<title>Item 42</title>"),
       goodText.match(/<title>[^<]*<\/title>/)?.[0] ?? "no title")
+    const loads = server.events().filter((e) => e.ev === "item-load" && e.id === 41).length
+    check(scenario, "8", "Seam.cached loads once for the page and its metadata", loads === 1, `loads=${loads}`)
 
     // [9] route failure
     const fail = await server.get("/api/fail")

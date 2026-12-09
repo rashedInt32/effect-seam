@@ -6,7 +6,7 @@ These are the things most likely to trip you up.
 
 ### My static page built the layer during `next build`
 
-A page that reads no request data is prerendered, and prerendering runs its Effect. If your layer needs runtime-only resources such as a database, add `export const dynamic = "force-dynamic"` to that page. See [Static or dynamic](../guide/pages#static-or-dynamic).
+A page that reads no request data is prerendered, and prerendering runs its Effect. If your layer needs runtime-only resources such as a database, add `export const dynamic = "force-dynamic"` to that page. Under Cache Components, use `yield* Seam.connection` instead. See [Static or dynamic](../guide/pages#static-or-dynamic).
 
 ### My redirect turned into "Something went wrong"
 

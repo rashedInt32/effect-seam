@@ -160,6 +160,7 @@ The full port is in `e2e/fixture`, with checks for every path.
 
 - **One runtime.** Built lazily, once per production server. In dev, the latest module evaluation wins and old runtimes drain before disposal.
 - **The request.** `Seam.header`, `Seam.cookie` and friends work in any handler, with no props to thread. `Seam.setCookie` works in actions and routes, and the compiler rejects it in pages.
+- **One load per render.** `Seam.cached` shares a lookup between a page, its layout and `generateMetadata`, like React's `cache`.
 - **Work after the response.** `yield* Seam.after(effect)` runs analytics or audit logging once the response is sent, on the same services. Its failures are logged and reported, never shown.
 - **Cache invalidation.** `Seam.revalidatePath` and `Seam.revalidateTag` work in actions and routes. `Seam.updateTag` and `Seam.refresh` work in actions only. The compiler enforces both.
 - **Decoded input.** `params` and `searchParams` on pages, `input` on actions, `body` and `searchParams` on routes. A bad URL is a 404. Bad action input returns `InvalidInput` with every issue and its field path. A bad route body or query answers 400 with the same `InvalidInput`.
@@ -173,7 +174,7 @@ The full port is in `e2e/fixture`, with checks for every path.
 
 ## Things to know
 
-- **Static pages build the layer during `next build`.** A page that reads no request data is prerendered, which runs its Effect. If your layer needs runtime-only resources such as a database, add `export const dynamic = "force-dynamic"` to that page.
+- **Static pages build the layer during `next build`.** A page that reads no request data is prerendered, which runs its Effect. If your layer needs runtime-only resources such as a database, add `export const dynamic = "force-dynamic"` to that page. Under Cache Components, start it with `yield* Seam.connection`, and merge `Seam.prerenderClock` into your layer so Effect's timestamps don't fail the build.
 - **`Nav.forbidden` and `Nav.unauthorized`** need `experimental: { authInterrupts: true }` in `next.config`.
 - **Recover with `catchTag`.** A catch-all `Effect.catch` also catches navigation. Re-fail values where `Nav.isNavigation(error)` holds.
 - **`"use server"` files export only actions.** Next.js registers every export there as an action, so keep schemas and programs in `lib/`.
@@ -203,7 +204,7 @@ ln -s ../../node_modules/effect-seam/skills/effect-seam .claude/skills/effect-se
 
 ## Status
 
-seam 0.1 targets the App Router on the Node runtime. I test it with Next.js 16.5.1, React 19.3.1, Effect 4.2.1 and TypeScript 7.0.2, under Turbopack and webpack, in dev and production. The Pages Router, the edge runtime and Cache Components are untested.
+seam 0.1 targets the App Router on the Node runtime. I test it with Next.js 16.5.1, React 19.3.1, Effect 4.2.1 and TypeScript 7.0.2, under Turbopack and webpack, in dev and production. The Pages Router and the edge runtime are untested. Cache Components has only a build check so far.
 
 In a production build, seam adds about 0.01 ms per request over a hand-wired `runtime.runPromise`.
 
