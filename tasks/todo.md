@@ -96,7 +96,7 @@ Three independent reviews: modularity, simplification, quality. Each bug gets a 
 Spec: SPEC D23 to D25 and criteria 23 to 26. Each item: tests first, then code, docs, a checkbox and a commit. e2e runs after each batch that touches `src/`.
 
 ## Batch 1
-- [ ] N1 Cold-start isolation: 50 concurrent first requests to a page and a route each read their own header (criterion 23).
+- [x] N1 Cold-start isolation: 50 concurrent first requests to a page and a route each read their own header (criterion 23).
 - [ ] N2 `App.dispose()`: drains, runs finalizers, refuses later calls. Docs for `NEXT_MANUAL_SIG_HANDLE` (D24, criterion 25).
 - [ ] N3 `Seam.cacheControl` (D25, criterion 26).
 

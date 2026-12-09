@@ -350,6 +350,24 @@ const prodScenario = async () => {
   check(scenario, "14", "a seam page that awaits Seam.connection is dynamic", /ƒ \/live/.test(buildOut))
   await server.start()
   try {
+    // [23] The first 50 requests reach a cold server: half a page, half a
+    // route, all waiting on one layer build. Each must read its own header.
+    const whoIn = (html) => {
+      const pre = /<pre id="probe">(.*?)<\/pre>/.exec(html)?.[1] ?? "{}"
+      return JSON.parse(pre.replaceAll("&quot;", "\"").replaceAll("&amp;", "&")).who
+    }
+    const cold = await Promise.all(Array.from({ length: 50 }, (_, i) =>
+      i % 2 === 0
+        ? server.get(`/api/probe?src=cold&hold=${i % 7}`, { headers: { "x-echo": `c${i}` } })
+          .then((r) => r.json()).then((body) => body.echo === `c${i}`)
+        : server.get("/probe", { headers: { "x-who": `c${i}` } })
+          .then((r) => r.text()).then((html) => whoIn(html) === `c${i}`)
+    ).map((p) => p.catch(() => false)))
+    const coldPid = server.events().find((e) => e.ev === "hit" && e.src === "cold")?.pid
+    const coldBuilds = server.events().filter((e) => e.ev === "build" && e.pid === coldPid).length
+    check(scenario, "23", "50 concurrent first requests read their own header while the layer builds",
+      cold.every(Boolean) && coldBuilds === 1, `${cold.filter(Boolean).length}/50, builds=${coldBuilds}`)
+
     const serverPid = (async () => {
       await server.get("/api/probe?src=route")
       return server.events().filter((e) => e.ev === "hit").at(-1)?.pid
