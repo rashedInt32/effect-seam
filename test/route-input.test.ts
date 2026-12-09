@@ -106,6 +106,47 @@ describe("App.route body", () => {
   })
 })
 
+describe("App.route bodies another site can send without a preflight (review B2)", () => {
+  const counted = () => {
+    const App = Seam.make(Layer.empty)
+    const calls = { n: 0 }
+    const handler = App.route({ body: NewJob }, (_request, { body }) => Effect.sync(() => (calls.n++, Response.json(body))))
+    return { handler, calls }
+  }
+  const form = (headers: Record<string, string>) => post(new URLSearchParams({ type: "sms", count: "3" }), headers, "http://app.test/jobs")
+
+  it("answers 415 for a body with no content type, which a no-cors fetch of a Blob sends", async () => {
+    const { handler, calls } = counted()
+    const blob = post(new Blob([JSON.stringify({ type: "email", count: 1 })]))
+    expect(blob.headers.get("content-type")).toBe(null)
+    const response = await call(handler, blob)
+    expect(response.status).toBe(415)
+    expect(calls.n).toBe(0)
+  })
+
+  it("answers 403 for a form posted from another origin, and never runs the handler", async () => {
+    const { handler, calls } = counted()
+    expect((await call(handler, form({ origin: "https://evil.test" }))).status).toBe(403)
+    expect((await call(handler, form({ origin: "null" }))).status).toBe(403)
+    expect(calls.n).toBe(0)
+  })
+
+  it("accepts a form from its own origin, behind a proxy, or with no Origin header", async () => {
+    const { handler, calls } = counted()
+    expect((await call(handler, form({ origin: "http://app.test" }))).status).toBe(200)
+    expect((await call(handler, form({ origin: "https://shop.example", "x-forwarded-host": "shop.example, internal" }))).status)
+      .toBe(200)
+    expect((await call(handler, form({}))).status).toBe(200)
+    expect(calls.n).toBe(3)
+  })
+
+  it("leaves JSON alone, since a cross-site JSON post needs a CORS preflight", async () => {
+    const { handler } = counted()
+    const request = post(JSON.stringify({ type: "email", count: 1 }), { "content-type": "application/json", origin: "https://evil.test" })
+    expect((await call(handler, request)).status).toBe(200)
+  })
+})
+
 describe("App.route searchParams", () => {
   it("decodes the query, with one value filling an array", async () => {
     const request = post(JSON.stringify({ type: "email", count: 1 }), { "content-type": "application/json" }, "http://x/jobs?page=2&tag=a")

@@ -18,7 +18,11 @@ Pass options first. All four are optional. The handler then takes `(request, { p
 
 - **`params`** decodes the route segments. A segment that fails its schema answers 404.
 - **`searchParams`** decodes the query from strings. A single value fills an array field. A mismatch answers 400.
-- **`body`** decodes the request body. JSON decodes as written. A form decodes from strings, like an action input. A mismatch or malformed body answers 400. Any other content type answers 415.
+- **`body`** decodes the request body. JSON decodes as written. A form decodes from strings, like an action input. A mismatch or malformed body answers 400. A body with no content type, or any other type, answers 415.
+
+::: warning Forms from another site answer 403
+A browser lets any site post a form to your route without asking you first. So a form body whose `Origin` is another site answers 403, before seam reads it. This is the same check Next.js runs for server actions. JSON is safe, because a browser asks your server before it sends JSON across sites.
+:::
 - **`maxBodySize`** caps the body in bytes. The default is 1 MiB. A bigger body answers 413, and seam stops reading at the cap.
 
 <<< @/snippets/routes/job-route.ts
@@ -40,7 +44,8 @@ seam reads the request body to decode it. Use the decoded `body`, not `request.j
 | returns a `Response` | that response |
 | gets a body or query that fails its schema | 400 with `InvalidInput` |
 | gets a body over `maxBodySize` | 413 |
-| gets a body that is not JSON or a form | 415 |
+| gets a body that is not JSON or a form, or has no content type | 415 |
+| gets a form posted from another site | 403 |
 | yields `Nav.redirect` | 307 |
 | yields `Nav.permanentRedirect` | 308 |
 | yields `Nav.notFound` | 404 |

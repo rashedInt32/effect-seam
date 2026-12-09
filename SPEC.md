@@ -215,6 +215,11 @@ declared length over it answers 413 before any read, and a stream is cancelled
 once it passes it. JSON and form bodies decode like action input. A mismatch
 answers 400 with the action's `InvalidInput` shape, other content types 415. A
 bad query is a 400 here, not a 404 as on pages, since an API caller sent it.
+Since the 2026-12-09 review, a browser's simple requests are guarded, because
+another site can send them without a CORS preflight. A body with no content
+type answers 415, and a form whose `Origin` host is not this server's answers
+403 before it is read. The check matches Next's for actions: the forwarded
+host, the Host header or the URL host. No `Origin` passes, and `"null"` fails.
 
 **D14. Each entry point is observed.** Added in V1.1. Each entry point's
 program runs with a `seam.entry` log annotation and, when a tracer backend is

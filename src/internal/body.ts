@@ -2,6 +2,10 @@
  * Reading a route's request body and query for `App.route`'s `body` and
  * `searchParams` options. Untrusted input: the body is read with a size cap,
  * and only JSON and form bodies are parsed.
+ *
+ * A browser sends a form, or a body with no content type, to any site without
+ * a CORS preflight. So a body with no content type is refused, and a form from
+ * another origin is refused before it is read, as Next.js does for actions.
  */
 
 /** The default `maxBodySize`: 1 MiB, the same as Next's server action limit. */
@@ -11,6 +15,7 @@ export type BodyRead =
   | { readonly _tag: "Parsed"; readonly value: unknown }
   | { readonly _tag: "TooLarge" }
   | { readonly _tag: "Unsupported" }
+  | { readonly _tag: "CrossSite" }
   | { readonly _tag: "Malformed"; readonly message: string }
 
 /**
@@ -51,6 +56,32 @@ const isJson = (type: string): boolean => type === "application/json" || type.en
 
 const isForm = (type: string): boolean => type === "multipart/form-data" || type === "application/x-www-form-urlencoded"
 
+/** The first value of a header that proxies may send as a list. */
+const firstOf = (value: string | null): string | undefined => value?.split(",")[0]?.trim() || undefined
+
+const hostOf = (origin: string): string | undefined => {
+  try {
+    return new URL(origin).host
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * True when the request has no Origin, or one whose host is this server's:
+ * the forwarded host, the Host header, or the URL's host. A request with no
+ * Origin did not come from a browser page, which always sends one with a POST.
+ * The opaque origin `"null"` counts as another site.
+ */
+const isSameOrigin = (request: Request): boolean => {
+  const origin = request.headers.get("origin")
+  if (origin === null) return true
+  const host = hostOf(origin)
+  if (host === undefined) return false
+  return host === firstOf(request.headers.get("x-forwarded-host")) || host === request.headers.get("host") ||
+    host === new URL(request.url).host
+}
+
 /**
  * Reads and parses the body. An empty body parses to `undefined`, so the
  * schema decides whether it may be absent. JSON parses with `JSON.parse`, and
@@ -59,9 +90,11 @@ const isForm = (type: string): boolean => type === "multipart/form-data" || type
 export const readBody = async (request: Request, max: number): Promise<BodyRead> => {
   const type = mediaType(request)
   if (type !== "" && !isJson(type) && !isForm(type)) return { _tag: "Unsupported" }
+  if (isForm(type) && !isSameOrigin(request)) return { _tag: "CrossSite" }
   const bytes = await readCapped(request, max)
   if (bytes === undefined) return { _tag: "TooLarge" }
   if (bytes.byteLength === 0) return { _tag: "Parsed", value: undefined }
+  if (type === "") return { _tag: "Unsupported" }
   if (isForm(type)) {
     try {
       const contentType = request.headers.get("content-type")!

@@ -125,8 +125,10 @@ export interface RouteOptions {
   readonly searchParams?: Codec
   /**
    * Decodes the body: JSON as written, or a form from strings, like an action
-   * input. A mismatch or malformed body answers 400 with `InvalidInput`. Other
-   * content types answer 415. The raw request body is consumed.
+   * input. A mismatch or malformed body answers 400 with `InvalidInput`. A
+   * body with no content type, or another type, answers 415. A form whose
+   * `Origin` is another site answers 403, as Next.js checks for actions. The
+   * raw request body is consumed.
    */
   readonly body?: Codec
   /** The body size cap in bytes, checked while reading. Over it answers 413. Default 1 MiB. */
@@ -753,6 +755,8 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
             return Effect.fail(new RouteInputFailure(new Response("Payload Too Large", { status: 413 })))
           case "Unsupported":
             return Effect.fail(new RouteInputFailure(new Response("Unsupported Media Type", { status: 415 })))
+          case "CrossSite":
+            return Effect.fail(new RouteInputFailure(new Response("Forbidden", { status: 403 })))
           case "Malformed":
             return Effect.fail(new RouteInputFailure(invalidInputResponse([{ message: read.message, path: [] }])))
         }
