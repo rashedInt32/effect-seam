@@ -259,6 +259,16 @@ describe("ActionResult helpers", () => {
     expect(ActionResult.match(null, cases)).toBe("idle")
   })
 
+  it("fieldErrors keeps fields named like Object.prototype keys (review B8)", () => {
+    const issues = ["constructor", "toString", "__proto__"].map((name) => ({ path: [name], message: `bad ${name}` }))
+    const errors = ActionResult.fieldErrors({ _tag: "Failure", error: { _tag: "InvalidInput", issues } })
+    expect(errors["constructor"]).toEqual(["bad constructor"])
+    expect(errors["toString"]).toEqual(["bad toString"])
+    expect(Object.getOwnPropertyDescriptor(errors, "__proto__")?.value).toEqual(["bad __proto__"])
+    expect(ActionResult.fieldErrors({ _tag: "Failure", error: { _tag: "InvalidInput", issues: [] } })["constructor"])
+      .toBe(undefined)
+  })
+
   it("fieldErrors groups messages by form field name and ignores other failures", () => {
     const state: ActionResult.ActionState<never, ActionResult.InvalidInput> = {
       _tag: "Failure",

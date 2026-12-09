@@ -158,7 +158,8 @@ export const isInvalidInput = (error: unknown): error is InvalidInput =>
 /**
  * Input problems keyed by form field name, the way `FormData` names nested
  * fields: `email`, `address[zip]`, `tags[0]`. Form-level problems use the key
- * `""`. Empty when the state is not an `InvalidInput` failure.
+ * `""`. Empty when the state is not an `InvalidInput` failure. The object has
+ * no prototype, so a field named `constructor` or `__proto__` is just a key.
  *
  * @example
  * const errors = ActionResult.fieldErrors(state)
@@ -170,8 +171,8 @@ export const isInvalidInput = (error: unknown): error is InvalidInput =>
 export const fieldErrors = <A, E>(
   state: ActionState<A, E> | null | undefined,
 ): FieldErrors<FieldsOf<E>> => {
-  if (!isFailure(state) || !isInvalidInput(state.error)) return {}
-  const out: Record<string, Array<string>> = {}
+  const out: Record<string, Array<string>> = Object.create(null)
+  if (!isFailure(state) || !isInvalidInput(state.error)) return out
   for (const issue of state.error.issues) {
     const key = issue.path.map((segment, i) => (i === 0 ? String(segment) : `[${String(segment)}]`)).join("")
     const list = out[key] ?? []
