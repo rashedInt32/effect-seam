@@ -13,6 +13,7 @@ export type {
   App,
   Codec,
   ErrorCodec,
+  GuardedApp,
   Handler,
   LayoutOptions,
   LayoutProps,

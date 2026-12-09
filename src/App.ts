@@ -246,6 +246,20 @@ type CheckedHandler<Props, A, E, R2, Allowed, Declared = unknown> =
   | ((props: Props) => Checked<A, E, R2, Allowed, Declared>)
 
 /**
+ * A guard either succeeds or navigates, per SPEC D23. Any other error would
+ * reach pages as a throw, actions as a Failure and routes as a 500, so the
+ * guard has to choose: catch it, or make it a defect.
+ */
+type OnlyNavigation<E> = [Exclude<E, Nav.Navigation>] extends [never] ? unknown : {
+  readonly "seam: a guard may fail only with a Nav navigation: catch this error, or hide it with Effect.orDie": Exclude<
+    E,
+    Nav.Navigation
+  >
+}
+/** A guard's Effect, with both checks. It may use what every entry provides: the parent app's services and `RequestContext`. */
+type Guard<A, E, R2, Allowed> = Effect.Effect<A, E, R2> & Needs<R2, Allowed> & OnlyNavigation<E>
+
+/**
  * What `App.api` provides to a routes layer besides the app services: the
  * router, its request markers, and `HttpServer.layerServices`.
  *
@@ -274,6 +288,31 @@ export type ApiProvided =
 export interface App<R> {
   /** The registry key. Two apps in one process need different keys. */
   readonly key: string
+
+  /**
+   * A derived app whose every entry runs a guard first, per SPEC D23. With a
+   * service, the guard's value is provided as that service to every handler.
+   * The guard fails only with a `Nav` navigation, such as
+   * `Nav.redirect("/login")` for pages or `Nav.unauthorized` for routes. It
+   * runs before any input is read. Derived apps chain, outer guard first.
+   *
+   * @example
+   * // lib/app.ts
+   * export const SignedIn = App.with(CurrentUser, Sessions.use((sessions) => sessions.current).pipe(
+   *   Effect.catchTag("Unauthenticated", () => Nav.redirect("/login")),
+   * ))
+   * // app/(signed-in)/jobs/page.tsx
+   * export default SignedIn.page(Effect.fn(function*() {
+   *   const user = yield* CurrentUser
+   *   ...
+   * }))
+   *
+   * @since 0.2.0
+   */
+  readonly with: {
+    <E, R2>(check: Guard<unknown, E, R2, InRender<R>>): GuardedApp<R>
+    <I, S, E, R2>(service: Context.Key<I, S>, make: Guard<NoInfer<S>, E, R2, InRender<R>>): GuardedApp<R | I>
+  }
 
   /**
    * A page. Returns the default export for `page.tsx`.
@@ -428,6 +467,18 @@ export interface App<R> {
   readonly dispose: () => Promise<void>
 }
 
+/**
+ * What `App.with` returns: the same app with a guard in front of every entry.
+ * It has no `api`, because an `HttpApi` has its own middleware.
+ *
+ * @since 0.2.0
+ */
+export interface GuardedApp<R> extends Omit<App<R>, "api"> {}
+
+/** Runs an app's guards around an entry's Effect. The base app has none. */
+type Guards = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, unknown, unknown>
+const unguarded: Guards = (effect) => effect
+
 const toEffect = <Props, A, E, R>(handler: Handler<Props, A, E, R>, props: Props): Effect.Effect<A, E, R> =>
   Effect.isEffect(handler) ? handler : Effect.suspend(() => handler(props))
 
@@ -547,7 +598,7 @@ const declaredProps = (options: { readonly params?: Codec | undefined; readonly 
 }
 
 /** @internal */
-export const makeApp = <R>(key: string): App<R> => {
+export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
   /**
    * The runner for an entry point that renders: its span and failure report,
    * then Next's behavior for a failure. Take the snapshot before any await.
@@ -555,7 +606,7 @@ export const makeApp = <R>(key: string): App<R> => {
   const renderer = (entry: "page" | "layout" | "component" | "fn" | "run") => {
     const observed = observe(entry, { key, span: `seam.${entry}` })
     return async <A, E, R2>(snap: Snapshot, effect: Effect.Effect<A, E, R2>): Promise<A> => {
-      const exit = await runExit(key, snap, observed(effect))
+      const exit = await runExit(key, snap, observed(guards(effect)))
       return Exit.isSuccess(exit) ? exit.value : throwFailure(exit.cause)
     }
   }
@@ -663,7 +714,8 @@ export const makeApp = <R>(key: string): App<R> => {
               Effect.catchCause(() => Effect.succeed(null)),
             )
             : null
-          const result = Effect.catchCause(Effect.map(body, ActionResult.success), toResult)
+          // Guards run before the input decodes, so an anonymous caller never sees InvalidInput.
+          const result = Effect.catchCause(Effect.map(guards(body), ActionResult.success), toResult)
           return yield* observe("action", { key, span: () => ({ name: "seam.action", parent: parentFrom(traceparent) }) })(result)
         })
       )
@@ -705,8 +757,7 @@ export const makeApp = <R>(key: string): App<R> => {
       const rawParams = await context?.params
       // False when the program never ran, such as when the app layer fails to build.
       let ran = false
-      const program = Effect.gen(function*() {
-        ran = true
+      const decodeAndHandle = Effect.gen(function*() {
         const params = yield* decodeParams(rawParams ?? {})
         const searchParams = decodeSearch === undefined
           ? undefined
@@ -715,6 +766,11 @@ export const makeApp = <R>(key: string): App<R> => {
         return yield* (Effect.isEffect(handler)
           ? handler
           : Effect.suspend(() => handler(request, { params, searchParams, body })))
+      })
+      // Guards run before the query and body are read, so an anonymous caller gets the guard's answer.
+      const program = Effect.suspend(() => {
+        ran = true
+        return guards(decodeAndHandle)
       }).pipe(
         Effect.catchIf((error): error is RouteInputFailure => error instanceof RouteInputFailure, (refused) =>
           Effect.succeed(refused.response)),
@@ -764,8 +820,19 @@ export const makeApp = <R>(key: string): App<R> => {
     }
   }
 
+  /** A guard with a service provides it. A check runs first and provides nothing. */
+  const withGuard = (serviceOrCheck: unknown, make?: Effect.Effect<unknown, unknown, unknown>) => {
+    const own: Guards = make === undefined
+      ? (effect) => Effect.andThen(serviceOrCheck as Effect.Effect<unknown, unknown, unknown>, effect)
+      : (effect) => Effect.provideServiceEffect(effect, serviceOrCheck as Context.Key<unknown, unknown>, make)
+    const derived = makeApp<unknown>(key, (effect) => guards(own(effect))) as unknown as Record<string, unknown>
+    delete derived.api
+    return derived
+  }
+
   return {
     key,
+    with: withGuard,
     page,
     layout,
     action,

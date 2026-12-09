@@ -554,6 +554,34 @@ const prodScenario = async () => {
     info(scenario, `server log error lines (expected ones from /api/fail and createJob count 7 excluded): ${unexpected.length}`)
     if (unexpected.length) console.log(unexpected.slice(0, 10).join("\n"))
 
+    // [24] Guarded page and route, SPEC D23
+    const guardedRuns = () => server.events().filter((e) => e.ev === "guarded").length
+    const runsBefore = guardedRuns()
+    const anonPage = await server.get("/guarded")
+    const anonRoute = await server.get("/api/guarded")
+    const runsAfterAnon = guardedRuns()
+    const asAda = { headers: { cookie: "user=ada" } }
+    const adaPage = await server.get("/guarded", asAda)
+    const adaHtml = await adaPage.text()
+    const adaRoute = await server.get("/api/guarded", asAda)
+    const adaBody = await adaRoute.json().catch(() => null)
+    check(scenario, "24", "a guarded page redirects without a session and renders the session's user with one",
+      anonPage.status === 307 && (anonPage.headers.get("location") ?? "").endsWith("/login") &&
+        adaPage.status === 200 && adaHtml.includes("<p id=\"user\">ada</p>"),
+      `${anonPage.status} ${anonPage.headers.get("location")} ${adaPage.status}`)
+    check(scenario, "24", "a guarded route answers 401 without a session and serves the user with one",
+      anonRoute.status === 401 && adaRoute.status === 200 && adaBody?.name === "ada", `${anonRoute.status} ${adaRoute.status}`)
+    check(scenario, "24", "the handler of a failed guard never runs", runsAfterAnon === runsBefore,
+      `handler runs during anonymous requests: ${runsAfterAnon - runsBefore}`)
+    const sessions = await Promise.all(Array.from({ length: 20 }, (_, i) =>
+      server.get("/guarded", { headers: { cookie: `user=u${i}` } })
+        .then((r) => r.text())
+        .then((html) => html.includes(`<p id="user">u${i}</p>`))
+        .catch(() => false)
+    ))
+    check(scenario, "24", "20 concurrent guarded requests each see their own user", sessions.every(Boolean),
+      `${sessions.filter(Boolean).length}/20`)
+
     // [26] Seam.cacheControl reaches the client through next start
     const cachedRoute = await server.get("/api/cached")
     const cacheHeader = cachedRoute.headers.get("cache-control")

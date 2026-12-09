@@ -2,7 +2,7 @@
 // types must give. test/type-errors.test.ts compiles this file and checks.
 import { Effect } from "effect"
 import { Nav, Seam } from "../../src/index.ts"
-import { App, Mailer, QueueFull, Secret } from "./app.ts"
+import { App, CurrentUser, Mailer, QueueFull, Secret } from "./app.ts"
 
 // expect: seam: the app layer does not provide
 export const MissingService = App.page(Effect.fn(function*() {
@@ -43,7 +43,33 @@ export const NoErrorsOption = App.action(Effect.fn(function*() {
   return yield* new QueueFull({ retryAfterMs: 1 })
 }))
 
+// expect: seam: a guard may fail only with a Nav navigation
+export const GuardFails = App.with(CurrentUser, Effect.fail(new Secret({ detail: "x" })))
+
+// expect: seam: the app layer does not provide
+export const GuardMissing = App.with(CurrentUser, Effect.as(Mailer, CurrentUser.of({ name: "x" })))
+
+// expect: seam: cookie writes need an action or a route handler
+export const GuardWrites = App.with(Seam.setCookie("a", "b"))
+
+// expect: seam: the app layer does not provide
+export const Unguarded = App.page(Effect.fn(function*() {
+  yield* CurrentUser
+  return <p />
+}))
+
 // These compile.
+const SignedIn = App.with(CurrentUser, Effect.succeed(CurrentUser.of({ name: "a" })))
+export const GuardedPage = SignedIn.page(Effect.fn(function*() {
+  const user = yield* CurrentUser
+  return <p>{user.name}</p>
+}))
+export const Chained = SignedIn.with(Effect.flatMap(CurrentUser, (user) => user.name === "root" ? Effect.void : Nav.forbidden))
+export const ChainedAction = Chained.action(Effect.fn(function*() {
+  const user = yield* CurrentUser
+  yield* Seam.setCookie("seen", user.name)
+}))
+export const GuardRedirects = App.with(CurrentUser, Nav.redirect("/login"))
 export const Declared = App.action({ errors: [QueueFull] }, Effect.fn(function*() {
   return yield* new QueueFull({ retryAfterMs: 1 })
 }))
