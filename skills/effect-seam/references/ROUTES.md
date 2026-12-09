@@ -4,26 +4,26 @@
 
 ```ts
 // app/api/jobs/route.ts
-import { Effect, Option, Schema } from "effect"
+import { Effect } from "effect"
 import { App } from "@/lib/app"
 import { Jobs } from "@/lib/jobs"
 import { NewJob } from "@/lib/jobs/schema"
 
-export const POST = App.route(Effect.fn("postJob")(function*(request) {
-  const body = yield* Effect.tryPromise(() => request.json()).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(NewJob)),
-    Effect.option,
-  )
-  if (Option.isNone(body)) return Response.json({ error: "Expected a job" }, { status: 400 })
-  const jobs = yield* Jobs
-  return yield* jobs.submit(body.value).pipe(
-    Effect.map((job) => Response.json(job, { status: 201 })),
-    Effect.catchTag("QueueFull", (error) => Effect.succeed(Response.json(error, { status: 503 }))),
-  )
-}))
+export const POST = App.route({ body: NewJob }, (_request, { body }) =>
+  Effect.gen(function*() {
+    const jobs = yield* Jobs
+    return yield* jobs.submit(body).pipe(
+      Effect.map((job) => Response.json(job, { status: 201 })),
+      Effect.catchTag("QueueFull", (error) => Effect.succeed(Response.json(error, { status: 503 }))),
+    )
+  }))
 ```
 
-- The handler is an Effect, or `(request, { params }) => Effect`. A handler that needs no request is a plain Effect:
+- Options, all optional: `params`, `searchParams`, `body`, `maxBodySize`. The handler gets `(request, { params, searchParams, body })`. An undeclared one is `undefined`.
+- `body` decodes JSON as written, or a form from strings like an action input. A mismatch or malformed body answers 400 with `{ _tag: "InvalidInput", issues }`. Other content types answer 415. Declaring `body` consumes the raw request body.
+- `maxBodySize` caps the body in bytes, default 1 MiB. A bigger body answers 413 before seam reads past the cap. Raise it for uploads.
+- `searchParams` decodes the query from strings. A mismatch answers 400 with `InvalidInput`, not 404.
+- The handler is an Effect, or `(request, context) => Effect`. A handler that needs no request is a plain Effect:
 
   ```ts
   export const GET = App.route(Effect.gen(function*() {

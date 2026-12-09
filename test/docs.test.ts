@@ -98,18 +98,14 @@ const snippets = () => {
   void onClick
 
   // ROUTES.md: decoded body, then a params route.
-  const POST = App.route(Effect.fn("postJob")(function*(request) {
-    const body = yield* Effect.tryPromise(() => request.json()).pipe(
-      Effect.flatMap(Schema.decodeUnknownEffect(NewJob)),
-      Effect.option,
-    )
-    if (Option.isNone(body)) return Response.json({ error: "Expected a job" }, { status: 400 })
-    const jobs = yield* Jobs
-    return yield* jobs.submit(body.value).pipe(
-      Effect.map((job) => Response.json(job, { status: 201 })),
-      Effect.catchTag("QueueFull", (error) => Effect.succeed(Response.json(error, { status: 503 }))),
-    )
-  }))
+  const POST = App.route({ body: NewJob }, (_request, { body }) =>
+    Effect.gen(function*() {
+      const jobs = yield* Jobs
+      return yield* jobs.submit(body).pipe(
+        Effect.map((job) => Response.json(job, { status: 201 })),
+        Effect.catchTag("QueueFull", (error) => Effect.succeed(Response.json(error, { status: 503 }))),
+      )
+    }))
   const GET = App.route(
     { params: Schema.Struct({ id: Schema.String }) },
     (_request, { params }) =>

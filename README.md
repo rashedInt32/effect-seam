@@ -131,29 +131,25 @@ export async function POST(req: NextRequest) {
 }
 ```
 
-With seam, `lib/app.ts` is the `Seam.make` call above, and the route decodes the body and gives each failure a status:
+With seam, `lib/app.ts` is the `Seam.make` call above. The route declares its body schema and gives each failure a status:
 
 ```ts
 // app/api/jobs/route.ts
-export const POST = App.route(Effect.fn("postJob")(function*(request) {
-  const body = yield* Effect.tryPromise(() => request.json()).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(NewJob)),
-    Effect.option,
-  )
-  if (Option.isNone(body)) return Response.json({ error: "Expected a job" }, { status: 400 })
-  const jobs = yield* Jobs
-  return yield* jobs.submit(body.value.type).pipe(
-    Effect.map((job) => Response.json(job, { status: 201 })),
-    Effect.catchTag("QueueFull", (error) => Effect.succeed(Response.json(error, { status: 503 }))),
-  )
-}))
+export const POST = App.route({ body: NewJob }, (_request, { body }) =>
+  Effect.gen(function*() {
+    const jobs = yield* Jobs
+    return yield* jobs.submit(body.type).pipe(
+      Effect.map((job) => Response.json(job, { status: 201 })),
+      Effect.catchTag("QueueFull", (error) => Effect.succeed(Response.json(error, { status: 503 }))),
+    )
+  }))
 ```
 
 What changed:
 
 - The runtime has real types. A service missing from the layer is a compile error.
 - Editing a service in `next dev` takes effect on the next request. The old runtime and its worker are disposed once idle.
-- An unknown job type is a 400, not a job with a bad type.
+- An unknown job type is a 400 with the schema issue, not a job with a bad type. A body over 1 MiB is a 413.
 - A full queue is a 503 with a typed body, not unbounded growth.
 - The page submits through a typed action and reads updates from a server-sent event stream on the same services.
 
@@ -163,7 +159,7 @@ The full port is in `e2e/fixture`, with checks for every path.
 
 - **One runtime.** Built lazily, once per production server. In dev, the latest module evaluation wins and old runtimes drain before disposal.
 - **The request.** `Seam.header`, `Seam.cookie` and friends work in any handler, with no props to thread. `Seam.setCookie` works in actions and routes, and the compiler rejects it in pages.
-- **Decoded input.** `params` and `searchParams` on pages, `input` on actions. A bad URL is a 404. Bad action input returns `InvalidInput` with every issue and its field path.
+- **Decoded input.** `params` and `searchParams` on pages, `input` on actions, `body` and `searchParams` on routes. A bad URL is a 404. Bad action input returns `InvalidInput` with every issue and its field path. A bad route body or query answers 400 with the same `InvalidInput`.
 - **Typed action results.** Declared errors reach the browser as typed values. Anything undeclared stays hidden behind Next's digest.
 - **Navigation as values.** `yield* Nav.redirect(url)`, `Nav.notFound`, `Nav.forbidden`, `Nav.unauthorized`. Finalizers run before Next.js navigates, and Next's own `redirect()` still works inside `Effect.tryPromise`.
 - **Route failures.** Navigation becomes 307, 308, 404, 403 or 401. Other failures become a 500 with the cause in the server log. A client that disconnects interrupts the Effect.

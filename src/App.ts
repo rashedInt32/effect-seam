@@ -8,6 +8,7 @@ import type { Etag, HttpPlatform, HttpRouter } from "effect/http"
 import type { ReactNode } from "react"
 import * as ActionResult from "./ActionResult.ts"
 import { mountApi } from "./internal/api.ts"
+import * as Body from "./internal/body.ts"
 import {
   findNavigation,
   firstFailure,
@@ -109,10 +110,34 @@ export interface LayoutProps<P> {
 }
 
 /**
+ * Options for `App.route`.
+ *
+ * @since 0.2.0
+ */
+export interface RouteOptions {
+  /** Decodes route params. A param that fails the schema answers 404. */
+  readonly params?: Codec
+  /** Decodes the query. A mismatch answers 400 with `InvalidInput`. A single value fills an array field. */
+  readonly searchParams?: Codec
+  /**
+   * Decodes the body: JSON as written, or a form from strings, like an action
+   * input. A mismatch or malformed body answers 400 with `InvalidInput`. Other
+   * content types answer 415. The raw request body is consumed.
+   */
+  readonly body?: Codec
+  /** The body size cap in bytes, checked while reading. Over it answers 413. Default 1 MiB. */
+  readonly maxBodySize?: number
+}
+
+/**
  * @since 0.1.0
  */
-export interface RouteContext<P> {
+export interface RouteContext<P, S = undefined, B = undefined> {
   readonly params: P
+  /** Decoded query, when the route declares `searchParams`. */
+  readonly searchParams: S
+  /** Decoded body, when the route declares `body`. */
+  readonly body: B
 }
 
 /**
@@ -157,6 +182,7 @@ type DeclaredParamsOf<O> = O extends { readonly params: infer P extends Codec } 
 type SlotsOf<O> = O extends { readonly slots: ReadonlyArray<infer K extends string> }
   ? { readonly [Slot in Exclude<K, "params" | "children">]: ReactNode }
   : unknown
+type BodyOf<O> = O extends { readonly body: infer B extends Codec } ? B["Type"] : undefined
 type SearchOf<O> = O extends { readonly searchParams: infer S extends Codec } ? S["Type"] : undefined
 type InputOf<O> = O extends { readonly input: infer I extends Codec } ? I["Type"] : void
 type InputEncodedOf<O> = O extends { readonly input: infer I extends Codec } ? I["Encoded"] : void
@@ -271,11 +297,11 @@ export interface App<R, ER> {
         | Effect.Effect<Response, E, R2>
         | ((request: Request, context: RouteContext<RawParams>) => Effect.Effect<Response, E, R2>),
     ): (request: Request, context: NextRouteContext) => Promise<Response>
-    <const O extends Pick<PageOptions, "params">, E, R2 extends R | RequestContext | CookieWriter>(
+    <const O extends RouteOptions, E, R2 extends R | RequestContext | CookieWriter>(
       options: O,
       handler:
         | Effect.Effect<Response, E, R2>
-        | ((request: Request, context: RouteContext<ParamsOf<O>>) => Effect.Effect<Response, E, R2>),
+        | ((request: Request, context: RouteContext<ParamsOf<O>, SearchOf<O>, BodyOf<O>>) => Effect.Effect<Response, E, R2>),
     ): (request: Request, context: NextRouteContext) => Promise<Response>
   }
 
@@ -351,6 +377,17 @@ class InvalidInputFailure {
   constructor(readonly issues: ReadonlyArray<ActionResult.Issue>) {}
 }
 
+/** A route request whose query or body seam refused before the handler ran. Internal, like InvalidInputFailure. */
+class RouteInputFailure {
+  constructor(readonly response: Response) {}
+}
+
+const invalidInputResponse = (issues: ReadonlyArray<ActionResult.Issue>): Response =>
+  Response.json({ _tag: "InvalidInput", issues }, { status: 400 })
+
+const refuse = (failure: InvalidInputFailure): RouteInputFailure =>
+  new RouteInputFailure(invalidInputResponse(failure.issues))
+
 const issueFormatter = SchemaIssue.makeFormatterStandardSchemaV1()
 
 /** Enough to fix a form, small enough that a hostile payload cannot inflate the reply. */
@@ -393,25 +430,27 @@ const hasAtMostValues = (raw: unknown, limit: number): boolean => {
   return true
 }
 
-/** Decoders for one action's input, built once when the action is defined. */
-const inputDecoder = (schema: Codec) => {
-  const forData = schema
-  const forForm = Schema.fromFormData(fromStrings(schema))
-  const decoders = (codec: Codec) => ({
-    first: Schema.decodeUnknownEffect(codec, { errors: "first" }),
-    all: Schema.decodeUnknownExit(codec, { errors: "all" }),
-  })
-  const data = decoders(forData)
-  const form = decoders(forForm)
-  return (raw: unknown): Effect.Effect<unknown, InvalidInputFailure> => {
-    const decode = isFormData(raw) ? form : data
-    return Effect.mapError(decode.first(raw), (first) => {
-      if (!hasAtMostValues(raw, MAX_VALUES_FOR_ALL_ISSUES)) return new InvalidInputFailure(toIssues(first))
-      const all = decode.all(raw)
-      const every = Exit.isFailure(all) ? firstFailure(all.cause)?.value : undefined
-      return new InvalidInputFailure(toIssues(every instanceof Schema.SchemaError ? every : first))
+/**
+ * Decodes with one codec into `InvalidInputFailure` on a mismatch. Built once
+ * per entry point.
+ */
+const issueDecoder = (codec: Codec) => {
+  const first = Schema.decodeUnknownEffect(codec, { errors: "first" })
+  const all = Schema.decodeUnknownExit(codec, { errors: "all" })
+  return (raw: unknown): Effect.Effect<unknown, InvalidInputFailure> =>
+    Effect.mapError(first(raw), (error) => {
+      if (!hasAtMostValues(raw, MAX_VALUES_FOR_ALL_ISSUES)) return new InvalidInputFailure(toIssues(error))
+      const exit = all(raw)
+      const every = Exit.isFailure(exit) ? firstFailure(exit.cause)?.value : undefined
+      return new InvalidInputFailure(toIssues(every instanceof Schema.SchemaError ? every : error))
     })
-  }
+}
+
+/** Decodes an action input or a route body: FormData from strings, anything else as written. */
+const inputDecoder = (schema: Codec) => {
+  const data = issueDecoder(schema)
+  const form = issueDecoder(Schema.fromFormData(fromStrings(schema)))
+  return (raw: unknown): Effect.Effect<unknown, InvalidInputFailure> => (isFormData(raw) ? form : data)(raw)
 }
 
 /**
@@ -534,20 +573,44 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
   }
 
   const route = (
-    optionsOrHandler: PageOptions | Effect.Effect<Response, unknown, unknown> | RouteFn,
+    optionsOrHandler: RouteOptions | Effect.Effect<Response, unknown, unknown> | RouteFn,
     maybeHandler?: Effect.Effect<Response, unknown, unknown> | RouteFn,
   ) => {
     const isOptions = maybeHandler !== undefined
-    const options = (isOptions ? optionsOrHandler : {}) as PageOptions
+    const options = (isOptions ? optionsOrHandler : {}) as RouteOptions
     const handler = (isOptions ? maybeHandler : optionsOrHandler) as Effect.Effect<Response, unknown, unknown> | RouteFn
     const decodeParams = paramsDecoder(options.params, "params")
+    const decodeSearch = options.searchParams === undefined ? undefined : issueDecoder(fromStrings(options.searchParams))
+    const decodeBody = options.body === undefined ? undefined : inputDecoder(options.body)
+    const maxBodySize = options.maxBodySize ?? Body.DEFAULT_MAX_BODY_SIZE
+    const readBody = (request: Request): Effect.Effect<unknown, RouteInputFailure> =>
+      Effect.flatMap(Effect.promise(() => Body.readBody(request, maxBodySize)), (read) => {
+        switch (read._tag) {
+          case "Parsed":
+            return Effect.mapError(decodeBody!(read.value), refuse)
+          case "TooLarge":
+            return Effect.fail(new RouteInputFailure(new Response("Payload Too Large", { status: 413 })))
+          case "Unsupported":
+            return Effect.fail(new RouteInputFailure(new Response("Unsupported Media Type", { status: 415 })))
+          case "Malformed":
+            return Effect.fail(new RouteInputFailure(invalidInputResponse([{ message: read.message, path: [] }])))
+        }
+      })
     return async (request: Request, context?: NextRouteContext): Promise<Response> => {
       const snap = snapshot()
       const rawParams = await context?.params
       const program = Effect.gen(function*() {
         const params = yield* decodeParams(rawParams ?? {})
-        return yield* (Effect.isEffect(handler) ? handler : Effect.suspend(() => handler(request, { params })))
+        const searchParams = decodeSearch === undefined
+          ? undefined
+          : yield* Effect.mapError(decodeSearch(Body.searchRecord(request.url)), refuse)
+        const body = decodeBody === undefined ? undefined : yield* readBody(request)
+        return yield* (Effect.isEffect(handler)
+          ? handler
+          : Effect.suspend(() => handler(request, { params, searchParams, body })))
       }).pipe(
+        Effect.catchIf((error): error is RouteInputFailure => error instanceof RouteInputFailure, (refused) =>
+          Effect.succeed(refused.response)),
         Effect.provideService(RequestContext, liveRequestContext(snap)),
         Effect.provideService(CookieWriter, liveCookieWriter(snap)),
       )
@@ -599,4 +662,4 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
   } as unknown as App<R, ER>
 }
 
-type RouteFn = (request: Request, context: RouteContext<unknown>) => Effect.Effect<Response, unknown, unknown>
+type RouteFn = (request: Request, context: RouteContext<unknown, unknown, unknown>) => Effect.Effect<Response, unknown, unknown>

@@ -113,6 +113,21 @@ const typeChecks = () => {
   })
   // @ts-expect-error a slot the options don't declare
   App.layout({ slots: ["team"] }, ({ analytics }) => Effect.succeed(analytics))
+
+  // Route body and query are typed by their schemas, and undefined when not declared.
+  App.route(
+    { body: Schema.Struct({ n: Schema.Int }), searchParams: Schema.Struct({ q: Schema.String }) },
+    (_request, { body, searchParams }) => {
+      expectTypeOf(body).toEqualTypeOf<{ readonly n: number }>()
+      expectTypeOf(searchParams).toEqualTypeOf<{ readonly q: string }>()
+      return Effect.succeed(new Response())
+    },
+  )
+  App.route((_request, { body, searchParams }) => {
+    expectTypeOf(body).toEqualTypeOf<undefined>()
+    expectTypeOf(searchParams).toEqualTypeOf<undefined>()
+    return Effect.succeed(new Response())
+  })
 }
 
 describe("types", () => {

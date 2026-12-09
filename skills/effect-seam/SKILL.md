@@ -68,7 +68,7 @@ A handler is an Effect, or a function from props to an Effect. `Effect.fn("Name"
 ## Defaults
 
 - Keep entry points thin: decode, read the request, call a service, return JSX or a `Response`. Business rules live in services.
-- Decode every input where it enters: `params` and `searchParams` options on pages, `input` on actions, `params` on routes, `Schema.decodeUnknownEffect` for request bodies.
+- Decode every input where it enters: `params` and `searchParams` options on pages, `input` on actions, `params`, `searchParams` and `body` on routes.
 - Model expected failures as `Schema.TaggedError`. List the ones the browser should see in the action's `errors`.
 - Navigate with `yield* Nav.redirect(url)`, `Nav.notFound`, `Nav.forbidden` or `Nav.unauthorized`. They are typed failures that return `never`.
 - A page that reads no request data is prerendered once by `next build`. Give a page that shows live data, such as service state or database rows, `export const dynamic = "force-dynamic"`.

@@ -40,7 +40,7 @@ Each bug gets a failing test first. typecheck and test run after every change. e
 - [x] A9 Pages and layouts await params only when a params schema is declared.
 
 ## Phase B: features
-- [ ] B1 App.route decodes searchParams and body, with a 400 InvalidInput and a body size cap.
+- [x] B1 App.route decodes searchParams and body, with a 400 InvalidInput and a body size cap.
 - [ ] B2 A span and log annotations per entry point, traceparent for routes and actions, ErrorReporter and logError for failures.
 - [ ] B3 effect-seam/testing: SeamTest.page, action and route with a fake request.
 - [ ] B4 Form.Checkbox and Form.Optional. An untouched file input counts as absent.

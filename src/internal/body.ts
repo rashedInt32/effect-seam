@@ -1,0 +1,93 @@
+/**
+ * Reading a route's request body and query for `App.route`'s `body` and
+ * `searchParams` options. Untrusted input: the body is read with a size cap,
+ * and only JSON and form bodies are parsed.
+ */
+
+/** The default `maxBodySize`: 1 MiB, the same as Next's server action limit. */
+export const DEFAULT_MAX_BODY_SIZE = 1024 * 1024
+
+export type BodyRead =
+  | { readonly _tag: "Parsed"; readonly value: unknown }
+  | { readonly _tag: "TooLarge" }
+  | { readonly _tag: "Unsupported" }
+  | { readonly _tag: "Malformed"; readonly message: string }
+
+/**
+ * Reads at most `max` bytes. A declared length over the cap is refused before
+ * any read. A body with no declared length is read until it passes the cap,
+ * then cancelled. Returns `undefined` when the body is too large.
+ */
+const readCapped = async (request: Request, max: number): Promise<Uint8Array<ArrayBuffer> | undefined> => {
+  const declared = request.headers.get("content-length")
+  if (declared !== null && Number(declared) > max) return undefined
+  if (request.body === null) return new Uint8Array(0)
+  const reader = request.body.getReader()
+  const chunks: Array<Uint8Array> = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > max) {
+      await reader.cancel().catch(() => undefined)
+      return undefined
+    }
+    chunks.push(value)
+  }
+  const bytes = new Uint8Array(size)
+  let at = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, at)
+    at += chunk.byteLength
+  }
+  return bytes
+}
+
+const mediaType = (request: Request): string =>
+  (request.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase()
+
+const isJson = (type: string): boolean => type === "application/json" || type.endsWith("+json")
+
+const isForm = (type: string): boolean => type === "multipart/form-data" || type === "application/x-www-form-urlencoded"
+
+/**
+ * Reads and parses the body. An empty body parses to `undefined`, so the
+ * schema decides whether it may be absent. JSON parses with `JSON.parse`, and
+ * forms parse to a `FormData`.
+ */
+export const readBody = async (request: Request, max: number): Promise<BodyRead> => {
+  const type = mediaType(request)
+  if (type !== "" && !isJson(type) && !isForm(type)) return { _tag: "Unsupported" }
+  const bytes = await readCapped(request, max)
+  if (bytes === undefined) return { _tag: "TooLarge" }
+  if (bytes.byteLength === 0) return { _tag: "Parsed", value: undefined }
+  if (isForm(type)) {
+    try {
+      const contentType = request.headers.get("content-type")!
+      return { _tag: "Parsed", value: await new Response(bytes, { headers: { "content-type": contentType } }).formData() }
+    } catch {
+      return { _tag: "Malformed", message: "Expected a form body" }
+    }
+  }
+  try {
+    return { _tag: "Parsed", value: JSON.parse(new TextDecoder().decode(bytes)) }
+  } catch {
+    return { _tag: "Malformed", message: "Expected a JSON body" }
+  }
+}
+
+/**
+ * The query as a record: a key given once maps to its string, a repeated key
+ * to all its values. `Object.fromEntries` defines keys, so `__proto__` stays
+ * a plain key.
+ */
+export const searchRecord = (url: string): Record<string, string | Array<string>> => {
+  const params = new URL(url).searchParams
+  return Object.fromEntries(
+    [...new Set(params.keys())].map((key) => {
+      const all = params.getAll(key)
+      return [key, all.length === 1 ? all[0]! : all]
+    }),
+  )
+}

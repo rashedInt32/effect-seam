@@ -205,10 +205,17 @@ parallel-route slot as a layout prop. `App.layout({ slots: [...] })` lists the
 names, which types each one as a `ReactNode` prop. Undeclared slots are not
 passed, so the handler's props match its type.
 
+**D13. Routes decode their query and body.** Added in V1.1. `App.route` takes
+`searchParams`, `body` and `maxBodySize`. The body is read with a byte cap: a
+declared length over it answers 413 before any read, and a stream is cancelled
+once it passes it. JSON and form bodies decode like action input. A mismatch
+answers 400 with the action's `InvalidInput` shape, other content types 415. A
+bad query is a 400 here, not a 404 as on pages, since an API caller sent it.
+
 ## API
 
 Names below are the V1 contract. The Success Criteria define the behavior. V1.1
-adds the options in D11 and D12.
+adds the options in D11 to D13.
 
 ```ts
 // lib/app.ts: one per app

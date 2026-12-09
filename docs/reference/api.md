@@ -93,11 +93,14 @@ The action resolves to `ActionResult<A, E>`. Undeclared failures throw.
 
 ### Route options
 
-| Option | Decodes |
+| Option | Does |
 | --- | --- |
-| `params` | route segments. A failure answers 404 |
+| `params` | decodes route segments. A failure answers 404 |
+| `searchParams` | decodes the query from strings. A failure answers 400 |
+| `body` | decodes a JSON or form body. A failure answers 400, another content type 415 |
+| `maxBodySize` | caps the body in bytes, default 1 MiB. Over it answers 413 |
 
-The handler is an Effect, or `(request, { params }) => Effect`, and it returns a `Response`.
+The handler is an Effect, or `(request, { params, searchParams, body }) => Effect`, and it returns a `Response`. A 400 body is `{ _tag: "InvalidInput", issues }`.
 
 ## Nav
 

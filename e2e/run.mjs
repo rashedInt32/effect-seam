@@ -462,10 +462,14 @@ const prodScenario = async () => {
     check(scenario, "21", "the stream shows each job go queued, processing, then done",
       flows.every((f) => /^queued>processing>(completed|failed)$/.test(f)), flows.join(" | "))
     const badBody = await server.get("/api/jobs", { method: "POST", headers: { "content-type": "application/json" }, body: "{\"type\":\"fax\"}" })
+    const badBodyTag = (await badBody.json().catch(() => ({})))._tag
     const badAction = await server.callAction("submitJob", [{ type: "fax" }], "/jobs")
     check(scenario, "21", "an unknown job type is refused by the route and the action",
-      badBody.status === 400 && badAction.value?._tag === "Failure" && badAction.value.error._tag === "InvalidInput",
-      `route ${badBody.status} action ${JSON.stringify(badAction.value)}`)
+      badBody.status === 400 && badBodyTag === "InvalidInput" &&
+        badAction.value?._tag === "Failure" && badAction.value.error._tag === "InvalidInput",
+      `route ${badBody.status} ${badBodyTag} action ${JSON.stringify(badAction.value)}`)
+    const hugeBody = await server.get("/api/jobs", { method: "POST", headers: { "content-type": "application/json" }, body: "x".repeat(2 * 1024 * 1024) })
+    check(scenario, "21", "a body over the route's size cap answers 413", hugeBody.status === 413, String(hugeBody.status))
     const burst = await Promise.all(Array.from({ length: 40 }, () =>
       server.get("/api/jobs", { method: "POST", headers: { "content-type": "application/json" }, body: "{\"type\":\"generate-report\"}" })
         .then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }))

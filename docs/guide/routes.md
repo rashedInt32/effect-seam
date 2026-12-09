@@ -7,24 +7,40 @@
 <<< @/snippets/routes/jobs-route.ts
 
 - `GET` needs no request, so it is a plain Effect.
-- `POST` takes the `Request`. It decodes the body with a schema and answers 400 when that fails.
+- `POST` declares a `body` schema. seam decodes the body before the handler runs, and answers 400 when that fails.
 - `catchTag` gives the expected failure, `QueueFull`, a deliberate 503.
 
 `Response.json(error)` on a `Schema.TaggedError` sends its fields plus `_tag`, for example `{"_tag":"QueueFull","retryAfterMs":1000}`.
 
-## Params
+## Options
 
-Pass `{ params: Schema }` first. The handler then takes `(request, { params })`:
+Pass options first. All four are optional. The handler then takes `(request, { params, searchParams, body })`. Anything you don't declare is `undefined`.
+
+- **`params`** decodes the route segments. A segment that fails its schema answers 404.
+- **`searchParams`** decodes the query from strings. A single value fills an array field. A mismatch answers 400.
+- **`body`** decodes the request body. JSON decodes as written. A form decodes from strings, like an action input. A mismatch or malformed body answers 400. Any other content type answers 415.
+- **`maxBodySize`** caps the body in bytes. The default is 1 MiB. A bigger body answers 413, and seam stops reading at the cap.
 
 <<< @/snippets/routes/job-route.ts
 
-A segment that fails its schema answers 404.
+A 400 carries the same shape an action returns for bad input:
+
+```json
+{ "_tag": "InvalidInput", "issues": [{ "message": "Expected \"email\" | \"sms\"", "path": ["type"] }] }
+```
+
+::: tip Declaring body consumes it
+seam reads the request body to decode it. Use the decoded `body`, not `request.json()`. Raise `maxBodySize` on a route that takes file uploads.
+:::
 
 ## What the client receives
 
 | The handler... | The client gets |
 | --- | --- |
 | returns a `Response` | that response |
+| gets a body or query that fails its schema | 400 with `InvalidInput` |
+| gets a body over `maxBodySize` | 413 |
+| gets a body that is not JSON or a form | 415 |
 | yields `Nav.redirect` | 307 |
 | yields `Nav.permanentRedirect` | 308 |
 | yields `Nav.notFound` | 404 |
