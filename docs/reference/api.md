@@ -76,7 +76,7 @@ A handler is an Effect, or a function from props to an Effect.
 
 | Option | Decodes |
 | --- | --- |
-| `params` | route segments. A failure is a 404 |
+| `params` | route segments. A failure is a 404. Without it, `params` is `undefined` |
 | `searchParams` | the query string. A failure is a 404. Makes the page dynamic |
 
 Props: `{ params, searchParams }`. Layouts take `params` and `slots`, and get `{ params, children }` plus one prop per slot.

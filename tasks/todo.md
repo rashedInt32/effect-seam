@@ -37,7 +37,7 @@ Each bug gets a failing test first. typecheck and test run after every change. e
 - [x] A6 Dev API retirement keys on the route's static prefix, not the full path.
 - [x] A7 Dev: log the schema issue before a params or searchParams 404.
 - [x] A8 Layouts pass parallel-route slots, typed through a `slots` option.
-- [ ] A9 Pages and layouts await params only when a params schema is declared.
+- [x] A9 Pages and layouts await params only when a params schema is declared.
 
 ## Phase B: features
 - [ ] B1 App.route decodes searchParams and body, with a 400 InvalidInput and a body size cap.

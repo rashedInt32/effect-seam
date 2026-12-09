@@ -25,6 +25,7 @@ Next.js gives you strings. Your schema decodes from that string form.
 - A catch-all segment `[...slug]` decodes with `Schema.Array(Schema.String)`.
 - An array query key takes one value or many. `?tag=a` and `?tag=a&tag=b` both decode with `Schema.Array(Schema.String)`.
 - Mark optional query keys with `Schema.optional`.
+- Without a `params` schema, the handler gets `params: undefined`. seam never awaits params it wasn't asked for, so the page can still prerender.
 - A value that fails its schema renders the nearest `not-found.tsx`. A bad URL is a 404, never a crash.
 - In dev, seam logs the schema issue as a warning before the 404. A schema that doesn't fit the route shows up there.
 

@@ -192,10 +192,23 @@ Turbopack dev and prod, webpack prod, Node and vitest.
 **D10. Route exports take a required context.** Added during T9. Next's
 generated route types check the second argument against
 `{ params: Promise<Segments> }`, so it cannot be optional or admit `undefined`.
+The `App.api` handlers take it too, since A6 of the 2026-12-09 audit.
+
+**D11. Pages and layouts read only what they declare.** Added in V1.1. Awaiting
+`params` or `searchParams` makes a segment dynamic under Cache Components. So a
+page or layout awaits each one only when its options declare a schema for it.
+An undeclared one reaches the handler as `undefined`. Routes always await
+params, since a route handler is dynamic anyway.
+
+**D12. Layout slots are declared.** Added in V1.1. Next passes each
+parallel-route slot as a layout prop. `App.layout({ slots: [...] })` lists the
+names, which types each one as a `ReactNode` prop. Undeclared slots are not
+passed, so the handler's props match its type.
 
 ## API
 
-Names below are the V1 contract. The Success Criteria define the behavior.
+Names below are the V1 contract. The Success Criteria define the behavior. V1.1
+adds the options in D11 and D12.
 
 ```ts
 // lib/app.ts: one per app

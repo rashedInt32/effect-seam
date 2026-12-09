@@ -60,7 +60,11 @@ export type Handler<Props, A, E, R> = Effect.Effect<A, E, R> | ((props: Props) =
  * @since 0.1.0
  */
 export interface PageOptions {
-  /** Decodes route params. A param that fails the schema renders `not-found`. */
+  /**
+   * Decodes route params. A param that fails the schema renders `not-found`.
+   * Without it, the handler gets `params: undefined`, and seam never awaits
+   * them, so the segment can still prerender.
+   */
   readonly params?: Codec
   /** Decodes search params. Declaring this makes the page dynamic. */
   readonly searchParams?: Codec
@@ -72,7 +76,11 @@ export interface PageOptions {
  * @since 0.2.0
  */
 export interface LayoutOptions {
-  /** Decodes route params. A param that fails the schema renders `not-found`. */
+  /**
+   * Decodes route params. A param that fails the schema renders `not-found`.
+   * Without it, the handler gets `params: undefined`, and seam never awaits
+   * them, so the segment can still prerender.
+   */
   readonly params?: Codec
   /**
    * The layout's parallel-route slots, by folder name without the `@`. Each
@@ -144,6 +152,8 @@ export interface Action<In, A, E> {
 }
 
 type ParamsOf<O> = O extends { readonly params: infer P extends Codec } ? P["Type"] : RawParams
+/** Pages and layouts read params only when a schema asks, so a static shell can prerender. */
+type DeclaredParamsOf<O> = O extends { readonly params: infer P extends Codec } ? P["Type"] : undefined
 type SlotsOf<O> = O extends { readonly slots: ReadonlyArray<infer K extends string> }
   ? { readonly [Slot in Exclude<K, "params" | "children">]: ReactNode }
   : unknown
@@ -207,22 +217,22 @@ export interface App<R, ER> {
    */
   readonly page: {
     <A extends ReactNode, E, R2 extends R | RequestContext>(
-      handler: Handler<PageProps<RawParams, undefined>, A, E, R2>,
+      handler: Handler<PageProps<undefined, undefined>, A, E, R2>,
     ): (props: NextPageProps) => Promise<ReactNode>
     <const O extends PageOptions, A extends ReactNode, E, R2 extends R | RequestContext>(
       options: O,
-      handler: Handler<PageProps<ParamsOf<O>, SearchOf<O>>, A, E, R2>,
+      handler: Handler<PageProps<DeclaredParamsOf<O>, SearchOf<O>>, A, E, R2>,
     ): (props: NextPageProps) => Promise<ReactNode>
   }
 
   /** A layout. Returns the default export for `layout.tsx`. */
   readonly layout: {
     <A extends ReactNode, E, R2 extends R | RequestContext>(
-      handler: Handler<LayoutProps<RawParams>, A, E, R2>,
+      handler: Handler<LayoutProps<undefined>, A, E, R2>,
     ): (props: NextLayoutProps) => Promise<ReactNode>
     <const O extends LayoutOptions, A extends ReactNode, E, R2 extends R | RequestContext>(
       options: O,
-      handler: Handler<LayoutProps<ParamsOf<O>> & SlotsOf<O>, A, E, R2>,
+      handler: Handler<LayoutProps<DeclaredParamsOf<O>> & SlotsOf<O>, A, E, R2>,
     ): (props: NextLayoutProps) => Promise<ReactNode>
   }
 
@@ -443,10 +453,10 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
     const decodeSearch = paramsDecoder(options.searchParams, "searchParams")
     return async (props: NextPageProps): Promise<ReactNode> => {
       const snap = snapshot()
-      const rawParams = await props.params
+      const rawParams = options.params === undefined ? undefined : await props.params
       const rawSearch = options.searchParams === undefined ? undefined : await props.searchParams
       const program = Effect.gen(function*() {
-        const params = yield* decodeParams(rawParams ?? {})
+        const params = options.params === undefined ? undefined : yield* decodeParams(rawParams ?? {})
         const searchParams = options.searchParams === undefined
           ? undefined
           : yield* decodeSearch(rawSearch ?? {})
@@ -467,9 +477,9 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
     const slots = (options.slots ?? []).filter((name) => name !== "params" && name !== "children")
     return async (props: NextLayoutProps): Promise<ReactNode> => {
       const snap = snapshot()
-      const rawParams = await props.params
+      const rawParams = options.params === undefined ? undefined : await props.params
       const program = Effect.gen(function*() {
-        const params = yield* decodeParams(rawParams ?? {})
+        const params = options.params === undefined ? undefined : yield* decodeParams(rawParams ?? {})
         const layoutProps: Record<string, unknown> = { params, children: props.children }
         for (const name of slots) layoutProps[name] = props[name]
         return yield* toEffect(handler, layoutProps)

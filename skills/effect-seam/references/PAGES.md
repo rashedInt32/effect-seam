@@ -34,6 +34,7 @@ export default App.page(Effect.gen(function*() {
 - A catch-all segment `[...slug]` decodes with `Schema.Array(Schema.String)`.
 - An array query key takes one value or many: `?tag=a` decodes with `Schema.Array(Schema.String)` too.
 - Mark optional query keys with `Schema.optional`.
+- Without a `params` schema, pages and layouts get `params: undefined`. seam awaits params only when a schema asks for them, which keeps a static shell prerenderable.
 - A value that fails its schema renders the nearest `not-found`. Bad URLs are a 404, never a crash.
 - In dev, seam logs the schema issue as a warning before that 404. Check the server log when a page 404s for no clear reason.
 - Declaring `searchParams` makes the page dynamic.

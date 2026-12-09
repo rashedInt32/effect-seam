@@ -441,3 +441,21 @@ describe("a layout with parallel-route slots", () => {
     expect(await inRequest({}, () => Layout(props))).toBe("2:M")
   })
 })
+
+// Audit A9: pages and layouts awaited params even when no schema asked for
+// them, which blocks partial prerendering under Cache Components.
+describe("params nobody declared", () => {
+  const never = new Promise<never>(() => {})
+
+  it("are not awaited by a page", async () => {
+    const App = Seam.make(GreeterLive)
+    const Page = App.page((props) => Effect.succeed(`params=${String(props.params)}`))
+    expect(await inRequest({}, () => Page({ params: never, searchParams: never }))).toBe("params=undefined")
+  })
+
+  it("are not awaited by a layout", async () => {
+    const App = Seam.make(GreeterLive)
+    const Layout = App.layout(({ children, params }) => Effect.succeed(`${String(children)}:${String(params)}`))
+    expect(await inRequest({}, () => Layout({ params: never, children: "main" }))).toBe("main:undefined")
+  })
+})
