@@ -177,6 +177,9 @@ describe("App.action", () => {
 })
 
 describe("App.route", () => {
+  // Next always passes a context; routes without segments get empty params.
+  const noParams = { params: Promise.resolve({}) }
+
   it("returns the handler's Response", async () => {
     const App = Seam.make(GreeterLive)
     const GET = App.route((request) =>
@@ -185,14 +188,14 @@ describe("App.route", () => {
         return Response.json({ msg: greeter.greet(new URL(request.url).pathname) })
       })
     )
-    const response = await GET(new Request("http://x/route"))
+    const response = await GET(new Request("http://x/route"), noParams)
     expect(await response.json()).toEqual({ msg: "hello /route" })
   })
 
   it("navigation becomes a plain response", async () => {
     const App = Seam.make(GreeterLive)
     const GET = App.route(Nav.redirect("/elsewhere"))
-    const response = await GET(new Request("http://x/"))
+    const response = await GET(new Request("http://x/"), noParams)
     expect(response.status).toBe(307)
     expect(response.headers.get("Location")).toBe("/elsewhere")
   })
@@ -208,7 +211,7 @@ describe("App.route", () => {
     const App = Seam.make(GreeterLive)
     const spy = vi.spyOn(console, "error").mockImplementation(() => undefined)
     const GET = App.route(Effect.fail(new Secret({ detail: "db password" })))
-    const response = await GET(new Request("http://x/"))
+    const response = await GET(new Request("http://x/"), noParams)
     expect(response.status).toBe(500)
     expect(await response.text()).not.toContain("db password")
     expect(spy).toHaveBeenCalled()
@@ -223,7 +226,7 @@ describe("App.route", () => {
       Effect.as(new Response("late")),
     ))
     const controller = new AbortController()
-    const pending = GET(new Request("http://x/", { signal: controller.signal }))
+    const pending = GET(new Request("http://x/", { signal: controller.signal }), noParams)
     setTimeout(() => controller.abort(), 20)
     const response = await pending
     expect(response.status).toBe(499)

@@ -130,7 +130,11 @@ type ErrorOf<O> =
 
 type NextPageProps = { readonly params: Promise<unknown>; readonly searchParams: Promise<unknown> }
 type NextLayoutProps = { readonly params: Promise<unknown>; readonly children: ReactNode }
-type NextRouteContext = { readonly params: Promise<unknown> } | undefined
+// Next checks each route export's second argument against its own
+// `{ params: Promise<SegmentParams> }`, so this must not admit `undefined`
+// and must accept any segment shape.
+// biome-ignore lint/suspicious/noExplicitAny: mirrors Next's per-route params type
+type NextRouteContext = { readonly params: Promise<any> }
 
 /**
  * One Next.js app on one Effect runtime. Create it once with `Seam.make` and
@@ -204,13 +208,13 @@ export interface App<R, ER> {
       handler:
         | Effect.Effect<Response, E, R2>
         | ((request: Request, context: RouteContext<RawParams>) => Effect.Effect<Response, E, R2>),
-    ): (request: Request, context?: NextRouteContext) => Promise<Response>
+    ): (request: Request, context: NextRouteContext) => Promise<Response>
     <const O extends Pick<PageOptions, "params">, E, R2 extends R | RequestContext | CookieWriter>(
       options: O,
       handler:
         | Effect.Effect<Response, E, R2>
         | ((request: Request, context: RouteContext<ParamsOf<O>>) => Effect.Effect<Response, E, R2>),
-    ): (request: Request, context?: NextRouteContext) => Promise<Response>
+    ): (request: Request, context: NextRouteContext) => Promise<Response>
   }
 
   /**

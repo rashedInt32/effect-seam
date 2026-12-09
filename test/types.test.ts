@@ -70,6 +70,16 @@ const typeChecks = () => {
       return Effect.succeed(null)
     },
   )
+
+  // `next build` rejects a route export whose second argument type admits
+  // `undefined` or does not fit `{ params: Promise<Segments> }`.
+  type SecondArg<F> = F extends (...args: [any, infer C]) => any ? C : never
+  const GET = App.route(Effect.succeed(new Response("ok")))
+  const ItemGET = App.route({ params: Schema.Struct({ id: Schema.Int }) }, () => Effect.succeed(new Response("ok")))
+  const plain: { params: Promise<{}> } = null as unknown as SecondArg<typeof GET>
+  const segment: { params: Promise<{ id: string }> } = null as unknown as SecondArg<typeof ItemGET>
+  void plain
+  void segment
 }
 
 describe("types", () => {
