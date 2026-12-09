@@ -73,10 +73,10 @@ In dev, seam logs a warning when this drops a Failure. To show errors, use the t
 Helpers from `effect-seam/client`:
 
 - `ActionResult.initial` is the starting state.
-- `ActionResult.fieldErrors(state)` keys messages by form field name, like `"note"` or `"address[zip]"`. Form-level issues use the key `""`.
+- `ActionResult.fieldErrors(state)` keys messages by form field name, like `"note"` or `"address[zip]"`. Form-level issues use the key `""`. The keys are typed from the input schema, so a misspelled field name doesn't compile.
 - `ActionResult.isSuccess`, `isFailure` and `isIdle` narrow the state.
 - `ActionResult.match(state, { onIdle, onSuccess, onFailure })` folds it into one value.
-- `ActionResult.Of<typeof submitJob>` names the result type.
+- `ActionResult.ResultOf<typeof submitJob>` names the result of a data call. `ActionResult.StateOf<typeof submitJob>` adds `Idle`, for `useActionState`.
 
 ::: tip Client components import effect-seam/client
 The main entry is server code. The client entry has no Next.js server or Node.js imports.

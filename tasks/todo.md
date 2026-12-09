@@ -56,7 +56,7 @@ Each bug gets a failing test first. typecheck and test run after every change. e
 - [x] C2 Requirement and error mistakes end in one line that names them, such as "seam: the app layer does not provide".
 - [x] C3 Dev: action returning a class instance throws a clear error. A plain form action that drops a Failure warns.
 - [x] C4 A key hint on "Service not found" defects.
-- [ ] C5 Typed fieldErrors keys. ActionResult.Of splits into ResultOf and StateOf.
+- [x] C5 Typed fieldErrors keys. ActionResult.Of splits into ResultOf and StateOf.
 
 ## Phase D: docs
 - [ ] D1 Warn that request batching mixes callers' contexts.

@@ -182,11 +182,12 @@ Import from `effect-seam/client` in client components.
 | `ActionResult.isFailure(state)` | narrows to `{ _tag: "Failure", error }` |
 | `ActionResult.isIdle(state)` | narrows to `{ _tag: "Idle" }` |
 | `ActionResult.isInvalidInput(error)` | narrows an error to `InvalidInput` |
-| `ActionResult.fieldErrors(state)` | messages keyed by form field name. Form-level issues use `""` |
+| `ActionResult.fieldErrors(state)` | messages keyed by form field name, typed from the input. Form-level issues use `""` |
 | `ActionResult.match(state, { onIdle, onSuccess, onFailure })` | folds a state into one value |
-| `ActionResult.Of<typeof action>` | the result type of an action |
+| `ActionResult.ResultOf<typeof action>` | what a data call resolves to: `Success` or `Failure` |
+| `ActionResult.StateOf<typeof action>` | the `useActionState` state: the result, or `Idle` |
 
-`InvalidInput` is `{ _tag: "InvalidInput", issues }`. Each issue is `{ path, message }`.
+`InvalidInput` is `{ _tag: "InvalidInput", issues }`. Each issue is `{ path, message }`. Its type parameter names the input's fields, which types the keys of `fieldErrors`.
 
 ## Sse
 

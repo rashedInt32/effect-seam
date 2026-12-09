@@ -61,25 +61,59 @@ export interface Issue {
   readonly message: string
 }
 
+declare const FieldsTypeId: unique symbol
+
 /**
  * The failure an action returns when its input does not match its schema.
+ * `Field` names the input's top-level fields, so `fieldErrors` can type its
+ * keys. It is a type only: nothing carries it at run time.
  *
  * @since 0.1.0
  */
-export interface InvalidInput {
+export interface InvalidInput<Field extends string = string> {
   readonly _tag: "InvalidInput"
   readonly issues: ReadonlyArray<Issue>
+  readonly [FieldsTypeId]?: Field
 }
 
 /**
- * The result type of an action, for typing client state.
+ * The keys of `fieldErrors`: each field, nested paths under it such as
+ * `address[zip]`, and `""` for form-level problems.
+ *
+ * @since 0.2.0
+ */
+export type FieldErrors<Field extends string = string> = {
+  readonly [K in "" | Field | `${Field}[${string}]`]?: ReadonlyArray<string>
+}
+
+type FieldsOf<E> = unknown extends E ? string : E extends InvalidInput<infer Field> ? Field : never
+
+/**
+ * What a data call to an action resolves to: `Success` or `Failure`.
  *
  * @example
- * type CreateJobResult = ActionResult.Of<typeof createJob>
+ * type CreateJobResult = ActionResult.ResultOf<typeof createJob>
  *
- * @since 0.1.0
+ * @since 0.2.0
  */
-export type Of<F> = F extends (input: never) => Promise<infer Result> ? Result : never
+export type ResultOf<F> = F extends UseActionStateShape<infer A, infer E> ? ActionResult<A, E> : never
+
+/**
+ * The state `useActionState` holds for an action: its result, or `Idle`
+ * before the first submit.
+ *
+ * @example
+ * const [state, formAction] = useActionState<ActionResult.StateOf<typeof createJob>, FormData>(
+ *   createJob,
+ *   ActionResult.initial,
+ * )
+ *
+ * @since 0.2.0
+ */
+export type StateOf<F> = F extends UseActionStateShape<infer A, infer E> ? ActionState<A, E> : never
+
+/** The last call signature of a seam action, which is where inference reads overloads. */
+type UseActionStateShape<A, E> = (state: never, formData: FormData) => Promise<ActionState<A, E>>
 
 /**
  * The value to pass as the initial state of `useActionState`.
@@ -135,7 +169,7 @@ export const isInvalidInput = (error: unknown): error is InvalidInput =>
  */
 export const fieldErrors = <A, E>(
   state: ActionState<A, E> | null | undefined,
-): Readonly<Record<string, ReadonlyArray<string>>> => {
+): FieldErrors<FieldsOf<E>> => {
   if (!isFailure(state) || !isInvalidInput(state.error)) return {}
   const out: Record<string, Array<string>> = {}
   for (const issue of state.error.issues) {
@@ -144,7 +178,7 @@ export const fieldErrors = <A, E>(
     list.push(issue.message)
     out[key] = list
   }
-  return out
+  return out as FieldErrors<FieldsOf<E>>
 }
 
 /**

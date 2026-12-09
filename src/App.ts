@@ -190,11 +190,13 @@ type BodyOf<O> = O extends { readonly body: infer B extends Codec } ? B["Type"] 
 type SearchOf<O> = O extends { readonly searchParams: infer S extends Codec } ? S["Type"] : undefined
 type InputOf<O> = O extends { readonly input: infer I extends Codec } ? I["Type"] : void
 type InputEncodedOf<O> = O extends { readonly input: infer I extends Codec } ? I["Encoded"] : void
+/** Field names, as a form names them: the encoded input's top-level keys. */
+type FieldsOf<T> = [T] extends [ReadonlyArray<unknown>] ? string : T extends object ? Extract<keyof T, string> : string
 type ReturnOf<O, A> = O extends { readonly output: infer X extends Codec } ? X["Type"] : A
 type ValueOf<O, A> = O extends { readonly output: infer X extends Codec } ? X["Encoded"] : A
 type ErrorOf<O> =
   | (O extends { readonly errors: ReadonlyArray<infer X extends ErrorCodec> } ? X["Encoded"] : never)
-  | (O extends { readonly input: Codec } ? ActionResult.InvalidInput : never)
+  | (O extends { readonly input: Codec } ? ActionResult.InvalidInput<FieldsOf<InputEncodedOf<O>>> : never)
 
 /**
  * Turns a requirement an entry point cannot meet into a short type error

@@ -65,10 +65,28 @@ const typeChecks = () => {
   const [state] = useActionState(createJob, ActionResult.initial)
   if (ActionResult.isFailure(state)) {
     expectTypeOf(state.error).toEqualTypeOf<
-      { readonly _tag: "QueueFull"; readonly retryAfterMs: number } | ActionResult.InvalidInput
+      { readonly _tag: "QueueFull"; readonly retryAfterMs: number } | ActionResult.InvalidInput<"type" | "count">
     >()
   }
   if (ActionResult.isSuccess(state)) expectTypeOf(state.value).toEqualTypeOf<number>()
+
+  // Field errors are keyed by the input's top-level fields, plus nested paths under them.
+  const errors = ActionResult.fieldErrors(state)
+  expectTypeOf(errors.count).toEqualTypeOf<ReadonlyArray<string> | undefined>()
+  expectTypeOf(errors["type[0]"]).toEqualTypeOf<ReadonlyArray<string> | undefined>()
+  // @ts-expect-error Not a field of the input.
+  void errors.cuont
+  // A loosely typed state keeps string keys.
+  void ActionResult.fieldErrors(state as ActionResult.ActionState<unknown, unknown>).anything
+  // An InvalidInput with the default type parameter keeps string keys too.
+  void ActionResult.fieldErrors(state as ActionResult.ActionState<number, ActionResult.InvalidInput>).anything
+
+  // ResultOf is a data call's result. StateOf adds Idle, for useActionState.
+  type JobError = { readonly _tag: "QueueFull"; readonly retryAfterMs: number } | ActionResult.InvalidInput<"type" | "count">
+  expectTypeOf<ActionResult.ResultOf<typeof createJob>>().toEqualTypeOf<ActionResult.ActionResult<number, JobError>>()
+  expectTypeOf<ActionResult.StateOf<typeof createJob>>().toEqualTypeOf<ActionResult.ActionState<number, JobError>>()
+  const [typed] = useActionState<ActionResult.StateOf<typeof createJob>, FormData>(createJob, ActionResult.initial)
+  void typed
 
   // Typed params.
   App.page(
@@ -92,7 +110,7 @@ const typeChecks = () => {
   // With `output`, the handler returns the schema's Type and the client sees its Encoded form.
   const Stamp = Schema.Struct({ at: Schema.DateFromString })
   const stamped = App.action({ output: Stamp }, Effect.succeed({ at: new Date(0) }))
-  type StampedValue = ActionResult.Of<typeof stamped> extends infer R ? R extends { readonly _tag: "Success"; readonly value: infer V } ? V : never : never
+  type StampedValue = ActionResult.ResultOf<typeof stamped> extends infer R ? R extends { readonly _tag: "Success"; readonly value: infer V } ? V : never : never
   expectTypeOf<StampedValue>().toEqualTypeOf<{ readonly at: string }>()
   // @ts-expect-error the handler must return the output schema's Type
   App.action({ output: Stamp }, Effect.succeed({ at: "not a date" }))

@@ -310,13 +310,24 @@ found` defect is rewritten in place to name the app key. The types check each
 App's layer, so at run time the likely cause is two `Seam.make` calls sharing
 a key. The rewrite runs only on failure, so it costs nothing per request.
 
+**D22. Action types name their fields and their state.** Added in V1.1.
+`InvalidInput<Field>` carries the encoded input's top-level keys as a
+type-only symbol property, so `fieldErrors` keys are `Field`, nested paths
+under one, or `""`, and a misspelled field fails to compile. A loose `unknown`
+error keeps string keys. `ActionResult.Of` inferred from the last overload,
+the `useActionState` one, so its name hid that it included `Idle`. It splits
+into `ResultOf`, for a data call, and `StateOf`, for `useActionState`. Both
+read the last overload by its shape, so the client entry imports no server
+types. Removing `Of` is breaking, which is fine before the first publish.
+
 ## API
 
 Names below are the V1 contract. The Success Criteria define the behavior. V1.1
 adds the options in D11 to D13, `Seam.ErrorReporter` in D14 and
 `effect-seam/testing` in D15, cache helpers in D16, `Seam.after` in D17, and
-`Seam.sse` with the client `Sse` in D18, and `Seam.cached`, `Seam.connection`
-and `Seam.prerenderClock` in D19.
+`Seam.sse` with the client `Sse` in D18, `Seam.cached`, `Seam.connection`
+and `Seam.prerenderClock` in D19, and `ActionResult.ResultOf` and `StateOf`,
+which replace `Of`, in D22.
 
 ```ts
 // lib/app.ts: one per app

@@ -109,9 +109,9 @@ export function JobForm() {
 }
 ```
 
-- `fieldErrors(state)` keys issues by form field name (`"title"`, `"address[zip]"`, `"tags[0]"`). Form-level issues use the key `""`.
+- `fieldErrors(state)` keys issues by form field name (`"title"`, `"address[zip]"`, `"tags[0]"`). Form-level issues use the key `""`. The keys are typed from the input schema's fields, so a misspelled name is a type error.
 - `ActionResult.match(state, { onIdle, onSuccess, onFailure })` folds a state into one value.
-- `ActionResult.Of<typeof submitJob>` names the result type.
+- `ActionResult.ResultOf<typeof submitJob>` names a data call's result. `ActionResult.StateOf<typeof submitJob>` adds `Idle`, for `useActionState`.
 
 ## What the browser receives
 
