@@ -22,7 +22,7 @@ import {
   toThrowable,
 } from "./internal/exit.ts"
 import * as Runtime from "./internal/runtime.ts"
-import { findUnsendable, unsendableMessage } from "./internal/sendable.ts"
+import { findUnsendable, openFieldWarning, unsendableMessage } from "./internal/sendable.ts"
 import * as Nav from "./Nav.ts"
 import { CookieWriter, liveCookieWriter, liveRequestContext, RequestContext, type Snapshot, snapshot } from "./Request.ts"
 
@@ -675,6 +675,12 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
       ? [{} as ActionOptions, optionsOrHandler as Handler<any, unknown, unknown, unknown>]
       : [optionsOrHandler as ActionOptions, maybeHandler]
     const declared = (options.errors ?? []).map((schema) => ({ fields: schema.fields, struct: Schema.Struct(schema.fields) }))
+    if (Runtime.currentMode() === "development") {
+      for (const { fields } of declared) {
+        const warning = openFieldWarning(fields)
+        if (warning !== undefined) console.warn(warning)
+      }
+    }
     /** The declared error a failure matches, by its fields. */
     const matchDeclared = (value: unknown) =>
       declared.find(({ fields, struct }) => Schema.is(struct)(pickFields(value, fields)))

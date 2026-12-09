@@ -80,3 +80,38 @@ describe("in dev, a plain form post", () => {
     }
   })
 })
+
+describe("in dev, a declared error with a field that can hold anything (review B3)", () => {
+  class DatabaseError extends Schema.TaggedError<DatabaseError>()("DatabaseError", { cause: Schema.Defect() }) {}
+  class Opaque extends Schema.TaggedError<Opaque>()("Opaque", {
+    detail: Schema.optional(Schema.Struct({ raw: Schema.Unknown })),
+  }) {}
+  class Safe extends Schema.TaggedError<Safe>()("Safe", { message: Schema.String, retryAfterMs: Schema.Number }) {}
+
+  const warnings = () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    return { calls: () => warn.mock.calls.map((args) => String(args[0])), restore: () => warn.mockRestore() }
+  }
+
+  it("warns once, when the action is defined, naming the error and the field", () => {
+    const seen = warnings()
+    const App = Seam.make(Layer.empty)
+    App.action({ errors: [DatabaseError, Opaque, Safe] }, Effect.succeed(1))
+    const calls = seen.calls()
+    seen.restore()
+    expect(calls).toHaveLength(2)
+    expect(calls[0]).toContain("seam: the declared error DatabaseError has a field `cause`")
+    expect(calls[0]).toContain("reaches the browser")
+    expect(calls[1]).toContain("Opaque has a field `detail`")
+  })
+
+  it("stays quiet for plain fields, and in production", () => {
+    const seen = warnings()
+    Seam.make(Layer.empty).action({ errors: [Safe] }, Effect.succeed(1))
+    vi.stubEnv("NODE_ENV", "production")
+    Seam.make(Layer.empty, { key: "prod" }).action({ errors: [DatabaseError] }, Effect.succeed(1))
+    const calls = seen.calls()
+    seen.restore()
+    expect(calls).toEqual([])
+  })
+})
