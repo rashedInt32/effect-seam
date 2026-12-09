@@ -96,7 +96,8 @@ export interface ActionOptions {
   /**
    * Decodes the input. FormData is decoded through `Schema.fromFormData`, so
    * fields decode from strings. Use `Form.File` for file fields. A mismatch
-   * returns `InvalidInput` with up to 100 issues.
+   * returns `InvalidInput` with up to 100 issues. Input with more than 1,000
+   * values reports only its first issue.
    */
   readonly input?: Codec
   /** Errors returned to the client as typed values. Anything else is hidden by Next.js. */
@@ -310,12 +311,53 @@ const toIssues = (error: Schema.SchemaError): ReadonlyArray<ActionResult.Issue> 
     }),
   }))
 
-const decodeInput = (schema: Codec, raw: unknown): Effect.Effect<unknown, InvalidInputFailure> => {
-  const codec = isFormData(raw) ? Schema.fromFormData(Schema.toCodecStringTree(schema)) : schema
-  return Effect.mapError(
-    Schema.decodeUnknownEffect(codec, { errors: "all" })(raw),
-    (error) => new InvalidInputFailure(toIssues(error)),
-  )
+/**
+ * Input with more values than this reports only its first issue. Collecting
+ * every issue costs time and memory per value, so a hostile payload of
+ * 500k bad items would otherwise stall the server on each request.
+ */
+const MAX_VALUES_FOR_ALL_ISSUES = 1000
+
+/** True when `raw` holds at most `limit` values. Stops counting at the limit. */
+const hasAtMostValues = (raw: unknown, limit: number): boolean => {
+  let budget = limit
+  const stack: Array<unknown> = [raw]
+  while (stack.length > 0) {
+    const value = stack.pop()
+    if (--budget < 0) return false
+    if (isFormData(value)) {
+      for (const _ of value.keys()) if (--budget < 0) return false
+    } else if (Array.isArray(value)) {
+      if (value.length > budget) return false
+      stack.push(...value)
+    } else if (typeof value === "object" && value !== null && !(value instanceof Blob)) {
+      const values = Object.values(value)
+      if (values.length > budget) return false
+      stack.push(...values)
+    }
+  }
+  return true
+}
+
+/** Decoders for one action's input, built once when the action is defined. */
+const inputDecoder = (schema: Codec) => {
+  const forData = schema
+  const forForm = Schema.fromFormData(Schema.toCodecStringTree(schema))
+  const decoders = (codec: Codec) => ({
+    first: Schema.decodeUnknownEffect(codec, { errors: "first" }),
+    all: Schema.decodeUnknownExit(codec, { errors: "all" }),
+  })
+  const data = decoders(forData)
+  const form = decoders(forForm)
+  return (raw: unknown): Effect.Effect<unknown, InvalidInputFailure> => {
+    const decode = isFormData(raw) ? form : data
+    return Effect.mapError(decode.first(raw), (first) => {
+      if (!hasAtMostValues(raw, MAX_VALUES_FOR_ALL_ISSUES)) return new InvalidInputFailure(toIssues(first))
+      const all = decode.all(raw)
+      const every = Exit.isFailure(all) ? firstFailure(all.cause)?.value : undefined
+      return new InvalidInputFailure(toIssues(every instanceof Schema.SchemaError ? every : first))
+    })
+  }
 }
 
 /**
@@ -394,11 +436,12 @@ export const makeApp = <R, ER>(key: string): App<R, ER> => {
       ? [{} as ActionOptions, optionsOrHandler as Handler<any, unknown, unknown, unknown>]
       : [optionsOrHandler as ActionOptions, maybeHandler]
     const declared = (options.errors ?? []).map((schema) => ({ fields: schema.fields, struct: Schema.Struct(schema.fields) }))
+    const decodeInput = options.input === undefined ? undefined : inputDecoder(options.input)
     return async (...args: ReadonlyArray<unknown>): Promise<ActionResult.ActionResult<unknown, unknown>> => {
       const snap = snapshot()
       const raw = pickInput(args)
       const program = Effect.gen(function*() {
-        const input = options.input === undefined ? undefined : yield* decodeInput(options.input, raw)
+        const input = decodeInput === undefined ? undefined : yield* decodeInput(raw)
         const value = yield* toEffect(handler, input)
         return options.output === undefined
           ? value

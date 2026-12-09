@@ -40,13 +40,25 @@ describe("file uploads", () => {
 })
 
 describe("issue cap", () => {
-  it("returns at most 100 issues however bad the input", async () => {
+  const issuesFor = async (count: number) => {
     const App = Seam.make(GreeterLive)
     const act = App.action({ input: Schema.Struct({ tags: Schema.Array(Schema.String) }) }, () => Effect.void)
-    const tags = Array.from({ length: 5000 }, (_, i) => i)
+    const tags = Array.from({ length: count }, (_, i) => i)
     const result = await inRequest({}, () => act({ tags } as unknown as { tags: ReadonlyArray<string> }))
-    expect(ActionResult.isFailure(result) && ActionResult.isInvalidInput(result.error) && result.error.issues.length)
-      .toBe(100)
+    return ActionResult.isFailure(result) && ActionResult.isInvalidInput(result.error) ? result.error.issues : []
+  }
+
+  it("returns every issue, up to 100, for input of normal size", async () => {
+    expect((await issuesFor(50)).length).toBe(50)
+    expect((await issuesFor(500)).length).toBe(100)
+  })
+
+  // Audit A1: decoding 500k bad items with every issue cost 160 ms and 200 MB per request.
+  it("returns only the first issue for very large input, and stays cheap", async () => {
+    const started = performance.now()
+    const issues = await issuesFor(500_000)
+    expect(issues.length).toBe(1)
+    expect(performance.now() - started).toBeLessThan(100)
   })
 })
 

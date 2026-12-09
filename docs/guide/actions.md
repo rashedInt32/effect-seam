@@ -16,7 +16,7 @@ Next.js registers every export of a `"use server"` file as an action. Keep schem
 
 All three are optional.
 
-- **`input`** decodes the argument with a schema. A mismatch returns `InvalidInput`, listing up to 100 issues.
+- **`input`** decodes the argument with a schema. A mismatch returns `InvalidInput`, listing up to 100 issues. Input with more than 1,000 values lists only its first issue, so a huge bad payload stays cheap.
 - **`errors`** lists the `Schema.TaggedError` classes the browser receives as typed values. Anything not listed stays hidden.
 - **`output`** encodes the success value before it crosses to the browser. Plain data needs none. Use it when the value holds class instances such as `Option` or `DateTime`, which React can't serialize.
 

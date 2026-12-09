@@ -23,3 +23,41 @@
 - [x] T11 README in the first person, plus the agent skill and its symlink.
   - Verify: criterion 22 with a fresh agent.
 - [x] T12 Independent review, fixes, final full run, memory note.
+
+# Todo: V1.1, the 2026-12-09 audit
+
+Each bug gets a failing test first. typecheck and test run after every change. e2e runs at the end of each phase.
+
+## Phase A: bugs
+- [x] A1 Bad action input: decode with errors "first", rerun "all" only for small input. Build codecs once per action.
+- [ ] A2 App.api: a routes layer that fails to build is evicted and rebuilt on the next request.
+- [ ] A3 Dev: HEAD and aborted requests release the body hold.
+- [ ] A4 App.api: provideMerge, so the app tracer and logger see the HTTP span and access log.
+- [ ] A5 A single value decodes into an array field, in forms and search params.
+- [ ] A6 Dev API retirement keys on the route's static prefix, not the full path.
+- [ ] A7 Dev: log the schema issue before a params or searchParams 404.
+- [ ] A8 Layouts pass parallel-route slots, typed through a `slots` option.
+- [ ] A9 Pages and layouts await params only when a params schema is declared.
+
+## Phase B: features
+- [ ] B1 App.route decodes searchParams and body, with a 400 InvalidInput and a body size cap.
+- [ ] B2 A span and log annotations per entry point, traceparent for routes and actions, ErrorReporter and logError for failures.
+- [ ] B3 effect-seam/testing: SeamTest.page, action and route with a fake request.
+- [ ] B4 Form.Checkbox and Form.Optional. An untouched file input counts as absent.
+- [ ] B5 App.component for async server components.
+- [ ] B6 App.fn with a params schema, for metadata and image routes.
+- [ ] B7 Typed cache helpers: updateTag and refresh in actions only, revalidatePath and revalidateTag in actions and routes.
+- [ ] B8 Seam.after.
+- [ ] B9 A typed HttpApi client and schema SSE helpers.
+- [ ] B10 Seam.cached for per-request memoization. A Clock and Seam.connection for Cache Components.
+
+## Phase C: type and DX polish
+- [ ] C1 Undeclared action errors must be listed or hidden with Effect.orDie.
+- [ ] C2 Short requirement errors that name the problem.
+- [ ] C3 Dev: action returning a class instance throws a clear error. A plain form action that drops a Failure warns.
+- [ ] C4 A key hint on "Service not found" defects.
+- [ ] C5 Typed fieldErrors keys. ActionResult.Of splits into ResultOf and StateOf.
+
+## Phase D: docs
+- [ ] D1 Warn that request batching mixes callers' contexts.
+- [ ] D2 Correct SPEC's note that Atom hydration can be thin.

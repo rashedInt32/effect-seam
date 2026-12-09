@@ -42,7 +42,7 @@ export const submitJob = App.action(
 
 Options, all optional:
 
-- `input` decodes the argument. A `FormData` goes through `Schema.fromFormData`, so fields decode from strings (`Schema.Int` accepts `"3"`) and nested fields use bracket names (`address[zip]`). A mismatch returns `InvalidInput` listing up to 100 issues.
+- `input` decodes the argument. A `FormData` goes through `Schema.fromFormData`, so fields decode from strings (`Schema.Int` accepts `"3"`) and nested fields use bracket names (`address[zip]`). A mismatch returns `InvalidInput` listing up to 100 issues, or only the first issue when the input holds more than 1,000 values.
 - File fields use `Form.File` from `effect-seam/client` (or the main entry), not `Schema.File`: `Schema.Struct({ title: Schema.String, avatar: Form.File })`.
 - `errors` lists the `Schema.TaggedError` classes the browser receives as typed values.
 - `output` encodes the success value before it crosses to the browser. Plain data needs none. Use it when the value holds class instances such as `Option` or `DateTime`, which React cannot serialize. The browser then sees the encoded form.
