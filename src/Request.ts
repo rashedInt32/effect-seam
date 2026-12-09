@@ -10,7 +10,10 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks"
 import { Context, Effect, Layer } from "effect"
-import { cookies as nextCookies, headers as nextHeaders } from "next/headers"
+// `#next/...` is mapped in package.json. Next's server bundles match the
+// `react-server` condition and get the bare specifier, which Next aliases per
+// layer. Node and vitest get the `.js` file, which plain ESM can resolve.
+import { cookies as nextCookies, headers as nextHeaders } from "#next/headers"
 
 /**
  * Read-only request headers.

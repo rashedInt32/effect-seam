@@ -19,6 +19,16 @@
     },
     "./package.json": "./package.json"
   },
+  "imports": {
+    "#next/navigation": {
+      "react-server": "next/navigation",
+      "default": "next/navigation.js"
+    },
+    "#next/headers": {
+      "react-server": "next/headers",
+      "default": "next/headers.js"
+    }
+  },
   "files": [
     "dist",
     "src",

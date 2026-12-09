@@ -2,7 +2,10 @@
  * Turning a failed Exit into Next.js behavior. See SPEC D2 and D7.
  */
 import { Cause } from "effect"
-import * as NextNavigation from "next/navigation"
+// `#next/...` is mapped in package.json. Next's server bundles match the
+// `react-server` condition and get the bare specifier, which Next aliases per
+// layer. Node and vitest get the `.js` file, which plain ESM can resolve.
+import * as NextNavigation from "#next/navigation"
 import { isNavigation, type Navigation } from "../Nav.ts"
 
 /** Every error value in a cause, typed failures and defects, in order. */
