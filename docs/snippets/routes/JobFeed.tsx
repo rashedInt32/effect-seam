@@ -8,8 +8,11 @@ import { Job } from "@/lib/jobs/schema"
 export function JobFeed() {
   const [jobs, setJobs] = useState<ReadonlyArray<Job>>([])
 
+  // Listen for updates. Sse.listen returns the cleanup that closes the stream.
   useEffect(
-    () => Sse.listen("/api/jobs/stream", Job, (job) => setJobs((all) => [job, ...all])),
+    () =>
+      Sse.listen("/api/jobs/stream", Job, (job) =>
+        setJobs((all) => [job, ...all])),
     [],
   )
 

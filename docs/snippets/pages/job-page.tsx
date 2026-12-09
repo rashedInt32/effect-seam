@@ -6,9 +6,11 @@ import { App } from "@/lib/app"
 import { Jobs } from "@/lib/jobs"
 
 export default App.page(
+  // seam decodes params with this schema before the handler runs.
   { params: Schema.Struct({ id: Schema.String }) },
   Effect.fn("JobPage")(function*({ params }) {
     const jobs = yield* Jobs
+    // An unknown id renders the not-found page.
     const job = yield* jobs.find(params.id).pipe(
       Effect.catchTag("JobNotFound", () => Nav.notFound),
     )
@@ -16,6 +18,7 @@ export default App.page(
   }),
 )
 
+// The page title, from the same params.
 export const generateMetadata = App.fn(
   { params: Schema.Struct({ id: Schema.String }) },
   Effect.fn("JobMetadata")(function*({ params }) {

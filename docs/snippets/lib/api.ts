@@ -4,6 +4,7 @@ import { HttpApiBuilder } from "effect/http-api"
 import { Api } from "./api-definition"
 import { Jobs } from "./jobs"
 
+// One handler per endpoint, using the app's own Jobs service.
 const JobsHandlers = HttpApiBuilder.group(
   Api,
   "jobs",
@@ -15,6 +16,7 @@ const JobsHandlers = HttpApiBuilder.group(
   }),
 )
 
+// The routes App.api serves.
 export const ApiRoutes = HttpApiBuilder.layer(Api).pipe(
   Layer.provide(JobsHandlers),
 )

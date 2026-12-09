@@ -6,6 +6,7 @@ import { submitJob } from "./actions"
 
 export function QuickSubmit() {
   const onClick = async () => {
+    // Called with data, the action returns a typed result.
     const result = await submitJob({
       type: "send-email",
       priority: 1,
@@ -16,6 +17,7 @@ export function QuickSubmit() {
     } else if (result.error._tag === "QueueFull") {
       console.log("busy, retry in", result.error.retryAfterMs)
     } else {
+      // The only other failure is input that failed the schema.
       console.log("invalid input", result.error.issues)
     }
   }

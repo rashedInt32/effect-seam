@@ -5,10 +5,12 @@ import { Jobs } from "@/lib/jobs"
 
 export default App.page(
   {
+    // Both are optional, so /jobs/search works without a query.
     searchParams: Schema.Struct({
       status: Schema.optional(
         Schema.Literals(["queued", "processing", "done"]),
       ),
+      // ?limit=5 arrives as a string and decodes to a number.
       limit: Schema.optional(Schema.Int),
     }),
   },

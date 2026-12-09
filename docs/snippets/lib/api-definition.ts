@@ -1,7 +1,8 @@
-// lib/api-definition.ts: endpoints and schemas only, so the browser can import it.
+// lib/api-definition.ts: endpoints only, safe to import in the browser
 import { Schema } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 
+// GET /api/jobs/count answers { count }.
 class JobsGroup extends HttpApiGroup.make("jobs")
   .add(
     HttpApiEndpoint.get("count", "/count", {

@@ -7,6 +7,7 @@ export interface User {
   readonly name: string
 }
 
+// Nobody is signed in.
 export class Unauthenticated
   extends Schema.TaggedError<Unauthenticated>()("Unauthenticated", {})
 {}
@@ -22,6 +23,7 @@ export const SessionsLive = Layer.sync(Sessions, () => {
   const store = new Map<string, User>()
   return Sessions.of({
     current: Effect.gen(function*() {
+      // Read the token from the request's cookie, then look it up.
       const token = yield* Seam.cookie("session")
       const user = token === undefined ? undefined : store.get(token)
       if (user === undefined) return yield* new Unauthenticated()

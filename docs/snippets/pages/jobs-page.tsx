@@ -7,6 +7,7 @@ import { Jobs } from "@/lib/jobs"
 export const dynamic = "force-dynamic"
 
 export default App.page(Effect.gen(function*() {
+  // yield* gets the service from the app's layer.
   const jobs = yield* Jobs
   const recent = yield* jobs.recent
   return (

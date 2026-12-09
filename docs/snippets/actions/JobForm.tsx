@@ -6,10 +6,12 @@ import { useActionState } from "react"
 import { submitJob } from "./actions"
 
 export function JobForm() {
+  // state is the action's last result, typed from submitJob.
   const [state, formAction, pending] = useActionState(
     submitJob,
     ActionResult.initial,
   )
+  // Messages for each field that failed the input schema.
   const errors = ActionResult.fieldErrors(state)
   return (
     <form action={formAction}>

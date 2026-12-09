@@ -18,5 +18,8 @@ const findJob = Seam.cached((id: string) =>
 export default App.page({ params: Params }, ({ params }) =>
   Effect.map(findJob(params.id), (job) => <h1>{job.type} is {job.status}</h1>))
 
+// Calls findJob again, but the job is only loaded once.
 export const generateMetadata = App.fn({ params: Params }, ({ params }) =>
-  Effect.map(findJob(params.id), (job): Metadata => ({ title: `${job.type} job` })))
+  Effect.map(findJob(params.id), (job): Metadata => ({
+    title: `${job.type} job`,
+  })))

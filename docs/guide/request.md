@@ -39,11 +39,11 @@ For a session cookie, store an opaque random token, never a user id. Look the to
 
 ```ts
 yield* Seam.setCookie("session", token, {
-  httpOnly: true,
-  secure: true,
-  sameSite: "lax",
-  path: "/",
-  maxAge: 60 * 60 * 24 * 7,
+  httpOnly: true,           // browser JavaScript can't read it
+  secure: true,             // sent over HTTPS only
+  sameSite: "lax",          // held back from cross-site posts
+  path: "/",                // every page gets it
+  maxAge: 60 * 60 * 24 * 7, // one week, in seconds
 })
 ```
 

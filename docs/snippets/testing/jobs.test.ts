@@ -3,6 +3,7 @@ import { expect, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { Jobs, JobsLive } from "@/lib/jobs"
 
+// The service on its own, with its live layer and no Next.js.
 it.effect("submits a job", () =>
   Effect.gen(function*() {
     const jobs = yield* Jobs

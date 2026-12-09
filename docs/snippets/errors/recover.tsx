@@ -9,6 +9,7 @@ const byTag = (id: string) =>
   Effect.gen(function*() {
     const jobs = yield* Jobs
     const job = yield* jobs.find(id)
+    // A finished job sends the visitor to its result page.
     if (job.status === "done") return yield* Nav.redirect(`/jobs/${id}/result`)
     return <p>{job.status}</p>
   }).pipe(Effect.catchTag("JobNotFound", () => Nav.notFound))
