@@ -16,6 +16,10 @@ export default defineConfig({
       { text: "Reference", link: "/reference/api" },
       { text: "Agent skill", link: "/guide/agent-skill" },
     ],
+    socialLinks: [
+      { icon: "github", link: "https://github.com/rashedInt32/effect-seam" },
+      { icon: "npm", link: "https://www.npmjs.com/package/effect-seam" },
+    ],
     sidebar: [
       {
         text: "Start here",

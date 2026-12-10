@@ -1,9 +1,17 @@
 {
   "name": "effect-seam",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Write Next.js App Router pages, layouts, server actions and route handlers as Effect v4 programs.",
   "type": "module",
   "license": "MIT",
+  "homepage": "https://github.com/rashedInt32/effect-seam#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rashedInt32/effect-seam.git"
+  },
+  "bugs": {
+    "url": "https://github.com/rashedInt32/effect-seam/issues"
+  },
   "sideEffects": false,
   "engines": {
     "node": ">=20.9"
