@@ -56,6 +56,14 @@ export const GET = App.route(
 - Any other failure or defect: 500 with no detail. seam logs the full cause on the server.
 - A client that disconnects interrupts the Effect, and the status is 499.
 
+For a `Cache-Control` header, use `Seam.cacheControl` instead of a hand-written string. `visibility` is required, and ages are durations such as `"1 minute"`. A bare number doesn't compile, because Effect reads it as milliseconds:
+
+```ts
+return Response.json(jobs, {
+  headers: { "Cache-Control": Seam.cacheControl({ visibility: "public", maxAge: "1 minute" }) },
+})
+```
+
 ## Streaming and server-sent events
 
 `Seam.sse(events, schema)` answers with server-sent events. `events` is a Stream, or an Effect that subscribes and returns one:

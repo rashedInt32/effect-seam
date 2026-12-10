@@ -190,6 +190,15 @@ const snippets = () => {
   void GET
   void LIST
 
+  // ROUTES.md and README: a Cache-Control header from typed parts.
+  const CACHED = App.route(Effect.gen(function*() {
+    const jobs = yield* Jobs
+    return Response.json(yield* jobs.find("recent"), {
+      headers: { "Cache-Control": Seam.cacheControl({ visibility: "public", maxAge: "1 minute" }) },
+    })
+  }))
+  void CACHED
+
   // ACTIONS.md: after a mutation, with typed cache invalidation.
   const archiveJob = App.action(
     { input: Schema.Struct({ id: Schema.String }) },
