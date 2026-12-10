@@ -2,6 +2,8 @@
 
 Write Next.js App Router pages, layouts, server actions and route handlers as Effect v4 programs.
 
+**Docs:** [effect-seam.pages.dev](https://effect-seam.pages.dev)
+
 ```tsx
 // app/jobs/[id]/page.tsx
 export default App.page(
@@ -206,9 +208,9 @@ ln -s ../../node_modules/effect-seam/skills/effect-seam .claude/skills/effect-se
 
 ## Status
 
-seam 0.1 targets the App Router on the Node runtime. I test it with Next.js 16.5.1, React 19.3.1, Effect 4.2.1 and TypeScript 7.0.2, under Turbopack and webpack, in dev and production. The Pages Router and the edge runtime are untested. Cache Components has only a build check so far.
+seam 0.2 targets the App Router on the Node runtime. I test it with Next.js 16.5.1, React 19.3.1, Effect 4.2.1 and TypeScript 7.0.2, under Turbopack and webpack, in dev and production. The Pages Router and the edge runtime are untested. Cache Components has only a build check so far.
 
-In a production build, seam adds about 0.01 ms per request over a hand-wired `runtime.runPromise`.
+In a production build, seam adds about 0.03 ms per request over a hand-wired `runtime.runPromise`.
 
 ## Development
 
