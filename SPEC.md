@@ -1,7 +1,6 @@
 # Spec: seam, Effect v4 for the Next.js App Router — V1
 
-Status: approved 2026-12-09. The owner delegated approval. Every decision comes
-from the grill session in [GRILL.md](GRILL.md).
+Status: approved 2026-12-09.
 
 ## Objective
 
@@ -23,8 +22,7 @@ every App Router surface with one managed runtime. Checked on 2026-12-09:
 - `@rpc-effect/next` 0.1.0, first published 2026-12-08, is tRPC-style RPC over
   `effect/rpc` with TanStack Query.
 - The Effect team has no Next.js package, shipped or planned. The first search
-  missed the two above. `tasks/research/effect4-nextjs-landscape.md` has the
-  full comparison.
+  missed the two above.
 - Effect core v4 ships HTTP, RPC, SQL, Schema, atoms and a web handler, but
   nothing for pages, server actions or Next navigation.
 
@@ -514,8 +512,7 @@ e2e/
   run.mjs          harness: every e2e Success Criterion
   pack/            tarball smoke test
 skills/effect-seam/ agent skill, symlinked into ~/.claude/skills/effect-seam
-SPEC.md  GRILL.md  README.md
-tasks/plan.md  tasks/todo.md
+SPEC.md  README.md
 ```
 
 ## Code Style
@@ -559,7 +556,7 @@ export const redirect = (url: string): Effect.Effect<never, Navigation> =>
   Write the README in the first person.
 - Ask first: adding any runtime dependency. Publishing to npm. Pushing or making
   the repo public. Supporting Next 15, the Pages Router or the edge runtime.
-  Changing the owner's next-effect repo.
+  Changing my next-effect repo.
 - Never: copy code from effect-nextjs. Port ideas only and credit them. Never build
   a layer at module load. Never swallow a Next navigation error. Never commit secrets.
 
@@ -672,6 +669,6 @@ V1.3:
 
 - Name: keep `seam` as the working name. Rename later with a find and replace.
 - Package manager: npm, so the safe-chain guard stays on.
-- Repo: local git only, no push and no publish until the owner says so.
+- Repo: no push and no publish without my go.
 - A blanket catch on `Navigation`: accepted and documented. No helper in V1.
 - Next peer range: start at 16.5.

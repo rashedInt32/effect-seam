@@ -9,3 +9,6 @@ e2e/pack/tmp/
 *.tgz
 .env*
 docs/.vitepress/cache/
+*.local.md
+tasks/
+GRILL.md
