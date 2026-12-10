@@ -4,6 +4,7 @@ export default defineConfig({
   title: "seam",
   description: "Write Next.js App Router pages, actions and routes as Effect v4 programs.",
   cleanUrls: true,
+  sitemap: { hostname: "https://effect-seam.pages.dev" },
   srcExclude: ["snippets/**", "README.md"],
   head: [
     ["meta", { name: "theme-color", content: "#6a4cf0" }],
