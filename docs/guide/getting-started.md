@@ -43,6 +43,18 @@ The layer builds lazily, on the first request that needs it. You never call `Man
 
 Run `next dev` and open `/jobs`. That's it. The page is an Effect, and `Jobs` comes from your layer.
 
+## When something fails
+
+If the page's Effect fails or dies, seam throws the error to Next.js, which renders the nearest `error.tsx`:
+
+<<< @/snippets/pages/jobs-error.tsx
+
+- In development, you see the real message, in `error.tsx` and in Next's overlay.
+- In production, the browser gets a generic message and a `digest`. The full error stays in the server log.
+- `Nav.redirect` and `Nav.notFound` navigate instead of failing.
+
+[Redirects and errors](./errors) shows how to catch an error in the page, and what actions and routes return.
+
 ## Every entry point is one call
 
 | Next.js file | What you export |
