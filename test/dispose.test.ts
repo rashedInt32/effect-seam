@@ -233,6 +233,15 @@ describe("App.dispose deadlines and earlier runtimes (audit 2026-12-13)", () => 
     Effect.runSync(Deferred.succeed(gate, undefined))
     await stuck.catch(() => undefined)
   })
+
+  it("App.dispose rejects a timeout it cannot read, rather than throwing", async () => {
+    const App = Seam.make(Layer.empty, { key: "dispose-bad-timeout" })
+    // A plain JS caller can build this from an unset environment variable.
+    const timeout = `${process.env.SEAM_UNSET_GRACE} seconds` as "1 second"
+    let disposing: Promise<void> | undefined
+    expect(() => (disposing = App.dispose({ timeout }))).not.toThrow()
+    await expect(disposing).rejects.toThrow()
+  })
 })
 
 describe("App.dispose: response bodies", () => {

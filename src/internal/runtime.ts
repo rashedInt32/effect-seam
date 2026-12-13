@@ -290,12 +290,29 @@ const isEventStream = (response: Response): boolean =>
  * subscription, and nothing is held.
  *
  * A client that leaves or cancels ends the source first and releases after,
- * so the stream's own cleanup still sees its services.
+ * so the stream's own cleanup still sees its services. A source whose cancel
+ * never settles is let go after `cancelGrace`, so it cannot block disposal.
  *
  * An event stream never ends, so it would hold a retired runtime forever and
  * keep serving its old services. Retiring the slot ends it instead, and
  * `EventSource` reconnects. One returned after that ends at once.
  */
+/** How long a cancelled body's own cleanup may hold the slot. Tests shorten it. */
+export const cancelGrace = { ms: 1_000 }
+
+/** Runs `release` once, when `cancelled` settles or after `cancelGrace`, whichever comes first. */
+const afterCancel = (cancelled: Promise<unknown>, release: () => void): void => {
+  let done = false
+  const once = () => {
+    if (done) return
+    done = true
+    clearTimeout(timer)
+    release()
+  }
+  const timer = setTimeout(once, cancelGrace.ms)
+  cancelled.then(once, once)
+}
+
 export const holdForBody = (
   slot: Slot,
   response: Response,
@@ -307,8 +324,12 @@ export const holdForBody = (
     return response
   }
   if (request?.method === "HEAD" || request?.signal.aborted === true) {
-    const done = () => callerRelease?.()
-    response.body.cancel(request.signal.reason).then(done, done)
+    // Held while the source's cleanup runs, since the caller's own hold ends when this returns.
+    const releaseSlot = state(slot).drain.hold()
+    afterCancel(response.body.cancel(request.signal.reason), () => {
+      callerRelease?.()
+      releaseSlot()
+    })
     return new Response(null, { status: response.status, statusText: response.statusText, headers: response.headers })
   }
   let reader: ReadableStreamDefaultReader<Uint8Array>
@@ -331,7 +352,7 @@ export const holdForBody = (
     releaseSlot()
   }
   const onAbort = () => {
-    void reader.cancel(request?.signal.reason).catch(() => undefined).then(release)
+    afterCancel(reader.cancel(request?.signal.reason), release)
   }
   request?.signal.addEventListener("abort", onAbort, { once: true })
   let ended = false
@@ -345,7 +366,7 @@ export const holdForBody = (
     end((controller) => controller.close())
     closers.delete(closeOnReload)
     // Release once the stream's own cleanup ran, so it still sees its services.
-    void reader.cancel("seam: the app runtime was replaced").catch(() => undefined).then(release)
+    afterCancel(reader.cancel("seam: the app runtime was replaced"), release)
   }
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -368,7 +389,9 @@ export const holdForBody = (
     },
     cancel(reason) {
       ended = true
-      return reader.cancel(reason).finally(release)
+      const cancelled = reader.cancel(reason)
+      afterCancel(cancelled, release)
+      return cancelled
     },
   })
   if (isEventStream(response)) {

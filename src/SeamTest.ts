@@ -187,7 +187,8 @@ export const route = async (
   const headers = new Headers(given.headers)
   new Headers(init.headers).forEach((value, name) => headers.set(name, value))
   // The handler, the body parser and Seam.header all see the same headers.
-  const req = new Request(given, { headers })
+  // Rebuilt only when init adds headers, since rebuilding takes the caller's body.
+  const req = init.headers === undefined ? given : new Request(given, { headers })
   const { run, cookies, cache } = within("act", headers, init, () => handler(req, { params: Promise.resolve(init.params ?? {}) }))
   const response = await run
   return { response, cookies: cookies(), cache }

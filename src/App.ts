@@ -876,7 +876,16 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
     api: <E, RA>(routes: Layer.Layer<never, E, RA>) => mountApi(key, routes),
     run,
     fn,
-    dispose: (options?: DisposeOptions) => Runtime.dispose(key, timeoutMillis(options?.timeout)),
+    dispose: (options?: DisposeOptions) => {
+      // A timeout it cannot read rejects, rather than throwing in a signal handler.
+      let timeout: number | undefined
+      try {
+        timeout = timeoutMillis(options?.timeout)
+      } catch (error) {
+        return Promise.reject(error)
+      }
+      return Runtime.dispose(key, timeout)
+    },
   } as unknown as App<R>
 }
 

@@ -188,8 +188,8 @@ by `_tag` only.
 
 **D8. Package shape.** `effect-seam` is the server entry. `effect-seam/client`
 holds client-safe `ActionResult`, `Form` and `Sse` and never imports
-`next/headers`. `effect-seam/testing` holds `SeamTest`.
-`seam/testing`, added in V1.1, holds `SeamTest` for unit tests (D15). ESM only.
+`next/headers`. `effect-seam/testing`, added in V1.1, holds `SeamTest` for unit
+tests (D15). ESM only.
 Effect, Next and React are peers. There are no runtime dependencies.
 
 **D9. Next imports go through a conditional `#next` map.** Added during T10.
@@ -404,7 +404,9 @@ this, at about 0.01 ms per request. An event stream that a call returns after
 dispose started ends at once. Since 0.2.1 it takes `{ timeout }`, an Effect
 duration: work still open when it passes is interrupted and the finalizers run.
 Without one, a call that never ends keeps it waiting. In dev it also waits for
-runtimes that earlier reloads left draining.
+runtimes that earlier reloads left draining. A body the client cancels holds
+the slot while its source's cleanup runs, for at most one second, so a source
+whose cancel never settles cannot block disposal.
 
 **D25. `Seam.cacheControl` builds the header from typed parts.** Added in
 V1.3, after `@prb/effect-next`'s builders. Visibility is required, so a

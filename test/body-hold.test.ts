@@ -139,3 +139,90 @@ describe("a route that returns a Response whose body was already read", () => {
     expect(finished).toBe("disposed")
   })
 })
+
+describe("a HEAD request whose stream cleanup takes a while", () => {
+  // Next never reads a HEAD body, so seam cancels it. Disposal waits for that cleanup.
+  it("keeps the layer open until the cleanup ends", async () => {
+    vi.stubEnv("NODE_ENV", "production")
+    const log: Array<string> = []
+    class Pool extends Context.Service<Pool, { readonly open: Array<boolean> }>()("test/BodyHoldSlowPool") {}
+    const PoolLive = Layer.effect(
+      Pool,
+      Effect.gen(function*() {
+        const open = [true]
+        yield* Effect.addFinalizer(() => Effect.sync(() => (open[0] = false, log.push("layer finalized"))))
+        return Pool.of({ open })
+      }),
+    )
+    const App = Seam.make(PoolLive, { key: "head-slow-cleanup" })
+    const GET = App.route(Effect.gen(function*() {
+      const pool = yield* Pool
+      const body = yield* Stream.toReadableStreamEffect(
+        Stream.concat(Stream.make("chunk"), Stream.never).pipe(
+          Stream.encodeText,
+          Stream.ensuring(Effect.sleep(30).pipe(
+            Effect.andThen(Effect.sync(() => log.push(pool.open[0] ? "stream cleanup, pool open" : "pool closed"))),
+          )),
+        ),
+      )
+      return new Response(body)
+    }))
+    await inRequest({}, () => GET(new Request("http://x/download", { method: "HEAD" }), context))
+    await App.dispose()
+    expect(log).toEqual(["stream cleanup, pool open", "layer finalized"])
+  })
+})
+
+describe("a body whose source never finishes cancelling", () => {
+  // A source's cancel that never settles must not hold the slot forever.
+  const grace = Runtime.cancelGrace.ms
+  afterEach(() => {
+    Runtime.cancelGrace.ms = grace
+  })
+
+  const setup = (key: string) => {
+    const App = Seam.make(Layer.empty, { key })
+    const GET = App.route(Effect.sync(() =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull: (controller) => controller.enqueue(new TextEncoder().encode("chunk")),
+          cancel: () => new Promise<void>(() => {}),
+        }),
+      )
+    ))
+    return { App, GET }
+  }
+
+  it("lets App.dispose finish after the grace when the client leaves", async () => {
+    vi.stubEnv("NODE_ENV", "production")
+    Runtime.cancelGrace.ms = 20
+    const { App, GET } = setup("cancel-never-abort")
+    const controller = new AbortController()
+    const response = await inRequest({}, () => GET(new Request("http://x/", { signal: controller.signal }), context))
+    await response.body!.getReader().read()
+    controller.abort()
+    const finished = await Promise.race([App.dispose().then(() => "disposed"), settle(300).then(() => "waiting")])
+    expect(finished).toBe("disposed")
+  })
+
+  it("does the same when the body is cancelled", async () => {
+    vi.stubEnv("NODE_ENV", "production")
+    Runtime.cancelGrace.ms = 20
+    const { App, GET } = setup("cancel-never-body")
+    const response = await inRequest({}, () => GET(new Request("http://x/"), context))
+    const reader = response.body!.getReader()
+    await reader.read()
+    void reader.cancel("client left")
+    const finished = await Promise.race([App.dispose().then(() => "disposed"), settle(300).then(() => "waiting")])
+    expect(finished).toBe("disposed")
+  })
+
+  it("does the same for a HEAD request", async () => {
+    vi.stubEnv("NODE_ENV", "production")
+    Runtime.cancelGrace.ms = 20
+    const { App, GET } = setup("cancel-never-head")
+    await inRequest({}, () => GET(new Request("http://x/", { method: "HEAD" }), context))
+    const finished = await Promise.race([App.dispose().then(() => "disposed"), settle(300).then(() => "waiting")])
+    expect(finished).toBe("disposed")
+  })
+})

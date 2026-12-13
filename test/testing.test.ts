@@ -162,6 +162,15 @@ describe("SeamTest.route headers", () => {
     expect(await response.json()).toEqual({ body: { a: "1" }, handler: "yes", seen: "yes" })
   })
 
+  it("hands the handler the caller's own Request when init adds no headers", async () => {
+    const App = Seam.make(Layer.empty)
+    let seen: Request | undefined
+    const POST = App.route((request) => Effect.sync(() => (seen = request, new Response("ok"))))
+    const request = new Request("http://x/", { method: "POST", body: "a=1" })
+    await SeamTest.route(POST, request)
+    expect(seen).toBe(request)
+  })
+
   it("applies a cross-site origin from init headers to a form post", async () => {
     const App = Seam.make(Layer.empty)
     const POST = App.route({ body: Schema.Struct({ a: Schema.String }) }, () => Effect.succeed(new Response("ok")))

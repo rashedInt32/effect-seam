@@ -200,6 +200,34 @@ describe("hostile input (audit 2026-12-13)", () => {
     expect(reports).toEqual([])
   })
 
+  it("answers 499, and reports nothing, when the client left mid-upload", async () => {
+    const reports: Array<unknown> = []
+    const App = Seam.make(Layer.succeed(Seam.ErrorReporter, { report: (r) => Effect.sync(() => void reports.push(r)) }))
+    const POST = App.route({ body: NewJob }, () => Effect.succeed(new Response("ok")))
+    const controller = new AbortController()
+    let sent = false
+    const body = new ReadableStream<Uint8Array>({
+      pull(stream) {
+        if (sent) {
+          controller.abort()
+          return stream.error(new TypeError("terminated: other side closed"))
+        }
+        sent = true
+        stream.enqueue(new TextEncoder().encode("{\"type\":"))
+      },
+    })
+    const request = new Request("http://x/jobs", {
+      method: "POST",
+      body,
+      duplex: "half",
+      headers: { "content-type": "application/json" },
+      signal: controller.signal,
+    } as RequestInit)
+    const response = await inRequest({}, () => POST(request, noParams))
+    expect(response.status).toBe(499)
+    expect(reports).toEqual([])
+  })
+
   it("refuses a form field nested past 32 levels before decoding it", async () => {
     let decoded = 0
     const Counted = Schema.String.check(Schema.makeFilter(() => (decoded++, true)))
