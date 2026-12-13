@@ -1,0 +1,141 @@
+// SPEC D1 and D24: how a route's response body holds the slot, and how it lets go.
+import { afterEach, describe, expect, it } from "@effect/vitest"
+import { vi } from "vitest"
+import { Context, Effect, Layer, PubSub, Schema, Stream } from "effect"
+import * as Runtime from "../src/internal/runtime.ts"
+import { Seam } from "../src/index.ts"
+import { inRequest } from "./helpers.ts"
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  return Runtime.resetAll()
+})
+
+const context = { params: Promise.resolve({}) }
+const settle = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms))
+
+class Bus extends Context.Service<Bus, PubSub.PubSub<number>>()("test/BodyHoldBus") {}
+
+describe("a HEAD request to a Seam.sse route", () => {
+  // Next answers HEAD with the GET handler, then never reads or cancels the body.
+  const setup = (key: string) => {
+    const log: Array<string> = []
+    const App = Seam.make(Layer.effect(Bus, PubSub.bounded<number>(2)), { key })
+    const GET = App.route(Effect.gen(function*() {
+      const bus = yield* Bus
+      return yield* Seam.sse(
+        Effect.gen(function*() {
+          yield* Effect.addFinalizer(() => Effect.sync(() => log.push("unsubscribed")))
+          const subscription = yield* PubSub.subscribe(bus)
+          log.push("subscribed")
+          return Stream.fromSubscription(subscription)
+        }),
+        Schema.Number,
+      )
+    }))
+    return { App, GET, log }
+  }
+
+  it("releases the subscription", async () => {
+    const { GET, log } = setup("head-sse")
+    const response = await inRequest({}, () => GET(new Request("http://x/events", { method: "HEAD" }), context))
+    expect(response.status).toBe(200)
+    expect(response.headers.get("content-type")).toMatch(/^text\/event-stream/)
+    await vi.waitFor(() => expect(log).toEqual(["subscribed", "unsubscribed"]))
+  })
+
+  it("leaves no subscriber to stall a bounded PubSub", async () => {
+    const { App, GET } = setup("head-pubsub")
+    await inRequest({}, () => GET(new Request("http://x/events", { method: "HEAD" }), context))
+    await settle()
+    const published = await App.run(
+      Effect.forEach([1, 2, 3, 4, 5], (n) => Effect.flatMap(Bus, (bus) => PubSub.publish(bus, n))).pipe(
+        Effect.timeoutOption(300),
+        Effect.map((done) => done._tag === "Some"),
+      ),
+    )
+    expect(published).toBe(true)
+  })
+
+  it("a GET whose body is cancelled unsubscribes too", async () => {
+    const { GET, log } = setup("get-cancel")
+    const response = await inRequest({}, () => GET(new Request("http://x/events"), context))
+    await response.body!.cancel()
+    await vi.waitFor(() => expect(log).toEqual(["subscribed", "unsubscribed"]))
+  })
+})
+
+describe("a held body the client leaves during App.dispose", () => {
+  // The stream's own cleanup must run while the layer's services are still open.
+  const setup = (key: string) => {
+    const log: Array<string> = []
+    class Pool extends Context.Service<Pool, { readonly open: Array<boolean> }>()("test/BodyHoldPool") {}
+    const PoolLive = Layer.effect(
+      Pool,
+      Effect.gen(function*() {
+        const open = [true]
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            open[0] = false
+            log.push("layer finalized")
+          })
+        )
+        return Pool.of({ open })
+      }),
+    )
+    const App = Seam.make(PoolLive, { key })
+    const GET = App.route(Effect.gen(function*() {
+      const pool = yield* Pool
+      const body = yield* Stream.toReadableStreamEffect(
+        Stream.concat(Stream.make("chunk"), Stream.never).pipe(
+          Stream.encodeText,
+          Stream.ensuring(Effect.sync(() => log.push(pool.open[0] ? "stream cleanup, pool open" : "pool closed"))),
+        ),
+      )
+      return new Response(body)
+    }))
+    return { App, GET, log }
+  }
+
+  it("ends the stream before the layer's finalizers when the body is cancelled", async () => {
+    vi.stubEnv("NODE_ENV", "production")
+    const { App, GET, log } = setup("cancel-order")
+    const response = await inRequest({}, () => GET(new Request("http://x/download"), context))
+    const reader = response.body!.getReader()
+    await reader.read()
+    const disposing = App.dispose()
+    await settle()
+    await reader.cancel("client left")
+    await disposing
+    expect(log).toEqual(["stream cleanup, pool open", "layer finalized"])
+  })
+
+  it("does the same when the request's signal aborts", async () => {
+    vi.stubEnv("NODE_ENV", "production")
+    const { App, GET, log } = setup("abort-order")
+    const controller = new AbortController()
+    const response = await inRequest({}, () => GET(new Request("http://x/download", { signal: controller.signal }), context))
+    const reader = response.body!.getReader()
+    await reader.read()
+    const disposing = App.dispose()
+    await settle()
+    controller.abort()
+    await disposing
+    expect(log).toEqual(["stream cleanup, pool open", "layer finalized"])
+  })
+})
+
+describe("a route that returns a Response whose body was already read", () => {
+  it("rejects, and still lets App.dispose finish", async () => {
+    vi.stubEnv("NODE_ENV", "production")
+    const App = Seam.make(Layer.empty, { key: "locked-body" })
+    const GET = App.route(Effect.promise(async () => {
+      const upstream = new Response("upstream")
+      await upstream.text()
+      return upstream
+    }))
+    await expect(inRequest({}, () => GET(new Request("http://x/"), context))).rejects.toThrow(/locked/)
+    const finished = await Promise.race([App.dispose().then(() => "disposed"), settle(300).then(() => "waiting")])
+    expect(finished).toBe("disposed")
+  })
+})

@@ -258,9 +258,13 @@ const isEventStream = (response: Response): boolean =>
  * caller's own hold, runs once, when the hold ends, or at once when there is
  * nothing to hold.
  *
- * Next answers HEAD with the GET handler and never reads the body, and it
- * may drop the body of a client that already left. So a HEAD request gets no
- * hold, and an aborted request releases it and cancels the body.
+ * Next answers HEAD with the GET handler and never reads or cancels the body,
+ * and it may drop the body of a client that already left. So for those the
+ * body is cancelled at once, which ends its source, such as a `Seam.sse`
+ * subscription, and nothing is held.
+ *
+ * A client that leaves or cancels ends the source first and releases after,
+ * so the stream's own cleanup still sees its services.
  *
  * An event stream never ends, so it would hold a retired runtime forever and
  * keep serving its old services. Retiring the slot ends it instead, and
@@ -272,9 +276,21 @@ export const holdForBody = (
   callerRelease?: () => void,
   request?: Request,
 ): Response => {
-  if (response.body === null || request?.method === "HEAD" || request?.signal.aborted === true) {
+  if (response.body === null) {
     callerRelease?.()
     return response
+  }
+  if (request?.method === "HEAD" || request?.signal.aborted === true) {
+    const done = () => callerRelease?.()
+    response.body.cancel(request.signal.reason).then(done, done)
+    return new Response(null, { status: response.status, statusText: response.statusText, headers: response.headers })
+  }
+  let reader: ReadableStreamDefaultReader<Uint8Array>
+  try {
+    reader = response.body.getReader()
+  } catch (error) {
+    callerRelease?.()
+    throw error
   }
   const s = state(slot)
   const { closers } = s
@@ -288,10 +304,8 @@ export const holdForBody = (
     callerRelease?.()
     releaseSlot()
   }
-  const reader = response.body.getReader()
   const onAbort = () => {
-    release()
-    reader.cancel(request?.signal.reason).catch(() => undefined)
+    void reader.cancel(request?.signal.reason).catch(() => undefined).then(release)
   }
   request?.signal.addEventListener("abort", onAbort, { once: true })
   let ended = false
@@ -328,8 +342,7 @@ export const holdForBody = (
     },
     cancel(reason) {
       ended = true
-      release()
-      return reader.cancel(reason)
+      return reader.cancel(reason).finally(release)
     },
   })
   if (isEventStream(response)) {
