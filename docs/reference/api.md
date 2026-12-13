@@ -118,7 +118,7 @@ A `Layer<RequestContext | CookieWriter | CacheWriter | ActionResponse>` built fr
 | `App.fn(handler)` | an async function with the same arguments | `R`, `RequestContext` |
 | `App.fn(options, handler)` | the same, with `params` and `searchParams` decoded from the first argument | `R`, `RequestContext` |
 | `App.run(effect)` | `Promise<A>` | `R`, `RequestContext` |
-| `App.dispose()` | `Promise<void>`, once open work ended and the layer's finalizers ran | |
+| `App.dispose({ timeout? })` | `Promise<void>`, once open work ended, or the timeout passed, and the layer's finalizers ran | |
 | `App.with(Service, guard)` | a `GuardedApp<R \| Service>`: every entry runs `guard` first and gets its value as `Service` | `R`, `RequestContext` |
 | `App.with(check)` | a `GuardedApp<R>`: every entry runs `check` first | `R`, `RequestContext` |
 | `App.key` | the registry key | |

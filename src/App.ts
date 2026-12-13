@@ -3,7 +3,7 @@
  *
  * @since 0.1.0
  */
-import { Cause, Context, Effect, Exit, type FileSystem, type Layer, type Path, Schema } from "effect"
+import { Cause, Context, Duration, Effect, Exit, type FileSystem, type Layer, type Path, Schema } from "effect"
 import type { Etag, HttpPlatform, HttpRouter } from "effect/http"
 import type { ReactNode } from "react"
 import * as ActionResult from "./ActionResult.ts"
@@ -103,6 +103,16 @@ export interface PageProps<P, S> {
 export interface LayoutProps<P> {
   readonly params: P
   readonly children: ReactNode
+}
+
+/**
+ * Options for `App.dispose`.
+ *
+ * @since 0.2.1
+ */
+export interface DisposeOptions {
+  /** How long to wait for open work before running the finalizers anyway. An Effect duration, such as `"10 seconds"`. */
+  readonly timeout?: Duration.Duration | `${number} ${Duration.Unit}` | undefined
 }
 
 /**
@@ -459,12 +469,16 @@ export interface App<R> {
    * shutdown under `NEXT_MANUAL_SIG_HANDLE`, call it from a signal handler
    * registered in `instrumentation.ts`.
    *
+   * With `timeout`, work still running once it passes, such as a long poll,
+   * is interrupted and the finalizers run then. Without one, a call that
+   * never ends keeps it waiting.
+   *
    * @example
-   * process.once("SIGTERM", () => void App.dispose().finally(() => process.exit(0)))
+   * process.once("SIGTERM", () => void App.dispose({ timeout: "10 seconds" }).finally(() => process.exit(0)))
    *
    * @since 0.2.0
    */
-  readonly dispose: () => Promise<void>
+  readonly dispose: (options?: DisposeOptions) => Promise<void>
 }
 
 /**
@@ -604,6 +618,13 @@ const declaredProps = (options: { readonly params?: Codec | undefined; readonly 
       return { params, searchParams }
     })
   }
+}
+
+/** Milliseconds for `setTimeout`, which fires at once past 2^31 - 1. An infinite timeout means no deadline. */
+const timeoutMillis = (timeout: DisposeOptions["timeout"]): number | undefined => {
+  if (timeout === undefined) return undefined
+  const ms = Duration.toMillis(Duration.fromInputUnsafe(timeout))
+  return Number.isFinite(ms) ? Math.min(Math.max(ms, 0), 2 ** 31 - 1) : undefined
 }
 
 /** @internal */
@@ -852,7 +873,7 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
     api: <E, RA>(routes: Layer.Layer<never, E, RA>) => mountApi(key, routes),
     run,
     fn,
-    dispose: () => Runtime.dispose(key),
+    dispose: (options?: DisposeOptions) => Runtime.dispose(key, timeoutMillis(options?.timeout)),
   } as unknown as App<R>
 }
 

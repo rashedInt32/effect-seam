@@ -85,6 +85,10 @@ interface State {
   /** Resolves once the slot is disposed and its finalizers ran. */
   readonly finished: Promise<void>
   readonly finish: () => void
+  /** Earlier slots for the same key that a dev reload retired and that still drain. Shared by every slot of the key. */
+  readonly draining: Set<State>
+  /** Set by the first `dispose`: what every call returns. */
+  disposing: Promise<void> | undefined
 }
 
 const state = (slot: Slot): State => slot as unknown as State
@@ -143,6 +147,7 @@ export const install = <R, ER>(key: string, layer: Layer.Layer<R, ER, never>, mo
   const finished = new Promise<void>((resolve) => {
     finish = resolve
   })
+  const draining = previous?.draining ?? new Set<State>()
   const slot: State = {
     layer: anyLayer,
     runtime: makeRuntime(anyLayer),
@@ -155,28 +160,49 @@ export const install = <R, ER>(key: string, layer: Layer.Layer<R, ER, never>, mo
     closed: false,
     finished,
     finish,
+    draining,
+    disposing: undefined,
   }
   reg.set(key, slot)
-  // An event stream on the old slot ends, and the browser reconnects to the new runtime.
-  if (previous !== undefined) retire(previous)
+  if (previous !== undefined) {
+    // Kept until it finishes, so App.dispose can wait for it too.
+    if (!previous.disposed) {
+      draining.add(previous)
+      void previous.finished.then(() => draining.delete(previous))
+    }
+    // An event stream on the old slot ends, and the browser reconnects to the new runtime.
+    retire(previous)
+  }
   return opaqueSlot(slot)
 }
 
 /**
  * Disposes the app under `key` for good, as SPEC D24 describes: refuses new
  * calls, ends held event streams, waits for in-flight calls, held bodies and
- * `after` tasks, then runs the layer's finalizers. A second call returns the
- * same wait. In production a later install keeps the disposed slot, so a late
- * module copy cannot revive it. In dev a reload installs a fresh one.
+ * `after` tasks, then runs the layer's finalizers. In dev it also waits for
+ * runtimes earlier reloads left draining. A second call returns the same wait.
+ * In production a later install keeps the disposed slot, so a late module copy
+ * cannot revive it. In dev a reload installs a fresh one.
+ *
+ * With `timeoutMs`, whatever still runs once it passes no longer holds the
+ * runtimes: their finalizers run at once.
  */
-export const dispose = (key: string): Promise<void> => {
+export const dispose = (key: string, timeoutMs?: number): Promise<void> => {
   const slot = registry().get(key)
   if (slot === undefined) return Promise.resolve()
   if (!slot.closed) {
     slot.closed = true
     retire(slot)
   }
-  return slot.finished
+  const slots = [slot, ...slot.draining]
+  slot.disposing ??= Promise.all(slots.map((s) => s.finished)).then(() => undefined)
+  if (timeoutMs !== undefined) {
+    const timer = setTimeout(() => {
+      for (const s of slots) void disposeSlot(s)
+    }, timeoutMs)
+    void slot.disposing.then(() => clearTimeout(timer))
+  }
+  return slot.disposing
 }
 
 /**

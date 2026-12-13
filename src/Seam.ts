@@ -12,6 +12,7 @@ export type {
   ActionOptions,
   App,
   Codec,
+  DisposeOptions,
   ErrorCodec,
   GuardedApp,
   Handler,

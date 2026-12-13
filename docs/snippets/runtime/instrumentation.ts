@@ -9,8 +9,9 @@ export async function register() {
     const { App } = await import("@/lib/app")
     for (const signal of ["SIGTERM", "SIGINT"] as const) {
       process.once(signal, () => {
-        // Let open work finish and run the finalizers, then exit.
-        void App.dispose().finally(() => process.exit(0))
+        // Let open work finish, for up to 10 seconds, run the
+        // finalizers, then exit.
+        void App.dispose({ timeout: "10 seconds" }).finally(() => process.exit(0))
       })
     }
   }

@@ -158,6 +158,83 @@ describe("App.dispose (SPEC D24)", () => {
 })
 
 // Review of V1.3: next start runs in production, where bodies were never held.
+describe("App.dispose deadlines and earlier runtimes (audit 2026-12-13)", () => {
+  const blocked = (key: string) => {
+    const gate = Effect.runSync(Deferred.make<void>())
+    const inflight = Runtime.withSlot(key, (_slot, runtime) =>
+      runtime.runPromise(Effect.gen(function*() {
+        yield* Probe
+        yield* Deferred.await(gate)
+        return "done"
+      }) as Effect.Effect<string, never, unknown>))
+    return { open: () => Effect.runSync(Deferred.succeed(gate, undefined)), inflight }
+  }
+
+  it("with a timeout, runs the finalizers once it passes, though a call never ends", async () => {
+    const { events, layer } = tracked()
+    Runtime.install("k", layer("a"), "production")
+    const call = blocked("k")
+    await settle()
+    const started = performance.now()
+    await Runtime.dispose("k", 50)
+    expect(performance.now() - started).toBeGreaterThanOrEqual(45)
+    expect(events).toEqual(["build a", "dispose a"])
+    await expect(call.inflight).rejects.toThrow(/interrupted/)
+  })
+
+  it("with a timeout, still resolves as soon as the work ends", async () => {
+    const { events, layer } = tracked()
+    Runtime.install("k", layer("a"), "production")
+    const call = blocked("k")
+    await settle()
+    const disposing = Runtime.dispose("k", 60_000)
+    call.open()
+    await disposing
+    expect(events).toEqual(["build a", "dispose a"])
+  })
+
+  it("development: waits for a runtime an earlier reload left draining", async () => {
+    const { events, layer } = tracked()
+    Runtime.install("k", layer("a"), "development")
+    const call = blocked("k")
+    await settle()
+    Runtime.install("k", layer("b"), "development")
+    await useProbe("k")
+    let resolved = false
+    const disposing = Runtime.dispose("k").then(() => void (resolved = true))
+    await settle()
+    expect(resolved).toBe(false)
+    expect(events).toEqual(["build a", "build b", "dispose b"])
+    call.open()
+    await disposing
+    expect(events).toEqual(["build a", "build b", "dispose b", "dispose a"])
+  })
+
+  it("development: the timeout covers the earlier runtime too", async () => {
+    const { events, layer } = tracked()
+    Runtime.install("k", layer("a"), "development")
+    const call = blocked("k")
+    await settle()
+    Runtime.install("k", layer("b"), "development")
+    await Runtime.dispose("k", 30)
+    expect(events).toEqual(["build a", "dispose a"])
+    await expect(call.inflight).rejects.toThrow(/interrupted/)
+  })
+
+  it("App.dispose takes the timeout as an Effect duration", async () => {
+    const { events, layer } = tracked()
+    const App = Seam.make(layer("a"), { key: "dispose-timeout" })
+    await App.run(Effect.asVoid(Probe))
+    const gate = Effect.runSync(Deferred.make<void>())
+    const stuck = App.run(Deferred.await(gate))
+    await settle()
+    await App.dispose({ timeout: "20 millis" })
+    expect(events).toEqual(["build a", "dispose a"])
+    Effect.runSync(Deferred.succeed(gate, undefined))
+    await stuck.catch(() => undefined)
+  })
+})
+
 describe("App.dispose: response bodies", () => {
   afterEach(() => vi.unstubAllEnvs())
 

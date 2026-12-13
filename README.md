@@ -173,7 +173,7 @@ The full port is in `e2e/fixture`, with checks for every path.
 - **Server-sent events.** `Seam.sse(jobs.subscribe, Job)` streams one JSON event per value. `Sse.listen` from `effect-seam/client` decodes them in the browser with the same schema.
 - **Guards.** `App.with(CurrentUser, guard)` returns an app whose every page, layout, action and route runs the guard first. It provides the signed-in user or redirects, before any input is read.
 - **Caching headers.** `Seam.cacheControl({ visibility: "public", maxAge: "1 minute" })` builds a `Cache-Control` value. Visibility is required, and ages are Effect durations, never bare numbers.
-- **Graceful shutdown.** `App.dispose()` waits for open work, then runs your layer's finalizers. Call it from a signal handler in `instrumentation.ts` under `NEXT_MANUAL_SIG_HANDLE`.
+- **Graceful shutdown.** `App.dispose({ timeout: "10 seconds" })` waits for open work, up to the timeout, then runs your layer's finalizers. Call it from a signal handler in `instrumentation.ts` under `NEXT_MANUAL_SIG_HANDLE`.
 - **Tests without Next.** `Seam.testLayer` stands in for the request in service tests. `SeamTest` from `effect-seam/testing` calls a page, action or route export with a fake request and returns navigation as a value.
 
 ## Things to know

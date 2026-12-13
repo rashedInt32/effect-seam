@@ -88,10 +88,10 @@ Set it in the script itself. Next.js reads it before it loads your env files.
 
 - refuses calls that start after it, so they fail.
 - ends open `Seam.sse` streams, which never end on their own. Browsers reconnect.
-- waits for open calls, streaming bodies and `Seam.after` tasks.
+- waits for open calls, streaming bodies and `Seam.after` tasks. In dev it also waits for runtimes that earlier edits left draining.
 - runs the layer's finalizers, then resolves.
 
-It has no deadline. A call that never ends keeps it waiting until the orchestrator kills the process.
+Pass a `timeout`, an Effect duration such as `"10 seconds"`. Work still open when it passes is interrupted, and the finalizers run then. Without one, a call that never ends keeps it waiting until the orchestrator kills the process. Keep the timeout under the orchestrator's grace period.
 
 With manual handling, Next.js keeps taking requests after `SIGTERM`, and the ones that arrive during the wait fail. Stop routing traffic to the instance before you send the signal, for example with a readiness check. seam waits only for its own work. A response that runs no seam code, such as a static file, can be cut off at exit.
 
