@@ -127,5 +127,28 @@ export const host = (): Host => {
   return request === undefined ? next : test(request)
 }
 
+/** Next.js's work-unit store, once found. See `prerendering`. */
+let workUnits: { readonly getStore: () => unknown } | undefined
+
+/**
+ * True while Next.js prerenders: during `next build`, or when `next start`
+ * regenerates a static route. A read of request data there makes the route
+ * dynamic, or fails the regeneration. Next.js has no public signal for it, so
+ * this reads its work-unit store, which it keeps on `globalThis` under
+ * `Symbol.for("@next/work-unit-async-storage@<version>")`. If a Next.js release
+ * moves it, this is false outside `next build`, and callers read the request
+ * as before.
+ */
+export const prerendering = (): boolean => {
+  if (process.env.NEXT_PHASE === "phase-production-build") return true
+  if (workUnits === undefined) {
+    const g = globalThis as Record<symbol, unknown>
+    const key = Object.getOwnPropertySymbols(g).find((s) => s.description?.startsWith("@next/work-unit-async-storage@"))
+    workUnits = key === undefined ? undefined : g[key] as typeof workUnits
+  }
+  const store = workUnits?.getStore() as { readonly type?: unknown } | undefined
+  return typeof store?.type === "string" && store.type.startsWith("prerender")
+}
+
 /** Rethrows a Next.js control-flow error, such as a redirect or a dynamic-usage bailout. Else does nothing. */
 export const rethrowNext = (error: unknown): void => NextNavigation.unstable_rethrow(error)

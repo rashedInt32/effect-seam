@@ -9,6 +9,7 @@ import type { ReactNode } from "react"
 import * as ActionResult from "./ActionResult.ts"
 import { scheduleAfter } from "./After.ts"
 import { ActionResponse, CacheWriter, liveActionResponse, liveCacheWriter } from "./Cache.ts"
+import { prerendering } from "./internal/host.ts"
 import { mountApi, routeKey } from "./internal/api.ts"
 import * as Body from "./internal/body.ts"
 import * as Decode from "./internal/decode.ts"
@@ -623,6 +624,15 @@ const declaredProps = (options: { readonly params?: Codec | undefined; readonly 
   }
 }
 
+/**
+ * The request's path, for a route's span. Next.js counts `request.url` as
+ * request data, and a read while it prerenders a GET route makes the route
+ * dynamic. `nextUrl.pathname` is not request data, so it is read instead
+ * when the request has one.
+ */
+const pathOf = (request: Request): string =>
+  (request as { readonly nextUrl?: { readonly pathname: string } }).nextUrl?.pathname ?? new URL(request.url).pathname
+
 /** Milliseconds for `setTimeout`, which fires at once past 2^31 - 1. An infinite timeout means no deadline. */
 const timeoutMillis = (timeout: DisposeOptions["timeout"]): number | undefined => {
   if (timeout === undefined) return undefined
@@ -809,13 +819,15 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
           Effect.succeed(refused.response)),
         observe("route", { key,
           span: () => {
-            const path = new URL(request.url).pathname
+            const path = pathOf(request)
             const pattern = routeKey(path, rawParams)
             return {
               name: `${request.method} ${pattern}`,
               kind: "server",
               attributes: { "http.request.method": request.method, "url.path": path, "http.route": pattern },
-              parent: parentFrom(request.headers.get("traceparent")),
+              // A prerender has no caller to continue a trace from. Next.js's
+              // store for it is only reachable in the call's own context.
+              parent: snap(prerendering) ? undefined : parentFrom(request.headers.get("traceparent")),
             }
           },
           annotations: { "seam.entry": "route", "http.request.method": request.method },

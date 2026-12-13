@@ -20,7 +20,7 @@ Without a tracer, seam opens no span, so you pay nothing for it.
 
 ### Joining the caller's trace
 
-A route continues the trace in the request's `traceparent` header. An action does the same with the header on the action's POST. A header that is not exactly the W3C shape is ignored, and the span starts a new trace.
+A route continues the trace in the request's `traceparent` header. An action does the same with the header on the action's POST. A header that is not exactly the W3C shape is ignored, and the span starts a new trace. While Next.js prerenders a route, at build or when it regenerates a static one, there is no caller, so seam reads no header. A GET route that reads nothing then stays static under Cache Components.
 
 `App.api` gets this from Effect's HTTP server, which reads `traceparent` and `b3` itself.
 
