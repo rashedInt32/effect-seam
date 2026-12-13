@@ -148,6 +148,7 @@ With `cacheComponents: true`, `export const dynamic` is not allowed. Instead:
 - Merge `Seam.prerenderClock` into the app layer: `Seam.make(Layer.mergeAll(AppLive, Seam.prerenderClock))`. Without it, any prerendered page that uses `Effect.fn("name")` or `Effect.log` fails `next build` on `Date.now()`.
 - Start live work with `yield* Seam.connection`, in an `App.component` inside `<Suspense>`. The rest of the page still prerenders.
 - The clock also hides your own time reads from Next's check. Read the time only after `Seam.connection` when it must be fresh.
+- A page or a GET route that reads no request data still prerenders. A tracer in the app layer doesn't change that.
 
 ## Metadata and other server exports
 

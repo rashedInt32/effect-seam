@@ -13,8 +13,8 @@ These come from an audit on 2026-12-13.
 - **A route redirect answers a form post with 303**, as Next.js does, so the browser doesn't post the form again. A redirect URL with characters a header can't hold is percent-encoded.
 - **Only real errors count as Next.js control flow.** A plain object with a Next.js `digest`, such as JSON from an upstream service, is no longer treated as a redirect. The bailout `dynamic = "error"` throws now reaches Next.js, so the build fails as it should.
 - **Hostile input stays cheap.** A body that ends early is a 400, not a reported 500. A form field name nested more than 32 levels deep is refused before decoding. A query with many keys is read in one pass.
-- **Response bodies.** In dev, a body still open 30 seconds after an edit ends with an error, so it can't keep the old runtime alive. A HEAD request to a `Seam.sse` route no longer leaves its subscription open. A client that leaves ends the stream before the runtime's finalizers run. A stream's own cleanup holds the runtime open for at most one second.
-- **Spans.** A redirect or a 404 ends its span without an error.
+- **Response bodies.** In dev, a body still open 30 seconds after an edit ends with an error, so it can't keep the old runtime alive. A HEAD request to a `Seam.sse` route no longer leaves its subscription open. A route that returns the same `Response` object on every call fails with a message that says to build it with `Effect.sync`. A client that leaves ends the stream before the runtime's finalizers run. A stream's own cleanup holds the runtime open for at most one second.
+- **Spans.** A redirect or a 404 ends its span without an error. A tracer no longer makes a GET route dynamic, or fails its regeneration: while Next.js prerenders, a route's span reads neither the URL nor `traceparent`, which Next.js counts as request data.
 - **`SeamTest`.** `SeamTest.route` passes its `headers` to the handler's request. `Seam.after` work keeps Next's limits: no cookie writes or `refresh`, and no request reads after a page.
 - **Types.** Options take an explicit `undefined`. `Seam.RouteOptions`, `Seam.ApiProvided` and `Seam.DisposeOptions` are exported. `App.fn` with a `params` schema works as `generateStaticParams`.
 
@@ -57,9 +57,9 @@ These changed during development, before 0.2.0 reached npm.
 
 ## How it is tested
 
-- **357 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
+- **366 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
 - **Type tests** run `tsc` on code that must fail to compile, and check the `seam:` message it gives.
-- **54 end-to-end checks** drive a real app through `next dev` with Turbopack and with webpack, and through `next build` plus `next start`. They cover every entry point, dev reloads, draining, streaming, `Seam.after`, `Seam.cached`, the job queue, guards, a cold-start burst and a `SIGTERM` shutdown.
+- **64 end-to-end checks** drive a real app through `next dev` with Turbopack and with webpack, and through `next build` plus `next start`. They cover every entry point, dev reloads, draining, streaming, `Seam.after`, `Seam.cached`, the job queue, guards, a cold-start burst and a `SIGTERM` shutdown. A second app builds with Cache Components on. It checks which pages and routes prerender, with a tracer and without, and that `Seam.connection`, `Seam.prerenderClock` and `Seam.cached` work there.
 - **11 pack checks** install the packed tarball into a clean app outside the repo, then build it, serve it and measure the overhead. seam adds 0.01 to 0.03 ms per request over a hand-wired `runtime.runPromise`.
 
 Every code sample on this site compiles against the real API. The test samples run.
@@ -70,7 +70,7 @@ These are untested:
 
 - the Pages Router
 - the edge runtime
-- Cache Components (`cacheComponents: true`) beyond a build check: `Seam.prerenderClock` and `Seam.connection` build, but the test suite doesn't run in that mode
+- Cache Components in `next dev`: the tests run it only through `next build` and `next start`
 
 `App.api` rests on Effect's HTTP modules, which Effect marks unstable. A later 4.x release may change them, so check `App.api` when you update Effect.
 

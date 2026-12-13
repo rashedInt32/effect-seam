@@ -239,7 +239,14 @@ before any decode, for actions too.
 **D14. Each entry point is observed.** Added in V1.1. Each entry point's
 program runs with a `seam.entry` log annotation and, when a tracer backend is
 installed, in a span. Routes name it by method and route pattern, and routes
-and actions continue a valid W3C `traceparent`. With Effect's built-in tracer
+and actions continue a valid W3C `traceparent`. Since 0.2.1 a route reads
+its path from `nextUrl` and skips `traceparent` while Next prerenders, at
+`next build` or when `next start` regenerates a static route. Next counts
+`request.url` and `request.headers` as request data, so those reads made a
+traced GET route dynamic, and failed every regeneration of a static one.
+Next has no public signal for a prerender, so seam reads Next's work-unit
+store, which Next keeps on `globalThis`. If a release moves it, seam reads
+`traceparent` as before outside `next build`. With Effect's built-in tracer
 seam opens no span, since nothing could read it, which keeps the per-call cost
 under a microsecond for pages. A failure that is not navigation, Next.js
 control flow, interruption, a declared action error or bad input goes to
@@ -308,9 +315,10 @@ Next's `connection()` on `RequestContext`. `Seam.prerenderClock` is opt-in:
 Effect stamps spans and logs with `Date.now()`, which fails a Cache Components
 prerender, and the clock reads `performance.timeOrigin + performance.now()`
 instead. It also hides user time reads from Next's check, so it is not on by
-default. A throwaway `cacheComponents: true` build confirmed both: the page
-fails without the clock and builds static with it, and a `Seam.connection`
-component builds as a partial prerender.
+default. A throwaway `cacheComponents: true` build showed the page fails
+without the clock. Since 0.2.1, `e2e/cache-components` builds with Cache
+Components on and checks criterion 27: the page builds static with the
+clock, and a `Seam.connection` component builds as a partial prerender.
 
 **D20. Mistakes in handlers fail to compile with a named message.** Added in
 V1.1. Each entry point leaves `R2` and `E` unconstrained and intersects the
@@ -658,6 +666,15 @@ V1.3:
     exits.
 26. A route that sets `Seam.cacheControl(...)` serves that `Cache-Control`
     header from `next start`.
+
+0.2.1:
+
+27. Under `cacheComponents: true`, a seam page and a GET route that read no
+    request data are prerendered, with a tracer in the app layer or without.
+    A route that reads a header is dynamic. A page whose component awaits
+    `Seam.connection` is a partial prerender that reads the time per
+    request, and `Seam.cached` loads once for a page and its metadata.
+    `next start` regenerates a traced static route. Tested by e2e.
 
 ## Out of Scope (Deferred)
 

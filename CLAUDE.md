@@ -1,11 +1,11 @@
 # seam
 
-An Effect v4 adapter for the Next.js App Router. `SPEC.md` is the contract: decisions D1 to D25 and 26 success criteria. Read the decision that covers the code you touch before changing it. `README.md` is the user-facing story, and `skills/effect-seam/` is the agent skill that ships in the package.
+An Effect v4 adapter for the Next.js App Router. `SPEC.md` is the contract: decisions D1 to D25 and 27 success criteria. Read the decision that covers the code you touch before changing it. `README.md` is the user-facing story, and `skills/effect-seam/` is the agent skill that ships in the package.
 
 ## Checks
 
 - `npm run typecheck` and `npm test` run in seconds. Run both after every change.
-- `npm run test:e2e` takes about 10 minutes. It drives a real `next dev` (Turbopack and webpack) and a `next build` plus `next start` against `e2e/fixture`. Run it after any change to `src/`.
+- `npm run test:e2e` takes about 10 minutes. It drives a real `next dev` (Turbopack and webpack) and a `next build` plus `next start` against `e2e/fixture`. Then it builds and serves `e2e/cache-components`, which sets `cacheComponents: true`. `node e2e/run.mjs cache-components` runs that part alone in about a minute. Run it after any change to `src/`.
 - `npm run test:pack` takes about 3 minutes. It packs seam, installs it offline into a temp app outside the repo, then builds, serves and benchmarks it.
 - `test/docs.test.ts` compiles copies of README and skill snippets, and checks that every `App.x`, `Seam.x` or similar name in the README, the skill and the docs pages exists. When you change a copied snippet, change its copy there too.
 - The docs site lives in `docs/`, a separate VitePress package. Its code samples are files in `docs/snippets/`. `npm run typecheck` compiles them and `npm test` runs their tests. Inline code blocks in pages are not checked, so keep them to a few lines. `docs/README.md` has the commands.
@@ -25,7 +25,7 @@ An Effect v4 adapter for the Next.js App Router. `SPEC.md` is the contract: deci
   - Node and vitest get the `.js` file.
   - A bare `next/navigation` import breaks vitest for users. A `.js` import breaks Turbopack route handlers.
 - Route exports take a required context argument. Next's generated route types reject one that is optional or admits `undefined`.
-- `e2e/fixture` compiles seam from `../../src` through tsconfig `paths`, and shares the repo's `node_modules`.
+- `e2e/fixture` and `e2e/cache-components` compile seam from `../../src` through tsconfig `paths`, and share the repo's `node_modules`.
 - The e2e harness edits `lib/version.ts`, `lib/api.ts` and `app/probe/page.tsx` in the fixture, then restores them. Edit fixture files only while no e2e run is going.
 - `next dev` regenerates `e2e/fixture/AGENTS.md`. It is committed on purpose.
 - The fixture's notes feature (`lib/notes.ts`, `app/notes/`, `app/api/notes/`) was written by a fresh agent from the skill alone, for criterion 22. Leave it as written.

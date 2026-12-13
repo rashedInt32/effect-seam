@@ -100,4 +100,4 @@ Next.js 16 ships its docs in `node_modules/next/dist/docs/`. Read the guide ther
 
 ## Scope of 0.2
 
-seam 0.2 targets the App Router on the Node runtime. The Pages Router and the edge runtime are untested. Cache Components (`cacheComponents: true`) is checked only by a build: see PAGES.md.
+seam 0.2 targets the App Router on the Node runtime. The Pages Router and the edge runtime are untested. Cache Components (`cacheComponents: true`) is tested with `next build` and `next start`: see PAGES.md.

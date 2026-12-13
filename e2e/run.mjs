@@ -1,7 +1,10 @@
 // seam end-to-end harness. Drives the fixture app through real `next dev`,
 // `next dev --webpack` and `next build && next start`, with fetch only.
 //
-// Usage: node e2e/run.mjs <all|dev|drain|webpack|prod> [...more]
+// A second fixture, e2e/cache-components, runs `next build && next start`
+// with `cacheComponents: true`.
+//
+// Usage: node e2e/run.mjs <all|dev|drain|webpack|prod|cache-components> [...more]
 // Exit code 1 if any check fails. Numbers in [brackets] are SPEC criteria.
 import { spawn } from "node:child_process"
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -11,6 +14,7 @@ import { setTimeout as wait } from "node:timers/promises"
 
 const repo = new URL("..", import.meta.url).pathname
 const fixture = join(repo, "e2e/fixture")
+const ccFixture = join(repo, "e2e/cache-components")
 const outDir = join(repo, "e2e/out")
 const nextBin = join(repo, "node_modules/.bin/next")
 const require = createRequire(import.meta.url)
@@ -34,8 +38,9 @@ const apiFile = join(fixture, "lib/api.ts")
 const apiSource = readFileSync(apiFile, "utf8")
 
 class Server {
-  constructor(scenario, mode, bundler = "turbopack") {
+  constructor(scenario, mode, bundler = "turbopack", dir = fixture) {
     this.scenario = scenario
+    this.dir = dir
     this.mode = mode
     this.bundler = bundler
     this.port = 4100 + Math.floor(Math.random() * 800)
@@ -55,18 +60,18 @@ class Server {
     appendFileSync(this.logFile, JSON.stringify({ t: Date.now(), ev: "mark", label }) + "\n")
   }
   async build() {
-    rmSync(join(fixture, ".next"), { recursive: true, force: true })
+    rmSync(join(this.dir, ".next"), { recursive: true, force: true })
     this.mark("build")
-    const out = await run(nextBin, ["build", ...(this.bundler === "webpack" ? ["--webpack"] : [])], this.env)
+    const out = await run(nextBin, ["build", ...(this.bundler === "webpack" ? ["--webpack"] : [])], this.env, this.dir)
     writeFileSync(join(outDir, `${this.scenario}.build.log`), out)
     return out
   }
   async start(extraEnv = {}) {
-    if (this.mode === "dev") rmSync(join(fixture, ".next"), { recursive: true, force: true })
+    if (this.mode === "dev") rmSync(join(this.dir, ".next"), { recursive: true, force: true })
     const args = this.mode === "prod"
       ? ["start", "-p", String(this.port)]
       : ["dev", "-p", String(this.port), ...(this.bundler === "webpack" ? ["--webpack"] : [])]
-    this.proc = spawn(nextBin, args, { cwd: fixture, env: { ...this.env, ...extraEnv }, stdio: ["ignore", "pipe", "pipe"], detached: true })
+    this.proc = spawn(nextBin, args, { cwd: this.dir, env: { ...this.env, ...extraEnv }, stdio: ["ignore", "pipe", "pipe"], detached: true })
     const sink = createWriteStream(this.serverLog)
     this.proc.stdout.pipe(sink)
     this.proc.stderr.pipe(sink)
@@ -106,7 +111,7 @@ class Server {
   }
   manifest() {
     for (const p of [".next/server/server-reference-manifest.json", ".next/dev/server/server-reference-manifest.json"]) {
-      const file = join(fixture, p)
+      const file = join(this.dir, p)
       if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8"))
     }
     throw new Error("no server reference manifest yet")
@@ -170,9 +175,9 @@ class Server {
   }
 }
 
-const run = (bin, args, env) =>
+const run = (bin, args, env, cwd = fixture) =>
   new Promise((resolve, reject) => {
-    const p = spawn(bin, args, { cwd: fixture, env, stdio: ["ignore", "pipe", "pipe"] })
+    const p = spawn(bin, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] })
     let out = ""
     p.stdout.on("data", (d) => (out += d))
     p.stderr.on("data", (d) => (out += d))
@@ -613,6 +618,61 @@ const prodScenario = async () => {
   }
 }
 
+// [27] Cache Components: e2e/cache-components builds with cacheComponents: true.
+const cacheComponentsScenario = async () => {
+  const scenario = "cache-components"
+  const server = new Server(scenario, "prod", "turbopack", ccFixture)
+  const buildOut = await server.build()
+  const prerendered = Object.keys(JSON.parse(readFileSync(join(ccFixture, ".next/prerender-manifest.json"), "utf8")).routes)
+  // The build's route table marks each route ○ static, ◐ partial prerender or ƒ dynamic.
+  // A route that revalidates also lists its revalidate and expire times.
+  const kind = (path) => new RegExp(`([○◐ƒ]) ${path.replaceAll("/", "\\/")}(\\s|$)`, "m").exec(buildOut)?.[1] ?? "missing"
+  const kinds = (...paths) => paths.map((path) => `${path} ${kind(path)}`).join(", ")
+  check(scenario, "27", "a seam page that reads nothing and logs through Effect is static, with Seam.prerenderClock",
+    kind("/") === "○" && prerendered.includes("/"), kinds("/"))
+  check(scenario, "27", "a GET route that reads nothing is prerendered, with a tracer and without",
+    kind("/api/plain") === "○" && kind("/api/traced") === "○" && prerendered.includes("/api/plain") && prerendered.includes("/api/traced"),
+    kinds("/api/plain", "/api/traced"))
+  check(scenario, "27", "a GET route that reads a header is dynamic", kind("/api/header") === "ƒ", kinds("/api/header"))
+  check(scenario, "27", "a page whose component awaits Seam.connection is a partial prerender", kind("/live") === "◐", kinds("/live"))
+  await server.start()
+  try {
+    const nowIn = async () => /<p id="now">(\d+)/.exec(await (await server.get("/live")).text())?.[1]
+    const first = await nowIn()
+    await wait(20)
+    const second = await nowIn()
+    check(scenario, "27", "Seam.connection defers the time read to each request",
+      first !== undefined && second !== undefined && first !== second, `${first} then ${second}`)
+    const n = `n${Date.now()}`
+    const html = await (await server.get(`/cached?n=${n}`)).text()
+    await wait(300)
+    const loads = server.events().filter((e) => e.ev === "cached-load" && e.n === n).length
+    check(scenario, "27", "Seam.cached loads once for the page and its metadata",
+      html.includes(`<title>Item ${n}</title>`) && html.includes(`<main id="item">Item ${n}`) && loads === 1, `loads=${loads}`)
+    const plain = await server.get("/api/plain")
+    const traced = await server.get("/api/traced")
+    const cache = (response) => `${response.status} ${response.headers.get("x-nextjs-cache")}`
+    check(scenario, "27", "the prerendered routes are served from the cache",
+      cache(plain) === "200 HIT" && cache(traced) === "200 HIT", `plain=${cache(plain)} traced=${cache(traced)}`)
+    // Each request past the 1 second revalidate starts a regeneration in the background.
+    const stampOf = async () => (await (await server.get("/api/revalidating")).json()).n
+    const firstStamp = await stampOf()
+    let laterStamp = firstStamp
+    for (let i = 0; i < 20 && laterStamp === firstStamp; i++) {
+      await wait(500)
+      laterStamp = await stampOf()
+    }
+    check(scenario, "27", "next start regenerates a traced static route without request data",
+      kind("/api/revalidating") === "○" && laterStamp !== firstStamp, `${kinds("/api/revalidating")}, ${firstStamp} then ${laterStamp}`)
+    const echo = await (await server.get("/api/header", { headers: { "x-echo": "cc" } })).json()
+    check(scenario, "27", "the dynamic route reads each request's header", echo.echo === "cc", JSON.stringify(echo))
+    const errors = server.serverOutput().split("\n").filter((line) => /error/i.test(line))
+    check(scenario, "27", "the server logs no errors", errors.length === 0, errors.slice(0, 2).join(" | "))
+  } finally {
+    server.stop()
+  }
+}
+
 // ---- main ----
 const wanted = process.argv.slice(2)
 const all = wanted.length === 0 || wanted.includes("all")
@@ -621,6 +681,7 @@ try {
   if (all || wanted.includes("drain")) await drainScenario()
   if (all || wanted.includes("webpack")) await devScenario("webpack", "webpack")
   if (all || wanted.includes("prod")) await prodScenario()
+  if (all || wanted.includes("cache-components")) await cacheComponentsScenario()
 } finally {
   setVersion("v1")
   writeFileSync(pageFile, pageSource)
