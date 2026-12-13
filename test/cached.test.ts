@@ -31,8 +31,8 @@ vi.mock("react", async (importOriginal) => {
 })
 
 afterEach(() => {
-  Runtime.resetAll()
   connections.length = 0
+  return Runtime.resetAll()
 })
 
 const props = { params: Promise.resolve({}), searchParams: Promise.resolve({}) }

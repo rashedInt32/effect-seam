@@ -79,3 +79,21 @@ export const Hidden = App.action(Effect.fn(function*() {
 export const Navigates = App.action(Effect.fn(function*() {
   return yield* Nav.redirect("/")
 }))
+
+// expect: seam: updateTag and refresh need an action
+export const RefreshInRoute = App.route(Effect.as(Seam.refresh, new Response()))
+
+// expect: Property 'analytics' does not exist on type
+export const UndeclaredSlot = App.layout({ slots: ["team"] }, ({ analytics }) => Effect.succeed(analytics))
+
+// expect: 'sMaxAge' does not exist in type 'CacheCommon & { readonly visibility: "private"; }'
+export const PrivateSharedAge = Seam.cacheControl({ visibility: "private", sMaxAge: "1 minute" })
+
+// expect: Type 'number' is not assignable to type 'CacheAge | undefined'
+export const BareNumberAge = Seam.cacheControl({ visibility: "public", maxAge: 60 })
+
+// expect: Property 'visibility' is missing
+export const NoVisibility = Seam.cacheControl({ maxAge: "1 minute" })
+
+// expect: 'noStore' does not exist in type
+export const NoStoreWithAge = Seam.cacheControl({ noStore: true, maxAge: "1 minute" })

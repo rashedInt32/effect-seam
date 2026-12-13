@@ -8,8 +8,8 @@ import { SeamTest } from "../src/testing.ts"
 import { cacheCalls, inRequest } from "./helpers.ts"
 
 afterEach(() => {
-  Runtime.resetAll()
   cacheCalls.length = 0
+  return Runtime.resetAll()
 })
 
 describe("in Next.js", () => {
@@ -81,12 +81,8 @@ describe("Seam.testLayer", () => {
 // Type checks: the compiler enforces where each one may run.
 export const typeChecks = () => {
   const App = Seam.make(Layer.empty)
-  // @ts-expect-error updateTag works only in actions
-  App.route(Effect.as(Seam.updateTag("t"), new Response()))
-  // @ts-expect-error refresh works only in actions
-  App.route(Effect.as(Seam.refresh, new Response()))
-  // @ts-expect-error a page cannot revalidate while it renders
-  App.page(Effect.as(Seam.revalidatePath("/"), null))
+  // updateTag and refresh in a route, and revalidation in a page, fail to compile:
+  // test/type-errors/cases.tsx, UpdateTagInRoute, RefreshInRoute and CacheInPage.
   App.route(Effect.as(Seam.revalidatePath("/"), new Response()))
   App.action(Effect.andThen(Seam.updateTag("t"), Seam.refresh))
 }

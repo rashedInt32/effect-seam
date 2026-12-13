@@ -1,7 +1,10 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { vi } from "vitest"
+import { Effect, Layer, Tracer } from "effect"
 import * as Request from "../src/Request.ts"
+import * as Runtime from "../src/internal/runtime.ts"
 import { snapshot } from "../src/internal/snapshot.ts"
+import { Seam } from "../src/index.ts"
 import { inRequest } from "./helpers.ts"
 
 describe("testLayer", () => {
@@ -18,11 +21,26 @@ describe("testLayer", () => {
 })
 
 describe("live request context", () => {
-  it("reads lazily: nothing touches next/headers until asked", async () => {
-    // Outside a request the mock throws, so building the context must not read it.
-    const snap = snapshot()
-    const context = Request.liveRequestContext(snap, () => Effect.void)
-    expect(context).toBeDefined()
+  // SPEC D4: an eager read would make every seam page dynamic, since headers()
+  // throws during a static prerender. A spy sees any call, sync or async.
+  it("reads lazily: an entry that reads nothing never calls next/headers, with or without a tracer", async () => {
+    const nextHeaders = await import("next/headers")
+    const headers = vi.spyOn(nextHeaders, "headers")
+    const cookies = vi.spyOn(nextHeaders, "cookies")
+    const spans = Layer.succeed(Tracer.Tracer, Tracer.make({ span: (options) => new Tracer.NativeSpan(options) }))
+    for (const layer of [Layer.empty, spans]) {
+      const App = Seam.make(layer, { key: "lazy" })
+      const Page = App.page(Effect.succeed("static"))
+      expect(await Page({ params: Promise.resolve({}), searchParams: Promise.resolve({}) })).toBe("static")
+      await Runtime.resetAll()
+    }
+    expect(headers).not.toHaveBeenCalled()
+    expect(cookies).not.toHaveBeenCalled()
+    const reads = Seam.make(Layer.empty, { key: "reads" }).page(Effect.map(Seam.header("x"), (x) => x ?? "none"))
+    await inRequest({}, () => reads({ params: Promise.resolve({}), searchParams: Promise.resolve({}) }))
+    expect(headers).toHaveBeenCalled()
+    headers.mockRestore()
+    cookies.mockRestore()
   })
 
   it("50 concurrent requests each read their own header through fibers that yield and sleep", async () => {

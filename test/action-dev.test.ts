@@ -7,8 +7,8 @@ import * as Runtime from "../src/internal/runtime.ts"
 import { ActionResult, Seam } from "../src/index.ts"
 
 afterEach(() => {
-  Runtime.resetAll()
   vi.unstubAllEnvs()
+  return Runtime.resetAll()
 })
 
 class Point {
@@ -37,6 +37,16 @@ describe("in dev, an action's return value", () => {
     ["an object with no prototype", Object.assign(Object.create(null), { a: 1 })],
   ])("passes %s", async (_label, value) => {
     expect(await returning(value)()).toEqual(ActionResult.success(value))
+  })
+
+  it("is walked at most 8 levels deep and 2000 values, so a huge result stays cheap", async () => {
+    const fails = (value: unknown) => returning(value)().then(() => "passed", String)
+    const nest = (depth: number): unknown => depth === 0 ? Option.none() : { a: nest(depth - 1) }
+    expect(await fails(nest(8))).toContain("seam: the action returned")
+    expect(await fails(nest(9))).toBe("passed")
+    const wide = (n: number) => [...Array.from({ length: n }, () => ({})), Option.none()]
+    expect(await fails(wide(1998))).toContain("seam: the action returned")
+    expect(await fails(wide(1999))).toBe("passed")
   })
 
   it("is not checked when an output schema encodes it", async () => {

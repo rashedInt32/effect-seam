@@ -408,7 +408,7 @@ const prodScenario = async () => {
     const goodText = await good.text()
     const bad = await server.get("/items/abc")
     check(scenario, "8", "decoded param renders, bad param gives 404",
-      good.status === 200 && goodText.includes("item <!-- -->42") || goodText.includes("item 42") ? bad.status === 404 : false,
+      good.status === 200 && (goodText.includes("item <!-- -->42") || goodText.includes("item 42")) && bad.status === 404,
       `good=${good.status} bad=${bad.status}`)
     check(scenario, "8", "App.fn decodes params for generateMetadata", goodText.includes("<title>Item 42</title>"),
       goodText.match(/<title>[^<]*<\/title>/)?.[0] ?? "no title")

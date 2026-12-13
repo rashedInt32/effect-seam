@@ -56,18 +56,6 @@ describe("Seam.cacheControl (SPEC D25)", () => {
     expect(() => Seam.cacheControl(options)).toThrow(/seam: cacheControl needs visibility "public" or "private", or noStore/)
   })
 
-  it("rejects risky shapes at compile time", () => {
-    // Never called: typecheck runs over this file and checks each line fails to compile.
-    const typeOnly = () => {
-      // @ts-expect-error a private response has no shared-cache age
-      Seam.cacheControl({ visibility: "private", sMaxAge: "1 minute" })
-      // @ts-expect-error a bare number is ambiguous: Effect reads milliseconds, HTTP seconds
-      Seam.cacheControl({ visibility: "public", maxAge: 60 })
-      // @ts-expect-error visibility is required
-      Seam.cacheControl({ maxAge: "1 minute" })
-      // @ts-expect-error no-store stands alone
-      Seam.cacheControl({ noStore: true, maxAge: "1 minute" })
-    }
-    expect(typeOnly).toBeTypeOf("function")
-  })
+  // Risky shapes fail to compile, each with its own message: test/type-errors/cases.tsx,
+  // PrivateSharedAge, BareNumberAge, NoVisibility and NoStoreWithAge.
 })

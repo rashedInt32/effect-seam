@@ -8,8 +8,8 @@ import { SeamTest } from "../src/testing.ts"
 import { afterCallbacks, inRequest } from "./helpers.ts"
 
 afterEach(() => {
-  Runtime.resetAll()
   afterCallbacks.length = 0
+  return Runtime.resetAll()
 })
 
 class Audit extends Context.Service<Audit, { readonly log: Ref.Ref<ReadonlyArray<string>> }>()("test/Audit") {}

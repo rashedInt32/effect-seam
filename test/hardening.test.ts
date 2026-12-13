@@ -55,11 +55,16 @@ describe("issue cap", () => {
   })
 
   // Audit A1: decoding 500k bad items with every issue cost 160 ms and 200 MB per request.
-  it("returns only the first issue for very large input, and stays cheap", async () => {
-    const started = performance.now()
-    const issues = await issuesFor(500_000)
+  // Counting checks, not time, so a busy machine cannot fail it.
+  it("returns only the first issue for very large input, and stops at it", async () => {
+    let checked = 0
+    const Tag = Schema.String.check(Schema.makeFilter(() => (checked++, false)))
+    const App = Seam.make(GreeterLive)
+    const act = App.action({ input: Schema.Struct({ tags: Schema.Array(Tag) }) }, () => Effect.void)
+    const result = await inRequest({}, () => act({ tags: Array.from({ length: 500_000 }, String) }))
+    const issues = ActionResult.isFailure(result) && ActionResult.isInvalidInput(result.error) ? result.error.issues : []
     expect(issues.length).toBe(1)
-    expect(performance.now() - started).toBeLessThan(100)
+    expect(checked).toBe(1)
   })
 })
 

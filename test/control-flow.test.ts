@@ -178,3 +178,18 @@ describe("spans of an entry that navigates", () => {
     expect(exit !== undefined && Exit.isFailure(exit)).toBe(true)
   })
 })
+
+describe("without experimental.authInterrupts", () => {
+  // SPEC D7: routes build their own 403 and 401, so they need no Next.js flag.
+  it("a route's Nav.forbidden and Nav.unauthorized still answer 403 and 401", async () => {
+    const saved = process.env.__NEXT_EXPERIMENTAL_AUTH_INTERRUPTS
+    delete process.env.__NEXT_EXPERIMENTAL_AUTH_INTERRUPTS
+    try {
+      const App = Seam.make(Layer.empty, { key: "no-auth-flag" })
+      expect((await inRequest({}, () => App.route(Nav.forbidden)(new Request("http://x/"), ctx))).status).toBe(403)
+      expect((await inRequest({}, () => App.route(Nav.unauthorized)(new Request("http://x/"), ctx))).status).toBe(401)
+    } finally {
+      process.env.__NEXT_EXPERIMENTAL_AUTH_INTERRUPTS = saved
+    }
+  })
+})

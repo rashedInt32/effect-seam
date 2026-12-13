@@ -149,8 +149,7 @@ const typeChecks = () => {
     expectTypeOf(children).toEqualTypeOf<ReactNode>()
     return Effect.succeed(null)
   })
-  // @ts-expect-error a slot the options don't declare
-  App.layout({ slots: ["team"] }, ({ analytics }) => Effect.succeed(analytics))
+  // A slot the options don't declare is an error: test/type-errors/cases.tsx, UndeclaredSlot.
 
   // Route body and query are typed by their schemas, and undefined when not declared.
   App.route(
