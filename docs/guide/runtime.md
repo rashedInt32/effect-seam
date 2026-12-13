@@ -22,7 +22,7 @@ The layer must be fully provided: `Layer<R, E, never>`.
 - Each edit to a service evaluates your app module again and installs a fresh runtime.
 - New requests use the new runtime.
 - The old one finishes its open requests, then disposes. That runs its finalizers, so workers stop and pools close.
-- A streaming response holds its runtime until the body ends. An edit never cuts a live stream.
+- A streaming response holds its runtime until the body ends. An edit doesn't cut a live stream for 30 seconds. After that the stream ends with an error, so a body that never ends can't keep the old code and its services alive.
 - An event stream from `Seam.sse` never ends, so an edit closes it instead. The browser's `EventSource` reconnects to the new code.
 - A page-only edit keeps the existing runtime.
 - An edit to only the [`App.api`](./http-api) routes module keeps the runtime and builds a fresh API handler.

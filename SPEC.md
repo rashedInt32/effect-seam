@@ -134,7 +134,10 @@ runtime under a live stream. A finalizer that fails during disposal is logged,
 not left as an unhandled rejection. Since the 2026-12-09 review, a
 `text/event-stream` body is the exception: it never ends, so it would hold
 the old runtime and its services forever. A reload closes it once its
-cleanup runs, and `EventSource` reconnects to the new runtime.
+cleanup runs, and `EventSource` reconnects to the new runtime. Since 0.2.1,
+any other body still open 30 seconds after a reload ends with an error, not a
+close, so the client cannot take a cut-short body as complete. Until then a
+body that never ended kept the old runtime and its services alive.
 
 **D2. Navigation is a typed failure.** `Nav.redirect`, `Nav.permanentRedirect`,
 `Nav.notFound`, `Nav.forbidden` and `Nav.unauthorized` fail with a `Navigation`

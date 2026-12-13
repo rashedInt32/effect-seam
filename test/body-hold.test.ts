@@ -226,3 +226,62 @@ describe("a body whose source never finishes cancelling", () => {
     expect(finished).toBe("disposed")
   })
 })
+
+describe("a body that never ends, in dev, after a reload", () => {
+  // It would keep the old runtime and its services alive until the client left.
+  const grace = Runtime.staleBodyGrace.ms
+  afterEach(() => {
+    Runtime.staleBodyGrace.ms = grace
+  })
+
+  class Probe extends Context.Service<Probe, { readonly label: string }>()("test/BodyHoldStaleProbe") {}
+  const setup = (key: string, events: Array<string>) => (label: string) => {
+    const layer = Layer.effect(
+      Probe,
+      Effect.gen(function*() {
+        yield* Effect.addFinalizer(() => Effect.sync(() => events.push(`dispose ${label}`)))
+        return Probe.of({ label })
+      }),
+    )
+    const App = Seam.make(layer, { key })
+    return App.route(Effect.gen(function*() {
+      const probe = yield* Probe
+      const body = yield* Stream.toReadableStreamEffect(
+        Stream.concat(Stream.make(probe.label), Stream.never).pipe(Stream.encodeText),
+      )
+      return new Response(body, { headers: { "content-type": "application/x-ndjson" } })
+    }))
+  }
+
+  it("errors after the grace, so the old runtime is disposed", async () => {
+    Runtime.staleBodyGrace.ms = 20
+    const events: Array<string> = []
+    const make = setup("stale-body", events)
+    const GET = make("a")
+    const response = await inRequest({}, () => GET(new Request("http://x/feed"), context))
+    const reader = response.body!.getReader()
+    await reader.read()
+    make("b")
+    const next = await Promise.race([
+      reader.read().then(() => "ended", (error: Error) => error.message),
+      settle(300).then(() => "still open"),
+    ])
+    expect(next).toMatch(/runtime was replaced/)
+    await vi.waitFor(() => expect(events).toEqual(["dispose a"]))
+  })
+
+  it("keeps serving until the grace passes", async () => {
+    Runtime.staleBodyGrace.ms = 200
+    const events: Array<string> = []
+    const make = setup("stale-body-grace", events)
+    const GET = make("a")
+    const response = await inRequest({}, () => GET(new Request("http://x/feed"), context))
+    const reader = response.body!.getReader()
+    await reader.read()
+    make("b")
+    await settle(50)
+    expect(events).toEqual([])
+    await reader.cancel()
+    await vi.waitFor(() => expect(events).toEqual(["dispose a"]))
+  })
+})

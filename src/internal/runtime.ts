@@ -77,8 +77,12 @@ interface State {
   /** Run when the slot is retired: they end held event streams, which would otherwise never finish. */
   readonly closers: Set<() => void>
   readonly drain: Drain
+  /** Run once a dev reload's `staleBodyGrace` passes: they end held bodies that are not event streams. */
+  readonly stale: Set<() => void>
   /** Set by `retire`: an event stream that a call returns later ends at once. */
   retired: boolean
+  /** Set once `staleBodyGrace` passed after a dev reload: any body a call returns later ends at once. */
+  expired: boolean
   disposed: boolean
   /** Set by `dispose`: calls that start now are refused. */
   closed: boolean
@@ -135,6 +139,19 @@ const retire = (slot: State): void => {
   slot.drain.retire()
 }
 
+/**
+ * How long a dev reload lets the old runtime's held bodies run before it ends
+ * them, so one that never ends cannot keep the old runtime and its services
+ * alive. Tests shorten it.
+ */
+export const staleBodyGrace = { ms: 30_000 }
+
+/** Ends a retired slot's held bodies that are not event streams. */
+const expire = (slot: State): void => {
+  slot.expired = true
+  for (const end of [...slot.stale]) end()
+}
+
 const makeRuntime = (layer: Layer.Layer<unknown, unknown, never>): AnyRuntime => ManagedRuntime.make(layer)
 
 /** Installs a runtime for `key`. Lazy: the layer builds on the first call. */
@@ -154,8 +171,10 @@ export const install = <R, ER>(key: string, layer: Layer.Layer<R, ER, never>, mo
     derived: new Map(),
     cleanups: [],
     closers: new Set(),
+    stale: new Set(),
     drain: makeDrain(() => void disposeSlot(slot)),
     retired: false,
+    expired: false,
     disposed: false,
     closed: false,
     finished,
@@ -172,6 +191,9 @@ export const install = <R, ER>(key: string, layer: Layer.Layer<R, ER, never>, mo
     }
     // An event stream on the old slot ends, and the browser reconnects to the new runtime.
     retire(previous)
+    // Any other body that has not ended once the grace passes ends with an error.
+    const timer = setTimeout(() => expire(previous), staleBodyGrace.ms)
+    void previous.finished.then(() => clearTimeout(timer))
   }
   return opaqueSlot(slot)
 }
@@ -295,7 +317,8 @@ const isEventStream = (response: Response): boolean =>
  *
  * An event stream never ends, so it would hold a retired runtime forever and
  * keep serving its old services. Retiring the slot ends it instead, and
- * `EventSource` reconnects. One returned after that ends at once.
+ * `EventSource` reconnects. One returned after that ends at once. Any other
+ * body still open `staleBodyGrace` after a dev reload ends with an error.
  */
 /** How long a cancelled body's own cleanup may hold the slot. Tests shorten it. */
 export const cancelGrace = { ms: 1_000 }
@@ -340,7 +363,7 @@ export const holdForBody = (
     throw error
   }
   const s = state(slot)
-  const { closers } = s
+  const { closers, stale } = s
   const releaseSlot = s.drain.hold()
   let held = true
   const release = () => {
@@ -348,6 +371,7 @@ export const holdForBody = (
     held = false
     request?.signal.removeEventListener("abort", onAbort)
     closers.delete(closeOnReload)
+    stale.delete(endStale)
     callerRelease?.()
     releaseSlot()
   }
@@ -366,6 +390,12 @@ export const holdForBody = (
     end((controller) => controller.close())
     closers.delete(closeOnReload)
     // Release once the stream's own cleanup ran, so it still sees its services.
+    afterCancel(reader.cancel("seam: the app runtime was replaced"), release)
+  }
+  // An error, not a close, so the client cannot take a cut-short body as complete.
+  const endStale = () => {
+    end((controller) => controller.error(new Error("seam: the app runtime was replaced")))
+    stale.delete(endStale)
     afterCancel(reader.cancel("seam: the app runtime was replaced"), release)
   }
   const body = new ReadableStream<Uint8Array>({
@@ -397,6 +427,10 @@ export const holdForBody = (
   if (isEventStream(response)) {
     if (s.retired) closeOnReload()
     else closers.add(closeOnReload)
+  } else if (s.expired) {
+    endStale()
+  } else {
+    stale.add(endStale)
   }
   return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers })
 }
