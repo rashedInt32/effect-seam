@@ -46,8 +46,8 @@ seam reads the request body to decode it. Use the decoded `body`, not `request.j
 | gets a body over `maxBodySize` | 413 |
 | gets a body that is not JSON or a form, or has no content type | 415 |
 | gets a form posted from another site | 403 |
-| yields `Nav.redirect` | 307 |
-| yields `Nav.permanentRedirect` | 308 |
+| yields `Nav.redirect` | 307, or 303 for a form post |
+| yields `Nav.permanentRedirect` | 308, or 303 for a form post |
 | yields `Nav.notFound` | 404 |
 | yields `Nav.forbidden` | 403 |
 | yields `Nav.unauthorized` | 401 |

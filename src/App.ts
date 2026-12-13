@@ -541,7 +541,7 @@ const pickFields = (value: unknown, fields: Schema.Struct.Fields): Record<string
  */
 const failureResponse = (cause: Cause.Cause<unknown>, request: Request, ran: boolean): Response => {
   const nav = findNavigation(cause)
-  if (nav) return navigationResponse(nav)
+  if (nav) return navigationResponse(nav, request)
   rethrowNextErrors(cause)
   if (!ran) console.error(Cause.pretty(cause))
   if (request.signal.aborted) return new Response(null, { status: 499 })

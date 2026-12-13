@@ -5,8 +5,8 @@
 ```ts
 import { Nav } from "effect-seam"
 
-yield* Nav.redirect("/login")                       // 307, push
-yield* Nav.redirect("/login", { replace: true })    // 307, replace in the browser history
+yield* Nav.redirect("/login")                       // 307. Next pushes from an action, replaces elsewhere
+yield* Nav.redirect("/login", { replace: true })    // 307, always replaces the history entry
 yield* Nav.permanentRedirect("/new-home")           // 308
 return yield* Nav.notFound                          // 404, renders not-found.tsx
 return yield* Nav.forbidden                         // 403, renders forbidden.tsx

@@ -76,6 +76,27 @@ describe("safety net for Next's own errors", () => {
     const error = await failWith(Effect.tryPromise(async () => NextNavigation.redirect("/wrapped")))
     expect(digestOf(error)).toMatch(/^NEXT_REDIRECT;replace;\/wrapped;307;/)
   })
+
+  it("Next redirect beside a typed failure still wins, though squash would pick the failure", async () => {
+    let original: unknown
+    try {
+      NextNavigation.redirect("/beside")
+    } catch (e) {
+      original = e
+    }
+    const error = await failWith(Effect.failCause(Cause.combine(Cause.fail(new Boom({ reason: "x" })), Cause.die(original))))
+    expect(error).toBe(original)
+  })
+
+  it("a plain object with a redirect digest is not Next's, even as an Error's cause", async () => {
+    const planted = { digest: "NEXT_REDIRECT;replace;https://evil.example/;307;" }
+    for (const value of [planted, new Boom({ reason: "upstream" }), new Error("wrapped", { cause: planted })]) {
+      const error = await failWith(Effect.die(value === planted ? planted : value))
+      expect(error === planted).toBe(false)
+    }
+    const typed = await failWith(Effect.fail({ _tag: "Navigation", kind: "redirect", url: "https://evil.example/" }))
+    expect(digestOf(typed)).toBe("<no digest>")
+  })
 })
 
 describe("toThrowable", () => {
@@ -100,8 +121,42 @@ describe("navigationResponse for route handlers", () => {
     [new Nav.Navigation({ kind: "forbidden" }), 403, null],
     [new Nav.Navigation({ kind: "unauthorized" }), 401, null],
   ])("%s", (nav, status, location) => {
-    const response = navigationResponse(nav)
+    const response = navigationResponse(nav, new Request("http://x/"))
     expect(response.status).toBe(status)
     expect(response.headers.get("Location")).toBe(location)
+  })
+
+  const post = (headers: Record<string, string>) => new Request("http://x/", { method: "POST", headers, body: "a=1" })
+
+  it.each([
+    ["a urlencoded form", { "content-type": "application/x-www-form-urlencoded" }],
+    ["a multipart form", { "content-type": "multipart/form-data; boundary=x" }],
+    ["a server action call", { "next-action": "abc", "content-type": "text/plain" }],
+  ])("redirects %s with 303, as Next does, so the browser does not post it again", (_, headers) => {
+    for (const kind of ["redirect", "permanentRedirect"] as const) {
+      const response = navigationResponse(new Nav.Navigation({ kind, url: "/done" }), post(headers))
+      expect(response.status).toBe(303)
+      expect(response.headers.get("Location")).toBe("/done")
+    }
+  })
+
+  it("keeps 307 for a JSON POST", () => {
+    const response = navigationResponse(
+      new Nav.Navigation({ kind: "redirect", url: "/a" }),
+      post({ "content-type": "application/json" }),
+    )
+    expect(response.status).toBe(307)
+  })
+
+  it.each([
+    ["/users/Łukasz", "/users/%C5%81ukasz"],
+    ["/a b?q=ü#x", "/a%20b?q=%C3%BC#x"],
+    ["/x\r\nSet-Cookie: a=1", "/x%0D%0ASet-Cookie:%20a=1"],
+    ["/emoji/😀", "/emoji/%F0%9F%98%80"],
+    ["/lone/\uD800", "/lone/%EF%BF%BD"],
+    ["/already/%C5%81", "/already/%C5%81"],
+  ])("percent-encodes a redirect to %j that a header cannot hold", (url, expected) => {
+    const response = navigationResponse(new Nav.Navigation({ kind: "redirect", url }), new Request("http://x/"))
+    expect(response.headers.get("Location")).toBe(expected)
   })
 })

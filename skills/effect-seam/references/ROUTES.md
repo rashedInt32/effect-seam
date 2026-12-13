@@ -53,6 +53,7 @@ export const GET = App.route(
 
 - A returned `Response` as is.
 - `Nav.redirect` gives 307, `Nav.permanentRedirect` 308, `Nav.notFound` 404, `Nav.forbidden` 403, `Nav.unauthorized` 401.
+- A redirect answers a form post with 303 instead, as Next does, so the browser does not post the form again.
 - Any other failure or defect: 500 with no detail. seam logs the full cause on the server.
 - A client that disconnects interrupts the Effect, and the status is 499.
 

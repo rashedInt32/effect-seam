@@ -2,7 +2,7 @@
  * Spans, log annotations and failure reporting for each entry point. See
  * SPEC D14.
  */
-import { Cause, Effect, References, Tracer } from "effect"
+import { Cause, Effect, Exit, References, Tracer } from "effect"
 import { type Entry, ErrorReporter } from "../ErrorReporter.ts"
 import { hintMissingService, isControlFlow } from "./exit.ts"
 
@@ -86,7 +86,14 @@ export const observe = (entry: Entry, options: ObserveOptions) =>
   return whenTracing((tracing) => {
     if (!tracing) return observed
     const { name, ...spanOptions } = typeof options.span === "string" ? { name: options.span } : options.span()
+    // A navigation or a client that left is how a request ends, not a fault,
+    // so its span ends without an error. The exit passes out unchanged.
+    const ended: Effect.Effect<Exit.Exit<A, E>, E, R> = Effect.flatMap(
+      Effect.exit(observed),
+      (exit) => Exit.isFailure(exit) && !isQuiet(exit.cause) ? Effect.failCause(exit.cause) : Effect.succeed(exit),
+    )
     // No stack capture: it costs microseconds per request, and the span is seam's own frame anyway.
-    return Effect.withSpan(name, spanOptions, { captureStackTrace: false })(observed)
+    const spanned = Effect.withSpan(name, spanOptions, { captureStackTrace: false })(ended)
+    return Effect.flatMap(spanned, (exit): Effect.Effect<A, E> => exit)
   })
 }

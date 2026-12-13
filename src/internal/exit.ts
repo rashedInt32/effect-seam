@@ -46,13 +46,37 @@ export const findNavigation = (cause: Cause.Cause<unknown>): Navigation | undefi
  */
 export const navigate = (nav: Navigation): never => host().navigate(nav)
 
+/**
+ * True for a request Next treats as a possible server action: a POST with
+ * Next's action header, or a urlencoded or multipart body. Next answers a
+ * redirect from a route with 303 for these, so the browser follows it with a
+ * GET instead of posting the form again. Mirrors `getIsPossibleServerAction`.
+ */
+const isFormPost = (request: Request): boolean => {
+  if (request.method !== "POST") return false
+  if (request.headers.has("next-action")) return true
+  const type = request.headers.get("content-type")
+  return type === "application/x-www-form-urlencoded" || type?.startsWith("multipart/form-data") === true
+}
+
+/**
+ * A redirect target a `Location` header can hold. A header takes only
+ * printable ASCII, so anything else, such as `/users/Łukasz` or a stray
+ * newline, is percent-encoded as a browser would encode it.
+ */
+const location = (url: string): string =>
+  url.replace(LONE_SURROGATE, "\uFFFD").replace(/[^\x21-\x7e]+/g, encodeURI)
+
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g
+
 /** The HTTP response for a navigation inside a route handler. No Next.js flags needed. */
-export const navigationResponse = (nav: Navigation): Response => {
+export const navigationResponse = (nav: Navigation, request: Request): Response => {
   switch (nav.kind) {
     case "redirect":
-      return new Response(null, { status: 307, headers: { Location: nav.url ?? "/" } })
-    case "permanentRedirect":
-      return new Response(null, { status: 308, headers: { Location: nav.url ?? "/" } })
+    case "permanentRedirect": {
+      const status = isFormPost(request) ? 303 : nav.kind === "redirect" ? 307 : 308
+      return new Response(null, { status, headers: { Location: location(nav.url ?? "/") } })
+    }
     case "notFound":
       return new Response("Not Found", { status: 404 })
     case "forbidden":
@@ -67,14 +91,30 @@ const MAX_CAUSE_DEPTH = 8
 /**
  * Rethrows a Next.js control-flow error, itself or inside the `cause` chain
  * of a wrapper error such as `tryPromise`'s. Covers redirects, notFound,
- * dynamic usage bailouts and postpones.
+ * dynamic usage bailouts, prerender interrupts, and the bailout that
+ * `dynamic = "error"` throws, which `unstable_rethrow` leaves out.
+ *
+ * Only `Error` instances count, at every step. Next throws nothing else, and
+ * a plain object with a `digest`, such as parsed JSON an upstream service sent
+ * back as a `cause`, must never become a redirect. `unstable_rethrow` walks
+ * into such a `cause` itself, so each step asks it about that one value only.
  */
 const rethrowNextError = (value: unknown): void => {
   let current: unknown = value
-  for (let depth = 0; depth < MAX_CAUSE_DEPTH && current != null; depth++) {
-    rethrowNext(current)
-    current = typeof current === "object" && "cause" in current ? current.cause : undefined
+  for (let depth = 0; depth < MAX_CAUSE_DEPTH && current instanceof Error; depth++) {
+    if (isNextError(current)) throw current
+    current = current.cause
   }
+}
+
+const isNextError = (error: Error): boolean => {
+  if ((error as { readonly code?: unknown }).code === "NEXT_STATIC_GEN_BAILOUT") return true
+  try {
+    rethrowNext(error)
+  } catch (thrown) {
+    return thrown === error
+  }
+  return false
 }
 
 /** Rethrows the first Next.js control-flow error found anywhere in the cause. */

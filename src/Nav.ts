@@ -37,21 +37,25 @@ export class Navigation extends Schema.TaggedError<Navigation>()("Navigation", {
 
 /**
  * Checks whether a value is a seam `Navigation` failure. Matches by `_tag`, so
- * it works across module copies.
+ * it works across module copies. Only an `Error` matches, so a plain object
+ * shaped like one, such as parsed JSON, never navigates.
  *
  * @since 0.1.0
  */
 export const isNavigation = (u: unknown): u is Navigation =>
-  Predicate.hasProperty(u, "_tag") && u._tag === "Navigation" && Predicate.hasProperty(u, "kind")
+  u instanceof Error && Predicate.hasProperty(u, "_tag") && u._tag === "Navigation" && Predicate.hasProperty(u, "kind")
 
 const redirectTo = (kind: "redirect" | "permanentRedirect") =>
 (url: string, options?: { readonly replace?: boolean }): Effect.Effect<never, Navigation> =>
   Effect.fail(new Navigation(options?.replace === undefined ? { kind, url } : { kind, url, replace: options.replace }))
 
 /**
- * Redirects with a 307 from pages, layouts and route handlers. In a server
- * action the client navigates. Pass `{ replace: true }` to replace the history
- * entry instead of pushing.
+ * Redirects with a 307 from pages, layouts and route handlers. A route handler
+ * answers a form post with 303 instead, as Next does, so the browser does not
+ * post the form again. In a server action the client navigates.
+ *
+ * Next picks the history entry: a push from a server action, a replace
+ * elsewhere. Pass `{ replace: true }` or `{ replace: false }` to choose.
  *
  * @since 0.1.0
  */
@@ -73,7 +77,8 @@ export const notFound: Effect.Effect<never, Navigation> = Effect.failSync(() => 
 
 /**
  * Renders the closest `forbidden.tsx`, or answers 403 from a route handler.
- * Pages need `experimental.authInterrupts: true` in `next.config`.
+ * Everything but route handlers needs `experimental.authInterrupts: true` in
+ * `next.config`: pages, layouts, components, actions and guards.
  *
  * @since 0.1.0
  */
@@ -81,7 +86,8 @@ export const forbidden: Effect.Effect<never, Navigation> = Effect.failSync(() =>
 
 /**
  * Renders the closest `unauthorized.tsx`, or answers 401 from a route handler.
- * Pages need `experimental.authInterrupts: true` in `next.config`.
+ * Everything but route handlers needs `experimental.authInterrupts: true` in
+ * `next.config`: pages, layouts, components, actions and guards.
  *
  * @since 0.1.0
  */
