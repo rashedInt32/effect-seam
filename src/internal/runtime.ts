@@ -360,7 +360,11 @@ export const holdForBody = (
     reader = response.body.getReader()
   } catch (error) {
     callerRelease?.()
-    throw error
+    throw new Error(
+      "seam: the route returned a Response whose body was already read or locked. A body can be sent once, " +
+        "so build the Response inside the Effect on each call, with Effect.sync(() => new Response(...)), not Effect.succeed.",
+      { cause: error },
+    )
   }
   const s = state(slot)
   const { closers, stale } = s

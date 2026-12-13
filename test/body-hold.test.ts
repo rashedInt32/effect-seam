@@ -285,3 +285,17 @@ describe("a body that never ends, in dev, after a reload", () => {
     await vi.waitFor(() => expect(events).toEqual(["dispose a"]))
   })
 })
+
+describe("a route that returns one Response object on every call", () => {
+  it("says what went wrong when the second call reuses its body", async () => {
+    vi.stubEnv("NODE_ENV", "production")
+    const App = Seam.make(Layer.empty, { key: "shared-response" })
+    // Built once, when the module loads. A Response's body can be sent once.
+    const GET = App.route(Effect.succeed(new Response("hi")))
+    const first = await inRequest({}, () => GET(new Request("http://x/"), context))
+    expect(await first.text()).toBe("hi")
+    await expect(inRequest({}, () => GET(new Request("http://x/"), context))).rejects.toThrow(
+      /already read or locked.*Effect\.sync/,
+    )
+  })
+})
