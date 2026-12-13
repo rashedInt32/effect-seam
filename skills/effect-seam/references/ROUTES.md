@@ -145,3 +145,5 @@ const countJobs = Effect.gen(function*() {
 ```
 
 The API prefix equals the folder path of the catch-all route. `app/api/[...path]/route.ts` serves `/api/*`, so the `HttpApi` uses `.prefix("/api")`. More specific route folders, such as `app/api/jobs/stream/route.ts`, still win over the catch-all.
+
+A body over 1 MiB answers 413, as in `App.route`. Raise it by providing `HttpIncomingMessage.MaxBodySize` from `effect/http` in the routes layer or the app layer: `Layer.succeed(HttpIncomingMessage.MaxBodySize, ByteSize.megabytes(8))`.

@@ -4,7 +4,8 @@
  * The routes layer is provided with the runtime's already-built context, so
  * app services are never built twice. The context is merged into the
  * handler's, so the app's tracer and logger see each request. Each `App.api` call is one mount, with
- * one web handler cached per runtime and disposed with the slot.
+ * one web handler cached per runtime and disposed with the slot. Bodies stop
+ * at 1 MiB, as in `App.route`, unless a layer provides `MaxBodySize`.
  *
  * In dev, an edit to the routes module evaluates `App.api` again without
  * replacing the runtime. Next sends each route to one route module, so a newer
@@ -14,8 +15,9 @@
  * `/v1/jobs/1` and `/v1/jobs/2` share the key `/v1/[...path]`. Production
  * never re-evaluates a module, so it skips this.
  */
-import { Effect, Layer } from "effect"
-import { HttpRouter, HttpServer } from "effect/http"
+import { ByteSize, Cause, Effect, Layer } from "effect"
+import { HttpIncomingMessage, HttpRouter, HttpServer, HttpServerResponse } from "effect/http"
+import { DEFAULT_MAX_BODY_SIZE } from "./body.ts"
 import { hintMissingService } from "./exit.ts"
 import { isQuiet, report } from "./observe.ts"
 import type { Method, NextRouteContext, RouteExport } from "./exports.ts"
@@ -100,6 +102,27 @@ const claim = (slot: Runtime.Slot, runtime: Runtime.AnyRuntime, mount: Mount, ro
   owners.set(route, mount)
 }
 
+/**
+ * Reports what the server answered with a 500. Once the server has sent its
+ * response, the cause it fails with holds that response as a defect, beside
+ * the reasons. A response under 500 is the API working: a 404 for a path it
+ * does not serve, a 400 for a payload its schema rejects. A 499 or 503 is an
+ * interrupt. None of those is a fault. A 500 is logged at Error, as a route's
+ * is, and reported.
+ */
+const reportFault = (cause: Cause.Cause<unknown>, key: string): Effect.Effect<void> => {
+  let status = 500
+  const reasons = cause.reasons.filter((reason) => {
+    if (!Cause.isDieReason(reason) || !HttpServerResponse.isHttpServerResponse(reason.defect)) return true
+    status = reason.defect.status
+    return false
+  })
+  const fault = Cause.fromReasons(reasons)
+  if (status < 500 || reasons.length === 0 || isQuiet(fault)) return Effect.void
+  hintMissingService(fault, key)
+  return report("api", fault, true)
+}
+
 export const mountApi = <E, RA>(
   key: string,
   routes: Layer.Layer<never, E, RA>,
@@ -114,17 +137,15 @@ export const mountApi = <E, RA>(
       const app = (routes as Layer.Layer<never, unknown, HttpRouter.HttpRouter>).pipe(
         Layer.provide(HttpServer.layerServices),
         Layer.provideMerge(Layer.succeedContext(context)),
+        // The same cap as App.route. A routes layer that provides its own MaxBodySize wins.
+        Layer.provideMerge(Layer.succeed(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(DEFAULT_MAX_BODY_SIZE))),
       )
       const handler = HttpRouter.toWebHandler(app, {
-        // HttpApi turns declared errors into responses, so what reaches here
-        // is a defect or an undeclared failure. The server's own logger logs
-        // it, so this only reports it, as D14 asks of every entry point.
-        middleware: (effect) =>
-          Effect.onError(effect, (cause) => {
-            if (isQuiet(cause)) return Effect.void
-            hintMissingService(cause, key)
-            return report("api", cause, false)
-          }),
+        // A fork of the runtime's MemoMap: a routes layer that provides an app
+        // layer again reuses the one the runtime built, while the router and
+        // whatever else this mount builds stay its own.
+        memoMap: Layer.forkMemoMapUnsafe(runtime.memoMap),
+        middleware: (effect) => Effect.onError(effect, (cause) => reportFault(cause, key)),
       })
       // A layer that fails to build must not stay cached: dispose it and
       // reject, so this mount is forgotten and the next request rebuilds.
@@ -138,11 +159,12 @@ export const mountApi = <E, RA>(
     })
     let cancelCleanup = () => {}
     let disposing: Promise<void> | undefined
-    // Runs once, from retirement or from the slot's own disposal, whichever comes first.
+    // Runs once, from retirement or from the slot's own disposal, whichever comes
+    // first. A finalizer that fails is logged, never an unhandled rejection.
     const dispose = (): Promise<void> =>
       (disposing ??= built.then((handler) => {
         cancelCleanup()
-        return handler.dispose()
+        return handler.dispose().catch((error: unknown) => console.error("seam: disposing an App.api mount failed", error))
       }, () => undefined))
     const web = built.then((handler): WebHandler => (request) => handler.handler(request))
     const mounted: Mounted = { web, drain: Runtime.makeDrain(() => void dispose()) }

@@ -168,7 +168,10 @@ access log. The handler is rebuilt when the runtime is replaced and disposed
 with it. In dev, a newer `App.api` mount that serves a route an older mount
 served has replaced it, so the older handler is disposed once its requests
 finish. A route is the request path with its param values swapped for their
-names. seam builds no router of its own.
+names. seam builds no router of its own. The handler builds with a fork of the
+runtime's MemoMap, so an app layer the routes layer provides again is the one
+the runtime built. Bodies stop at 1 MiB, as in `App.route`, unless the routes or
+app layer provides `HttpIncomingMessage.MaxBodySize`. Only a 500 is reported.
 
 **D6. No class identity across module copies.** Route handler code can run on a
 runtime built by the page copy. Service lookup by string key worked across copies

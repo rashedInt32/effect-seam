@@ -27,7 +27,9 @@ The handlers live in a second file, on your app's services:
 - **It takes any routes layer.** `App.api` accepts an `HttpApi` layer, or any `HttpRouter` routes layer.
 - **Handlers get app services.** They read the request through Effect's `HttpServerRequest`, not `Seam.header`.
 - **Your tracer and logger see each request.** A tracer or logger in your app layer gets the server's request span and its access log.
-- **Defects reach your error reporter.** `HttpApi` turns declared errors into responses. A defect or an undeclared failure answers 500 and goes to `Seam.ErrorReporter` as entry `"api"`.
+- **Bodies stop at 1 MiB.** A bigger body answers 413, the same default as `App.route`. Raise it with Effect's `HttpIncomingMessage.MaxBodySize`, provided in your routes layer or app layer.
+- **Your app layers are built once.** A routes layer that provides an app layer again, such as `Layer.provide(JobsLive)`, gets the one the runtime already built.
+- **Defects reach your error reporter.** `HttpApi` turns declared errors into responses. A defect or an undeclared failure answers 500, is logged at Error, and goes to `Seam.ErrorReporter` as entry `"api"`. A 404, a payload the schema rejects, and a client that left are not reported.
 
 ## Calling it from a client component
 
