@@ -52,6 +52,10 @@ A plain `<form action={action}>` drops the result. In dev, seam warns `seam: a p
 
 Two `Seam.make` calls share that key, so they share one runtime. The types check each app's layer, so they can't see this. Give each app its own key. See [Several apps](../guide/runtime#several-apps-in-one-process).
 
+### seam fails to load in a test run with the `react-server` condition
+
+Under that condition seam imports `next/navigation` and the like without `.js`, as Next.js's server bundles need. Plain Node and Vitest can't resolve that form, because Next.js has no `exports` map. Run your tests without the condition. `SeamTest` doesn't need it.
+
 ### My in-memory data reset in dev
 
 Each edit to a service installs a fresh runtime, and the first request in each module graph does too. Keep data you care about outside the process. See [Lifecycle](../guide/runtime#lifecycle).

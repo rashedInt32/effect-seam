@@ -24,7 +24,7 @@ Provide them the same way, with the real layer or a test one:
 
 ## The entry points themselves
 
-`effect-seam/testing` calls your exports in a unit test, with no Next.js server:
+`effect-seam/testing` calls your exports in a unit test, with no Next.js server. Run it without the `react-server` resolve condition, which plain Node can't load seam under. See [Gotchas](../reference/faq).
 
 <<< @/snippets/testing/job-page.test.ts
 

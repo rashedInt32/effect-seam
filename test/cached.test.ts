@@ -8,23 +8,37 @@ import { Seam } from "../src/index.ts"
 import { SeamTest } from "../src/testing.ts"
 import { connections, inRequest } from "./helpers.ts"
 
-// React's server cache, scoped like the real one: one memo per request,
-// and no memo outside a request.
+// React's server cache, scoped like the real one: one memo per request, and
+// no memo outside a request. Arguments key a tree of Maps, as React's do, so
+// primitives match by value and objects by identity.
 vi.mock("react", async (importOriginal) => {
   const react = await importOriginal<typeof import("react")>()
   const { requestStore } = await import("./helpers.ts")
   return {
     ...react,
     cache: <A extends Array<unknown>, R>(fn: (...args: A) => R) => {
-      const perRequest = new WeakMap<object, Map<string, R>>()
+      interface Node {
+        readonly children: Map<unknown, Node>
+        hit: boolean
+        value?: R
+      }
+      const node = (): Node => ({ children: new Map(), hit: false })
+      const perRequest = new WeakMap<object, Node>()
       return (...args: A): R => {
         const store = requestStore.getStore()
         if (store === undefined) return fn(...args)
-        const memo = perRequest.get(store) ?? new Map<string, R>()
-        perRequest.set(store, memo)
-        const key = JSON.stringify(args)
-        if (!memo.has(key)) memo.set(key, fn(...args))
-        return memo.get(key)!
+        let at = perRequest.get(store) ?? node()
+        perRequest.set(store, at)
+        for (const arg of args) {
+          const next = at.children.get(arg) ?? node()
+          at.children.set(arg, next)
+          at = next
+        }
+        if (!at.hit) {
+          at.value = fn(...args)
+          at.hit = true
+        }
+        return at.value!
       }
     },
   }
@@ -115,6 +129,16 @@ describe("Seam.cached", () => {
     const after = (n: number) => Effect.repeat(Effect.yieldNow, { times: n }).pipe(Effect.andThen(load(1)))
     await Promise.all([inRequest({}, () => App.run(after(3))), inRequest({}, () => App.run(after(3)))])
     expect(runs).toEqual([1, 1])
+  })
+
+  it("matches primitives by value and objects by identity, as React does", async () => {
+    const runs: Array<string> = []
+    const load = Seam.cached((filter: { readonly status: string }) => Effect.sync(() => void runs.push(filter.status)))
+    const App = Seam.make(Layer.empty)
+    const same = { status: "open" }
+    await inRequest({}, () =>
+      App.run(Effect.all([load(same), load(same), load({ status: "open" })], { concurrency: "unbounded" })))
+    expect(runs).toEqual(["open", "open"])
   })
 
   it("runs every call outside a React render", async () => {

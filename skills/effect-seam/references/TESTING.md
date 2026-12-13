@@ -34,7 +34,7 @@ Provide the app's services the same way, with the real layer or a test one. Vite
 
 ## The entry points themselves
 
-`effect-seam/testing` calls a page, layout, action or route export in a unit test, with a fake request and no Next.js server:
+`effect-seam/testing` calls a page, layout, action or route export in a unit test, with a fake request and no Next.js server. Don't set the `react-server` resolve condition in Vitest: under it seam imports `next/*` without `.js`, which Node can't resolve.
 
 ```ts
 // app/jobs/[id]/page.test.ts
