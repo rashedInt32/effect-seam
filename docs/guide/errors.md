@@ -28,7 +28,7 @@ export default { experimental: { authInterrupts: true } }
 | --- | --- | --- | --- |
 | `Nav.*` | Next.js navigates | the browser navigates | 307, 308, 404, 403 or 401 |
 | listed in the action's `errors` | n/a | `{ _tag: "Failure", error }` | n/a |
-| input fails its schema | `params`: 404 | `InvalidInput` failure | `params`: 404 |
+| input fails its schema | `params` or `searchParams`: 404 | `InvalidInput` failure | `params`: 404. Query or body: 400. Body too large 413, wrong type 415, cross-site form 403 |
 | any other failure, or a defect | thrown to `error.tsx` | a defect only: thrown to the error boundary | 500, cause logged |
 
 An action's other failures don't compile. List them in `errors`, or hide them with `Effect.orDie`.

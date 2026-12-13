@@ -36,6 +36,6 @@ Apps that mix Effect and Next.js tend to need the same wiring code. seam takes c
 
 - It is not a router. Next.js still owns files, routing, caching and rendering.
 - It is not a framework. Services, layers and schemas are plain Effect.
-- It does not touch the browser, except for a small client entry for action results.
+- It does not touch the browser, except for a small client entry for action results, form helpers and server-sent events.
 
 Ready? Go to [Getting started](./getting-started).

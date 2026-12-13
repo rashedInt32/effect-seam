@@ -33,7 +33,7 @@ I wanted to write that wiring once, so I wrote seam. It owns the runtime, provid
 npm install effect-seam effect next react react-dom
 ```
 
-Peers: `effect` 4.2 or later, `next` 16.5 or later, `react` 19.2 or later.
+Peers: `effect` 4.2 or a later 4.x, `next` 16.5 or a later 16.x, `react` 19.2 or a later 19.x.
 
 ## Quick start
 
@@ -154,7 +154,7 @@ What changed:
 - A full queue is a 503 with a typed body, not unbounded growth.
 - The page submits through a typed action and reads updates from a server-sent event stream on the same services.
 
-The full port is in `e2e/fixture`, with checks for every path.
+The full port is in [`e2e/fixture`](https://github.com/rashedInt32/effect-seam/tree/main/e2e/fixture) on GitHub, with checks for every path.
 
 ## What seam handles
 
@@ -163,7 +163,7 @@ The full port is in `e2e/fixture`, with checks for every path.
 - **One load per render.** `Seam.cached` shares a lookup between a page, its layout and `generateMetadata`, like React's `cache`.
 - **Work after the response.** `yield* Seam.after(effect)` runs analytics or audit logging once the response is sent, on the same services. Its failures are logged and reported, never shown.
 - **Cache invalidation.** `Seam.revalidatePath` and `Seam.revalidateTag` work in actions and routes. `Seam.updateTag` and `Seam.refresh` work in actions only. The compiler enforces both.
-- **Decoded input.** `params` and `searchParams` on pages, `input` on actions, `body` and `searchParams` on routes. A bad URL is a 404. Bad action input returns `InvalidInput` with every issue and its field path. A bad route body or query answers 400 with the same `InvalidInput`.
+- **Decoded input.** `params` and `searchParams` on pages, `input` on actions, `body` and `searchParams` on routes. A bad URL is a 404. Bad action input returns `InvalidInput` with up to 100 issues and their field paths. A bad route body or query answers 400 with the same `InvalidInput`.
 - **Typed action results.** Declared errors reach the browser as typed values. An undeclared error doesn't compile: list it, or hide it with `Effect.orDie`. Defects stay hidden behind Next's digest.
 - **Type errors that name the mistake.** A missing service, a cookie write in a page or an unlisted action error ends in one line that says so, such as `seam: the app layer does not provide`.
 - **Navigation as values.** `yield* Nav.redirect(url)`, `Nav.notFound`, `Nav.forbidden`, `Nav.unauthorized`. Finalizers run before Next.js navigates, and Next's own `redirect()` still works inside `Effect.tryPromise`.

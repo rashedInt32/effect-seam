@@ -14,7 +14,7 @@ A page with no options takes the handler alone:
 
 <<< @/snippets/pages/jobs-page.tsx
 
-With no options, `params` is the raw record from Next.js and `searchParams` is `undefined`.
+With no options, `params` and `searchParams` are both `undefined`, and seam never awaits them.
 
 ## Params and search params
 

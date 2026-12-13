@@ -32,7 +32,7 @@ Input from the outside world goes through a `Schema` before your code sees it.
 - Page and route `params` decode from their string form. A bad value is a 404.
 - Page `searchParams` decode the same way.
 - Route `searchParams` and `body` decode too. A bad value answers 400 with `InvalidInput`.
-- Action `input` decodes from data or `FormData`. A bad value returns `InvalidInput` with every issue and its field path.
+- Action `input` decodes from data or `FormData`. A bad value returns `InvalidInput` with up to 100 issues and their field paths, or only the first for input of more than 1,000 values.
 
 Your handler gets typed values only. It never casts.
 

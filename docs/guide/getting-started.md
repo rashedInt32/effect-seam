@@ -11,9 +11,9 @@ npm install effect-seam effect
 You need:
 
 - Node.js 20.9 or later
-- `effect` 4.2 or later
-- `next` 16.5 or later, with the App Router
-- `react` 19.2 or later
+- `effect` 4.2 or a later 4.x
+- `next` 16.5 or a later 16.x, with the App Router
+- `react` 19.2 or a later 19.x
 
 ## 2. Write a service
 

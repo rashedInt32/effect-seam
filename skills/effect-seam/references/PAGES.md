@@ -18,7 +18,7 @@ export default App.page(
 )
 ```
 
-With no options, pass the handler alone. `params` is then the raw record from Next.js and `searchParams` is `undefined`.
+With no options, pass the handler alone. `params` and `searchParams` are then both `undefined`, and seam never awaits them.
 
 ```tsx
 export default App.page(Effect.gen(function*() {
@@ -86,7 +86,7 @@ export default SignedIn.page(Effect.fn("AccountPage")(function*() {
 - A guard fails only with a `Nav` navigation: `Nav.redirect("/login")` for pages and actions, `Nav.unauthorized` for routes. Catch any other error, or hide it with `Effect.orDie`. Anything else is a `seam:` type error.
 - It runs before params, the query, a route body or action input are read, and a guard that dies stops the handler.
 - `SignedIn.with(check)` chains a second guard, such as an admin check, that can read `CurrentUser`.
-- Export every page, action and route of a signed-in section from the guarded app. One exported from `App` has no guard, and the types can't tell.
+- Export every page, layout, action, route and `generateMetadata` of a signed-in section from the guarded app: `SignedIn.fn(...)`, not `App.fn(...)`. Next can render metadata before the page, so an unguarded one can leak a private title. One exported from `App` has no guard, and the types can't tell.
 - A guard checks who is calling. The handler still checks that the user may touch the record it asked for.
 - A guarded app has no `api`. An `HttpApi` uses its own middleware.
 - A guarded app has no `dispose`. It shares the base app's runtime, so dispose the base app.

@@ -184,10 +184,11 @@ by `_tag` only.
 |---|---|---|---|
 | page, layout, `App.run`, `App.fn` | Next navigates | n/a | original error thrown to `error.tsx` |
 | action | Next navigates | returned as `Failure` | rethrown, digest only in production |
-| route | Next navigates | n/a | plain 500, cause logged |
+| route | seam answers 307, 308, 404, 403 or 401 itself, 303 for a form post | n/a | plain 500, cause logged |
 
-**D8. Package shape.** `seam` is the server entry. `seam/client` holds
-client-safe `ActionResult` helpers and types and never imports `next/headers`.
+**D8. Package shape.** `effect-seam` is the server entry. `effect-seam/client`
+holds client-safe `ActionResult`, `Form` and `Sse` and never imports
+`next/headers`. `effect-seam/testing` holds `SeamTest`.
 `seam/testing`, added in V1.1, holds `SeamTest` for unit tests (D15). ESM only.
 Effect, Next and React are peers. There are no runtime dependencies.
 
@@ -503,17 +504,22 @@ Smoke:      npm run test:pack        # npm pack, install the tarball into a clea
 
 ```
 src/
-  index.ts         server entry: Seam, Nav, ActionResult, types
-  client.ts        client entry: ActionResult helpers and types only
-  Runtime.ts       D1 slot, drain, production pinning
-  Exit.ts          D2 + D7: Exit to Next behavior, digest safety net
+  index.ts         server entry: Seam, Nav, ActionResult, Form, types
+  client.ts        client entry: ActionResult, Form, Sse
+  testing.ts       test entry: SeamTest
+  Seam.ts          Seam.make and the Seam namespace
+  App.ts           page, layout, component, fn, run, action, route, api, with, dispose
   Nav.ts           Navigation error and constructors
-  RequestContext.ts D4 lazy headers and cookies, CookieWriter, testLayer
-  Page.ts          page, layout, fn, run
-  Action.ts        call shapes, input decoding, result encoding
-  Route.ts         single route handler
-  Api.ts           HttpApi mount
+  Request.ts       D4 lazy headers and cookies, CookieWriter, testLayer
   ActionResult.ts  result type and client helpers
+  Form.ts, Sse.ts, After.ts, Cache.ts, Cached.ts, CacheControl.ts,
+  ErrorReporter.ts, PrerenderClock.ts, SeamTest.ts
+  internal/
+    runtime.ts     D1 slot, drain, production pinning, dispose
+    exit.ts        D2 + D7: Exit to Next behavior, digest safety net
+    api.ts         D5 HttpApi mount
+    host.ts        the only module that imports Next
+    body.ts, decode.ts, observe.ts, sendable.ts, sse.ts, snapshot.ts, testStore.ts
 test/              unit tests, no Next process
 e2e/
   fixture/         Next 16 app on seam, ports the next-effect job pipeline

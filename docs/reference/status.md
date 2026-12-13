@@ -2,9 +2,23 @@
 
 ## Version
 
-seam 0.1, with the 0.2 features on top.
+seam 0.2.0, the first release on npm.
 
-## New since 0.1
+## Since 0.2.0, not yet released
+
+These come from an audit on 2026-12-13.
+
+- **`App.dispose({ timeout })`** stops waiting once the timeout passes. Work still open is interrupted, then the finalizers run. In dev it also waits for runtimes earlier edits left draining.
+- **`App.api` caps bodies at 1 MiB**, like `App.route`. Raise it with `HttpIncomingMessage.MaxBodySize` in your routes or app layer. It reports only 500s, logs them at Error, and reuses the app layers your routes layer provides again instead of building a copy.
+- **A route redirect answers a form post with 303**, as Next.js does, so the browser doesn't post the form again. A redirect URL with characters a header can't hold is percent-encoded.
+- **Only real errors count as Next.js control flow.** A plain object with a Next.js `digest`, such as JSON from an upstream service, is no longer treated as a redirect. The bailout `dynamic = "error"` throws now reaches Next.js, so the build fails as it should.
+- **Hostile input stays cheap.** A body that ends early is a 400, not a reported 500. A form field name nested more than 32 levels deep is refused before decoding. A query with many keys is read in one pass.
+- **Response bodies.** A HEAD request to a `Seam.sse` route no longer leaves its subscription open. A client that leaves ends the stream before the runtime's finalizers run.
+- **Spans.** A redirect or a 404 ends its span without an error.
+- **`SeamTest`.** `SeamTest.route` passes its `headers` to the handler's request. `Seam.after` work keeps Next's limits: no cookie writes or `refresh`, and no request reads after a page.
+- **Types.** Options take an explicit `undefined`. `Seam.RouteOptions`, `Seam.ApiProvided` and `Seam.DisposeOptions` are exported. `App.fn` with a `params` schema works as `generateStaticParams`.
+
+## In 0.2
 
 - **Routes decode their input.** `App.route` takes `searchParams` and `body` schemas. See [Route handlers](../guide/routes).
 - **Pages read only what they declare.** Params are awaited only when you give a schema, and layouts pass parallel-route slots. See [Pages and layouts](../guide/pages).
@@ -23,7 +37,9 @@ seam 0.1, with the 0.2 features on top.
 - **`Seam.cacheControl`** builds a `Cache-Control` header from typed parts. See [Route handlers](../guide/routes#caching-headers).
 - **`App.dispose()`** waits for open work and runs the layer's finalizers, for a graceful shutdown. See [The app runtime](../guide/runtime#graceful-shutdown).
 
-### Breaking changes
+### Changed before the first release
+
+These changed during development, before 0.2.0 reached npm.
 
 - An action error you don't list in `errors` no longer compiles. List it, or hide it with `Effect.orDie`.
 - `ActionResult.Of` is gone. Use `ActionResult.ResultOf` for a data call's result, and `ActionResult.StateOf` for `useActionState`.
@@ -41,7 +57,7 @@ seam 0.1, with the 0.2 features on top.
 
 ## How it is tested
 
-- **276 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
+- **More than 350 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
 - **Type tests** run `tsc` on code that must fail to compile, and check the `seam:` message it gives.
 - **54 end-to-end checks** drive a real app through `next dev` with Turbopack and with webpack, and through `next build` plus `next start`. They cover every entry point, dev reloads, draining, streaming, `Seam.after`, `Seam.cached`, the job queue, guards, a cold-start burst and a `SIGTERM` shutdown.
 - **11 pack checks** install the packed tarball into a clean app outside the repo, then build it, serve it and measure the overhead. seam adds 0.01 to 0.03 ms per request over a hand-wired `runtime.runPromise`.
@@ -55,6 +71,8 @@ These are untested:
 - the Pages Router
 - the edge runtime
 - Cache Components (`cacheComponents: true`) beyond a build check: `Seam.prerenderClock` and `Seam.connection` build, but the test suite doesn't run in that mode
+
+`App.api` rests on Effect's HTTP modules, which Effect marks unstable. A later 4.x release may change them, so check `App.api` when you update Effect.
 
 These are planned for later:
 

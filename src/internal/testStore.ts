@@ -7,7 +7,11 @@
 import { AsyncLocalStorage } from "node:async_hooks"
 import type { Navigation } from "../Nav.ts"
 
-/** One cache call `SeamTest` recorded instead of sending to Next.js. */
+/**
+ * One cache call `SeamTest` recorded instead of sending to Next.js.
+ *
+ * @since 0.2.0
+ */
 export type CacheCall =
   | { readonly _tag: "revalidatePath"; readonly path: string; readonly type?: "page" | "layout" }
   | { readonly _tag: "revalidateTag"; readonly tag: string; readonly profile: string | { readonly expire?: number } }

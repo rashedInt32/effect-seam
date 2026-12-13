@@ -20,7 +20,7 @@ export const POST = App.route({ body: NewJob }, (_request, { body }) =>
 ```
 
 - Options, all optional: `params`, `searchParams`, `body`, `maxBodySize`. The handler gets `(request, { params, searchParams, body })`. An undeclared one is `undefined`.
-- `body` decodes JSON as written, or a form from strings like an action input. A mismatch or malformed body answers 400 with `{ _tag: "InvalidInput", issues }`. A body with no content type, or another type, answers 415. A form whose `Origin` is another site answers 403, as Next checks for actions. Declaring `body` consumes the raw request body.
+- `body` decodes JSON as written, or a form from strings like an action input. A mismatch or malformed body answers 400 with `{ _tag: "InvalidInput", issues }`. A non-empty body with no content type, or another type, answers 415. An empty body decodes as `undefined`. A form whose `Origin` is another site answers 403, as Next checks for actions. Declaring `body` consumes the raw request body.
 - `maxBodySize` caps the body in bytes, default 1 MiB. A bigger body answers 413 before seam reads past the cap. Raise it for uploads. It must be a finite number, zero or more, or the route throws when defined.
 - `searchParams` decodes the query from strings. A mismatch answers 400 with `InvalidInput`, not 404.
 - The handler is an Effect, or `(request, context) => Effect`. A handler that needs no request is a plain Effect:

@@ -1,6 +1,6 @@
 # Guards and sign-in
 
-A guard runs before every page, layout, action and route of an app, and either provides a service, such as the signed-in user, or navigates away.
+A guard runs before every page, layout, action, route and `App.fn` export of an app, and either provides a service, such as the signed-in user, or navigates away. In a signed-in section, export `generateMetadata` from the guarded app too. Next can render metadata before the page, so an unguarded one could put a private title in the head.
 
 ## Why not check in the layout
 

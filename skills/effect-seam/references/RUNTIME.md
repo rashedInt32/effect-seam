@@ -72,7 +72,7 @@ The layer is built once and shared, so it cannot capture a request. A service me
 readonly current: Effect.Effect<User, Unauthenticated, RequestContext>
 ```
 
-`Seam.header`, `Seam.cookie` and friends already have that requirement. Any seam handler provides `RequestContext`, and actions and routes also provide `CookieWriter`.
+`Seam.header`, `Seam.cookie` and friends already have that requirement. Every seam handler but `App.api` provides `RequestContext`, and actions and routes also provide `CookieWriter`. `App.api` handlers read the request through `HttpServerRequest`.
 
 Never read the request inside a shared `RequestResolver`. Effect batches `Effect.request` calls from different requests, and the batch runs with the first caller's context, so every user in the batch would see one user's headers. Read the request in the handler and put what the lookup needs, such as the user id, on the request. For a caller's service, list it in the request's requirements and read it from `entry.context`. `RequestResolver.makeGrouped` keeps users in separate batches.
 

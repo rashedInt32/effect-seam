@@ -1,13 +1,16 @@
 # API
 
-seam has two entry points.
+seam has three entry points.
 
 ```ts
 // server code: pages, layouts, actions, routes, lib/
 import { ActionResult, Form, Nav, Seam } from "effect-seam"
 
 // client components
-import { ActionResult, Form } from "effect-seam/client"
+import { ActionResult, Form, Sse } from "effect-seam/client"
+
+// unit tests
+import { SeamTest } from "effect-seam/testing"
 ```
 
 ## Seam
@@ -22,7 +25,7 @@ Creates the app from a fully provided layer, `Layer<R, E, never>`. Returns `App`
 
 ### Reading the request
 
-All need `RequestContext`, which every seam handler provides.
+All need `RequestContext`, which every seam handler provides except `App.api`. Its handlers read the request through Effect's `HttpServerRequest`.
 
 | Name | Type |
 | --- | --- |
@@ -152,7 +155,7 @@ The action resolves to `ActionResult<A, E>`. Undeclared failures throw.
 | --- | --- |
 | `params` | decodes route segments. A failure answers 404 |
 | `searchParams` | decodes the query from strings. A failure answers 400 |
-| `body` | decodes a JSON or form body. A failure answers 400, a missing or other content type 415, a form from another site 403 |
+| `body` | decodes a JSON or form body. A failure answers 400, a missing or other content type 415, a form from another site 403. An empty body decodes as `undefined` |
 | `maxBodySize` | caps the body in bytes, default 1 MiB. Over it answers 413. Must be a finite number, zero or more |
 
 The handler is an Effect, or `(request, { params, searchParams, body }) => Effect`, and it returns a `Response`. A 400 body is `{ _tag: "InvalidInput", issues }`.

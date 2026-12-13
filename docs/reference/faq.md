@@ -72,7 +72,7 @@ It targets the Node.js runtime. The edge runtime is untested.
 
 ### What does it cost per request?
 
-About 0.01 ms per request over a hand-wired `runtime.runPromise`, measured in a production build.
+About 0.03 ms per request over a hand-wired `runtime.runPromise`, measured in a production build.
 
 ### Can I run two apps in one process?
 

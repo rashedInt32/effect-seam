@@ -18,7 +18,7 @@ Pass options first. All four are optional. The handler then takes `(request, { p
 
 - **`params`** decodes the route segments. A segment that fails its schema answers 404.
 - **`searchParams`** decodes the query from strings. A single value fills an array field. A mismatch answers 400.
-- **`body`** decodes the request body. JSON decodes as written. A form decodes from strings, like an action input. A mismatch or malformed body answers 400. A body with no content type, or any other type, answers 415.
+- **`body`** decodes the request body. JSON decodes as written. A form decodes from strings, like an action input. A mismatch or malformed body answers 400. A body with no content type, or any other type, answers 415. An empty body decodes as `undefined`, so the schema decides whether it may be missing.
 
 ::: warning Forms from another site answer 403
 A browser lets any site post a form to your route without asking you first. So a form body whose `Origin` is another site answers 403, before seam reads it. This is the same check Next.js runs for server actions. JSON is safe, because a browser asks your server before it sends JSON across sites.
@@ -30,7 +30,7 @@ A browser lets any site post a form to your route without asking you first. So a
 A 400 carries the same shape an action returns for bad input:
 
 ```json
-{ "_tag": "InvalidInput", "issues": [{ "message": "Expected \"email\" | \"sms\"", "path": ["type"] }] }
+{ "_tag": "InvalidInput", "issues": [{ "message": "Expected \"resize-image\" | \"send-email\"", "path": ["type"] }] }
 ```
 
 ::: tip Declaring body consumes it
@@ -70,7 +70,7 @@ GET handlers are dynamic by default in Next.js 16.
 - `visibility` is required: `"public"` for any cache, a CDN included, or `"private"` for the user's browser only. Or pass `{ noStore: true }` alone.
 - Ages are Effect durations, like `"1 minute"`, never bare numbers. Effect reads a number as milliseconds and HTTP as seconds.
 - `sMaxAge` sets how long a CDN keeps the response. Only public responses take it.
-- A negative or infinite age throws when the module loads.
+- A negative or infinite age throws when `cacheControl` runs. Build the header at module scope, as above, and a bad age fails when the module loads.
 
 ## Streaming and server-sent events
 
@@ -84,7 +84,6 @@ Each value goes out as one `data:` line with its JSON encoding. The body keeps r
 - **Disconnects clean up.** A client that leaves cancels the body. That interrupts the stream and runs its finalizers, which ends the subscription.
 - **A dev edit ends the stream.** The browser reconnects to the new code.
 - **Failures end the stream.** The response has already started, so seam logs the failure, reports it as entry `"route"`, and closes the stream. The browser reconnects on its own.
-- **Edits don't cut it off.** In `next dev`, a live stream keeps its runtime alive until it ends.
 
 In the browser, `Sse.listen` from `effect-seam/client` decodes each event with the same schema:
 

@@ -128,7 +128,8 @@ export interface RouteOptions {
   /**
    * Decodes the body: JSON as written, or a form from strings, like an action
    * input. A mismatch or malformed body answers 400 with `InvalidInput`. A
-   * body with no content type, or another type, answers 415. A form whose
+   * non-empty body with no content type, or another type, answers 415. An
+   * empty body decodes as `undefined`. A form whose
    * `Origin` is another site answers 403, as Next.js checks for actions. The
    * raw request body is consumed.
    */
@@ -425,6 +426,8 @@ export interface App<R> {
    *   const jobs = yield* Jobs
    *   return <ul>{(yield* jobs.recent(props.limit)).map((job) => <li key={job.id}>{job.type}</li>)}</ul>
    * }))
+   *
+   * @since 0.2.0
    */
   readonly component: {
     <A extends ReactNode, E, R2>(
