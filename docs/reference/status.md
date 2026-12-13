@@ -2,9 +2,9 @@
 
 ## Version
 
-seam 0.2.0, the first release on npm.
+seam 0.2.1, not yet on npm. The npm version is 0.2.0, the first release.
 
-## Since 0.2.0, not yet released
+## In 0.2.1, not yet on npm
 
 These come from an audit on 2026-12-13.
 
@@ -13,7 +13,7 @@ These come from an audit on 2026-12-13.
 - **A route redirect answers a form post with 303**, as Next.js does, so the browser doesn't post the form again. A redirect URL with characters a header can't hold is percent-encoded.
 - **Only real errors count as Next.js control flow.** A plain object with a Next.js `digest`, such as JSON from an upstream service, is no longer treated as a redirect. The bailout `dynamic = "error"` throws now reaches Next.js, so the build fails as it should.
 - **Hostile input stays cheap.** A body that ends early is a 400, not a reported 500. A form field name nested more than 32 levels deep is refused before decoding. A query with many keys is read in one pass.
-- **Response bodies.** A HEAD request to a `Seam.sse` route no longer leaves its subscription open. A client that leaves ends the stream before the runtime's finalizers run.
+- **Response bodies.** A HEAD request to a `Seam.sse` route no longer leaves its subscription open. A client that leaves ends the stream before the runtime's finalizers run. A stream's own cleanup holds the runtime open for at most one second.
 - **Spans.** A redirect or a 404 ends its span without an error.
 - **`SeamTest`.** `SeamTest.route` passes its `headers` to the handler's request. `Seam.after` work keeps Next's limits: no cookie writes or `refresh`, and no request reads after a page.
 - **Types.** Options take an explicit `undefined`. `Seam.RouteOptions`, `Seam.ApiProvided` and `Seam.DisposeOptions` are exported. `App.fn` with a `params` schema works as `generateStaticParams`.
