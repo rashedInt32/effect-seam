@@ -19,8 +19,10 @@ export type {
   LayoutProps,
   PageOptions,
   PageProps,
+  ApiProvided,
   RawParams,
   RouteContext,
+  RouteOptions,
 } from "./App.ts"
 export { after } from "./After.ts"
 export { cached } from "./Cached.ts"
@@ -63,7 +65,7 @@ export interface MakeOptions {
    * Registry key for this app. Defaults to `"app"`. Only needed when one
    * process runs more than one seam app.
    */
-  readonly key?: string
+  readonly key?: string | undefined
 }
 
 /**

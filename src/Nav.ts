@@ -46,7 +46,7 @@ export const isNavigation = (u: unknown): u is Navigation =>
   u instanceof Error && Predicate.hasProperty(u, "_tag") && u._tag === "Navigation" && Predicate.hasProperty(u, "kind")
 
 const redirectTo = (kind: "redirect" | "permanentRedirect") =>
-(url: string, options?: { readonly replace?: boolean }): Effect.Effect<never, Navigation> =>
+(url: string, options?: { readonly replace?: boolean | undefined }): Effect.Effect<never, Navigation> =>
   Effect.fail(new Navigation(options?.replace === undefined ? { kind, url } : { kind, url, replace: options.replace }))
 
 /**

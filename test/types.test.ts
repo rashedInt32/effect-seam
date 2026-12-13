@@ -6,7 +6,7 @@ import { describe, expect, expectTypeOf, it } from "@effect/vitest"
 import { Context, Effect, Layer, Schema, type Scope, Stream } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { type ReactNode, useActionState } from "react"
-import { ActionResult, Form, Seam } from "../src/index.ts"
+import { ActionResult, Form, Nav, Seam } from "../src/index.ts"
 
 class Jobs extends Context.Service<Jobs, { readonly count: Effect.Effect<number> }>()("types/Jobs") {}
 class Missing extends Context.Service<Missing, { readonly x: number }>()("types/Missing") {}
@@ -27,6 +27,19 @@ const createJob = App.action(
 
 // Never called: only type-checked.
 const typeChecks = () => {
+  // Options take an explicit undefined under exactOptionalPropertyTypes, as from an unset env var.
+  const fromEnv = undefined as number | undefined
+  const flag = undefined as boolean | undefined
+  App.route({ maxBodySize: fromEnv, body: undefined }, () => Effect.succeed(new Response()))
+  App.action(Effect.fn(function*() {
+    yield* Seam.setCookie("a", "b", { secure: flag, maxAge: fromEnv })
+    return yield* Nav.redirect("/", { replace: flag })
+  }))
+  Seam.make(Layer.empty, { key: undefined as string | undefined })
+  // The route options and what App.api provides are nameable.
+  const routeOptions: Seam.RouteOptions = { maxBodySize: 1024 }
+  App.route(routeOptions, () => Effect.succeed(new Response()))
+  expectTypeOf<Seam.ApiProvided>().not.toBeNever()
   // Pages may read request data but must not write cookies.
   App.page(Effect.fn(function*() {
     yield* Seam.header("x")

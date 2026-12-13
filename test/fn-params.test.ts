@@ -27,6 +27,15 @@ describe("App.fn with options", () => {
     expect(digestOf(error)).toContain("404")
   })
 
+  it("takes plain params, as Next.js passes generateStaticParams the parent's", async () => {
+    const App = Seam.make(Layer.empty)
+    const generateStaticParams = App.fn(
+      { params: Schema.Struct({ category: Schema.String }) },
+      ({ params }) => Effect.succeed([{ id: `${params.category}-1` }]),
+    )
+    expect(await inRequest({}, () => generateStaticParams({ params: { category: "jobs" } }))).toEqual([{ id: "jobs-1" }])
+  })
+
   it("decodes searchParams only when declared", async () => {
     const App = Seam.make(Layer.empty)
     const withSearch = App.fn(

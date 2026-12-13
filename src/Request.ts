@@ -36,15 +36,15 @@ export interface RequestCookie {
  * @since 0.1.0
  */
 export interface CookieOptions {
-  readonly path?: string
-  readonly domain?: string
-  readonly maxAge?: number
-  readonly expires?: Date | number
-  readonly httpOnly?: boolean
-  readonly secure?: boolean
-  readonly sameSite?: "strict" | "lax" | "none" | boolean
-  readonly priority?: "low" | "medium" | "high"
-  readonly partitioned?: boolean
+  readonly path?: string | undefined
+  readonly domain?: string | undefined
+  readonly maxAge?: number | undefined
+  readonly expires?: Date | number | undefined
+  readonly httpOnly?: boolean | undefined
+  readonly secure?: boolean | undefined
+  readonly sameSite?: "strict" | "lax" | "none" | boolean | undefined
+  readonly priority?: "low" | "medium" | "high" | undefined
+  readonly partitioned?: boolean | undefined
 }
 
 /**

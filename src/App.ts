@@ -112,9 +112,9 @@ export interface LayoutProps<P> {
  */
 export interface RouteOptions {
   /** Decodes route params. A param that fails the schema answers 404. */
-  readonly params?: Codec
+  readonly params?: Codec | undefined
   /** Decodes the query. A mismatch answers 400 with `InvalidInput`. A single value fills an array field. */
-  readonly searchParams?: Codec
+  readonly searchParams?: Codec | undefined
   /**
    * Decodes the body: JSON as written, or a form from strings, like an action
    * input. A mismatch or malformed body answers 400 with `InvalidInput`. A
@@ -122,13 +122,13 @@ export interface RouteOptions {
    * `Origin` is another site answers 403, as Next.js checks for actions. The
    * raw request body is consumed.
    */
-  readonly body?: Codec
+  readonly body?: Codec | undefined
   /**
    * The body size cap in bytes, checked while reading. Over it answers 413.
    * Default 1 MiB. Anything but a finite number, zero or more, throws when the
    * route is defined.
    */
-  readonly maxBodySize?: number
+  readonly maxBodySize?: number | undefined
 }
 
 /**
@@ -595,7 +595,7 @@ const split = <O, H>(optionsOrHandler: O | H, maybeHandler: H | undefined): read
 const declaredProps = (options: { readonly params?: Codec | undefined; readonly searchParams?: Codec | undefined }) => {
   const decodeParams = Decode.paramsDecoder(options.params, "params")
   const decodeSearch = Decode.paramsDecoder(options.searchParams, "searchParams")
-  return async (props: { readonly params?: Promise<unknown>; readonly searchParams?: Promise<unknown> | undefined }) => {
+  return async (props: { readonly params?: unknown; readonly searchParams?: Promise<unknown> | undefined }) => {
     const rawParams = options.params === undefined ? undefined : await props.params
     const rawSearch = options.searchParams === undefined ? undefined : await props.searchParams
     return Effect.gen(function*() {

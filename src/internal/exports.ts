@@ -6,8 +6,12 @@ import type { ReactNode } from "react"
 
 export type NextPageProps = { readonly params: Promise<unknown>; readonly searchParams: Promise<unknown> }
 
-// biome-ignore lint/suspicious/noExplicitAny: generateMetadata and image routes get per-route params from Next
-export type NextFnProps = { readonly params: Promise<any>; readonly searchParams?: Promise<any> }
+/**
+ * `generateMetadata` and image routes get params as a promise.
+ * `generateStaticParams` gets the parent segment's params as a plain object.
+ */
+// biome-ignore lint/suspicious/noExplicitAny: these get per-route params from Next
+export type NextFnProps = { readonly params: Promise<any> | Readonly<Record<string, any>>; readonly searchParams?: Promise<any> }
 
 export type NextLayoutProps = {
   readonly params: Promise<unknown>
