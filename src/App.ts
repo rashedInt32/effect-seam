@@ -109,7 +109,7 @@ export interface LayoutProps<P> {
 /**
  * Options for `App.dispose`.
  *
- * @since 0.2.1
+ * @since 0.2.2
  */
 export interface DisposeOptions {
   /** How long to wait for open work before running the finalizers anyway. An Effect duration, such as `"10 seconds"`. */

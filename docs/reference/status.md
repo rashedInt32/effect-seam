@@ -2,9 +2,9 @@
 
 ## Version
 
-seam 0.2.1, not yet on npm. The npm version is 0.2.0, the first release.
+seam 0.2.2, not yet on npm. The npm version is 0.2.0, the first release.
 
-## In 0.2.1, not yet on npm
+## In 0.2.2, not yet on npm
 
 These come from an audit on 2026-12-13.
 

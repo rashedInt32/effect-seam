@@ -134,7 +134,7 @@ runtime under a live stream. A finalizer that fails during disposal is logged,
 not left as an unhandled rejection. Since the 2026-12-09 review, a
 `text/event-stream` body is the exception: it never ends, so it would hold
 the old runtime and its services forever. A reload closes it once its
-cleanup runs, and `EventSource` reconnects to the new runtime. Since 0.2.1,
+cleanup runs, and `EventSource` reconnects to the new runtime. Since 0.2.2,
 any other body still open 30 seconds after a reload ends with an error, not a
 close, so the client cannot take a cut-short body as complete. Until then a
 body that never ended kept the old runtime and its services alive.
@@ -239,7 +239,7 @@ before any decode, for actions too.
 **D14. Each entry point is observed.** Added in V1.1. Each entry point's
 program runs with a `seam.entry` log annotation and, when a tracer backend is
 installed, in a span. Routes name it by method and route pattern, and routes
-and actions continue a valid W3C `traceparent`. Since 0.2.1 a route reads
+and actions continue a valid W3C `traceparent`. Since 0.2.2 a route reads
 its path from `nextUrl` and skips `traceparent` while Next prerenders, at
 `next build` or when `next start` regenerates a static route. Next counts
 `request.url` and `request.headers` as request data, so those reads made a
@@ -316,7 +316,7 @@ Effect stamps spans and logs with `Date.now()`, which fails a Cache Components
 prerender, and the clock reads `performance.timeOrigin + performance.now()`
 instead. It also hides user time reads from Next's check, so it is not on by
 default. A throwaway `cacheComponents: true` build showed the page fails
-without the clock. Since 0.2.1, `e2e/cache-components` builds with Cache
+without the clock. Since 0.2.2, `e2e/cache-components` builds with Cache
 Components on and checks criterion 27: the page builds static with the
 clock, and a `Seam.connection` component builds as a partial prerender.
 
@@ -412,7 +412,7 @@ resolves once the finalizers ran. Calls after it fail with a message naming
 the key. Calling it twice returns the same wait. A dev reload replaces a
 disposed slot like any other. Response bodies are held in production too, for
 this, at about 0.01 ms per request. An event stream that a call returns after
-dispose started ends at once. Since 0.2.1 it takes `{ timeout }`, an Effect
+dispose started ends at once. Since 0.2.2 it takes `{ timeout }`, an Effect
 duration: work still open when it passes is interrupted and the finalizers run.
 Without one, a call that never ends keeps it waiting. In dev it also waits for
 runtimes that earlier reloads left draining. A body the client cancels holds
@@ -667,7 +667,7 @@ V1.3:
 26. A route that sets `Seam.cacheControl(...)` serves that `Cache-Control`
     header from `next start`.
 
-0.2.1:
+0.2.2:
 
 27. Under `cacheComponents: true`, a seam page and a GET route that read no
     request data are prerendered, with a tracer in the app layer or without.
