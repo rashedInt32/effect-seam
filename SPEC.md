@@ -412,7 +412,7 @@ resolves once the finalizers ran. Calls after it fail with a message naming
 the key. Calling it twice returns the same wait. A dev reload replaces a
 disposed slot like any other. Response bodies are held in production too, for
 this, at about 0.01 ms per request. An event stream that a call returns after
-dispose started ends at once. Since 0.2.2 it takes `{ timeout }`, an Effect
+dispose started ends at once. Since 0.2.1 it takes `{ timeout }`, an Effect
 duration: work still open when it passes is interrupted and the finalizers run.
 Without one, a call that never ends keeps it waiting. In dev it also waits for
 runtimes that earlier reloads left draining. A body the client cancels holds

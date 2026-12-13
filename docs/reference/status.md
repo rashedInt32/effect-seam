@@ -2,9 +2,19 @@
 
 ## Version
 
-seam 0.2.2, not yet on npm. The npm version is 0.2.0, the first release.
+seam 0.2.2, on npm since 2026-12-13.
 
-## In 0.2.2, not yet on npm
+## In 0.2.2
+
+These settle findings the 0.2.1 audit left open.
+
+- **A tracer keeps a GET route static.** Under Cache Components, a traced GET route that reads nothing now prerenders, and `next start` regenerates it. Before, the span read the URL and `traceparent`, which Next.js counts as request data, so the route went dynamic and each regeneration failed. While Next.js prerenders, the span reads neither.
+- **Dev streams end after an edit.** A body still open 30 seconds after an edit ends with an error, so it can't keep the old runtime and its services alive. An event stream still closes at once.
+- **A clearer error for a reused `Response`.** A route that returns the same `Response` object on every call, such as `App.route(Effect.succeed(new Response(...)))`, fails with a message that says to build it with `Effect.sync`.
+- **Cache Components is tested.** A second app builds with `cacheComponents: true` and serves it with `next start`. See [How it is tested](#how-it-is-tested).
+- **The `react-server` condition.** The FAQ explains why seam can't load under it outside Next.js. See [Gotchas](./faq).
+
+## In 0.2.1
 
 These come from an audit on 2026-12-13.
 
@@ -13,8 +23,8 @@ These come from an audit on 2026-12-13.
 - **A route redirect answers a form post with 303**, as Next.js does, so the browser doesn't post the form again. A redirect URL with characters a header can't hold is percent-encoded.
 - **Only real errors count as Next.js control flow.** A plain object with a Next.js `digest`, such as JSON from an upstream service, is no longer treated as a redirect. The bailout `dynamic = "error"` throws now reaches Next.js, so the build fails as it should.
 - **Hostile input stays cheap.** A body that ends early is a 400, not a reported 500. A form field name nested more than 32 levels deep is refused before decoding. A query with many keys is read in one pass.
-- **Response bodies.** In dev, a body still open 30 seconds after an edit ends with an error, so it can't keep the old runtime alive. A HEAD request to a `Seam.sse` route no longer leaves its subscription open. A route that returns the same `Response` object on every call fails with a message that says to build it with `Effect.sync`. A client that leaves ends the stream before the runtime's finalizers run. A stream's own cleanup holds the runtime open for at most one second.
-- **Spans.** A redirect or a 404 ends its span without an error. A tracer no longer makes a GET route dynamic, or fails its regeneration: while Next.js prerenders, a route's span reads neither the URL nor `traceparent`, which Next.js counts as request data.
+- **Response bodies.** A HEAD request to a `Seam.sse` route no longer leaves its subscription open. A client that leaves ends the stream before the runtime's finalizers run. A stream's own cleanup holds the runtime open for at most one second.
+- **Spans.** A redirect or a 404 ends its span without an error.
 - **`SeamTest`.** `SeamTest.route` passes its `headers` to the handler's request. `Seam.after` work keeps Next's limits: no cookie writes or `refresh`, and no request reads after a page.
 - **Types.** Options take an explicit `undefined`. `Seam.RouteOptions`, `Seam.ApiProvided` and `Seam.DisposeOptions` are exported. `App.fn` with a `params` schema works as `generateStaticParams`.
 
