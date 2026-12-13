@@ -166,10 +166,10 @@ From `effect-seam/testing`, for unit tests. Each call takes a fake request: `hea
 | `SeamTest.page(Page, { params?, searchParams?, headers?, cookies? })` | `{ _tag: "Rendered", node }` or `{ _tag: "Navigated", navigation }` |
 | `SeamTest.layout(Layout, { params?, children?, slots?, headers?, cookies? })` | the same |
 | `SeamTest.component(Component, props, { headers?, cookies? })` | the same |
-| `SeamTest.action(action, input?, { headers?, cookies? })` | `{ _tag: "Result", result }` or `Navigated`, with `cookies` |
-| `SeamTest.route(handler, requestOrUrl, { params?, headers?, cookies? })` | `{ response, cookies }` |
+| `SeamTest.action(action, input?, { headers?, cookies? })` | `{ _tag: "Result", result }` or `Navigated`, with `cookies` and `cache` |
+| `SeamTest.route(handler, requestOrUrl, { params?, headers?, cookies? })` | `{ response, cookies, cache }` |
 
-A failure nobody handled rejects.
+A failure nobody handled rejects. `cache` lists the cache calls made, in order. `Seam.after` tasks run before the call resolves, with Next's limits: no cookie writes or `refresh`, and no request reads after a page.
 
 ## Nav
 

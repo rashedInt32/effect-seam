@@ -17,7 +17,7 @@ import type { ReactNode } from "react"
 import type * as ActionResult from "./ActionResult.ts"
 import type { Action, RawParams } from "./App.ts"
 import type { LayoutExport, PageExport, RouteExport } from "./internal/exports.ts"
-import { type CacheCall, isTestNavigation, testRequests } from "./internal/testStore.ts"
+import { type CacheCall, isTestNavigation, type TestRequest, testRequests } from "./internal/testStore.ts"
 import type { Navigation } from "./Nav.ts"
 
 /**
@@ -81,16 +81,22 @@ export interface RouteOutcome {
 
 type Params = RawParams
 
-const within = <T>(headers: Headers, init: RequestInit, f: () => Promise<T>) => {
-  const jar = new Map(Object.entries(init.cookies ?? {}))
-  const cache: Array<CacheCall> = []
-  const after: Array<() => Promise<void>> = []
+const within = <T>(kind: TestRequest["kind"], headers: Headers, init: RequestInit, f: () => Promise<T>) => {
+  const request: TestRequest = {
+    headers,
+    jar: new Map(Object.entries(init.cookies ?? {})),
+    cache: [],
+    after: [],
+    kind,
+    phase: "call",
+  }
   // Like Next.js, `Seam.after` tasks run once the call finishes, even when it throws.
   const drain = async () => {
-    for (let i = 0; i < after.length; i++) await after[i]!()
+    request.phase = "after"
+    for (let i = 0; i < request.after.length; i++) await request.after[i]!()
   }
-  const run = testRequests.run({ headers, jar, cache, after }, f).finally(drain)
-  return { run, cookies: () => Object.fromEntries(jar), cache }
+  const run = testRequests.run(request, f).finally(drain)
+  return { run, cookies: () => Object.fromEntries(request.jar), cache: request.cache }
 }
 
 const rendered = async (run: Promise<ReactNode>): Promise<PageOutcome> => {
@@ -112,7 +118,7 @@ export const page = (
   init: RequestInit & { readonly params?: Params; readonly searchParams?: Params } = {},
 ): Promise<PageOutcome> =>
   rendered(
-    within(new Headers(init.headers), init, () =>
+    within("render", new Headers(init.headers), init, () =>
       Page({ params: Promise.resolve(init.params ?? {}), searchParams: Promise.resolve(init.searchParams ?? {}) })).run,
   )
 
@@ -130,7 +136,7 @@ export const layout = (
   } = {},
 ): Promise<PageOutcome> =>
   rendered(
-    within(new Headers(init.headers), init, () =>
+    within("render", new Headers(init.headers), init, () =>
       Layout({ ...init.slots, params: Promise.resolve(init.params ?? {}), children: init.children ?? null })).run,
   )
 
@@ -143,7 +149,7 @@ export const component = <P>(
   Component: (props: P) => Promise<ReactNode>,
   props: P,
   init: RequestInit = {},
-): Promise<PageOutcome> => rendered(within(new Headers(init.headers), init, () => Component(props)).run)
+): Promise<PageOutcome> => rendered(within("render", new Headers(init.headers), init, () => Component(props)).run)
 
 /**
  * Calls an action with data or a `FormData`, as the browser would.
@@ -156,7 +162,7 @@ export const action = async <In, A, E>(
   init: RequestInit = {},
 ): Promise<ActionOutcome<A, E>> => {
   const call = act as unknown as (input: unknown) => Promise<ActionResult.ActionResult<A, E>>
-  const { run, cookies, cache } = within(new Headers(init.headers), init, () => call(input))
+  const { run, cookies, cache } = within("act", new Headers(init.headers), init, () => call(input))
   try {
     const result = await run
     return { _tag: "Result", result, cookies: cookies(), cache }
@@ -177,10 +183,12 @@ export const route = async (
   request: Request | string,
   init: RequestInit & { readonly params?: Params } = {},
 ): Promise<RouteOutcome> => {
-  const req = typeof request === "string" ? new Request(request) : request
-  const headers = new Headers(req.headers)
+  const given = typeof request === "string" ? new Request(request) : request
+  const headers = new Headers(given.headers)
   new Headers(init.headers).forEach((value, name) => headers.set(name, value))
-  const { run, cookies, cache } = within(headers, init, () => handler(req, { params: Promise.resolve(init.params ?? {}) }))
+  // The handler, the body parser and Seam.header all see the same headers.
+  const req = new Request(given, { headers })
+  const { run, cookies, cache } = within("act", headers, init, () => handler(req, { params: Promise.resolve(init.params ?? {}) }))
   const response = await run
   return { response, cookies: cookies(), cache }
 }

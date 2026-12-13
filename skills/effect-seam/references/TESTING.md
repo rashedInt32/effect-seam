@@ -1,6 +1,6 @@
 # Testing
 
-Test the programs your entry points call, with layers. `Seam.testLayer` stands in for the request: it provides `RequestContext` and `CookieWriter` from plain values. Cookies written in the test are readable back through `Seam.cookie`.
+Test the programs your entry points call, with layers. `Seam.testLayer` stands in for the request: it provides `RequestContext`, `CookieWriter`, `CacheWriter` and `ActionResponse` from plain values. Cookies written in the test are readable back through `Seam.cookie`.
 
 ```ts
 // lib/greeting.ts
@@ -50,9 +50,9 @@ it("answers 404 for a missing job", async () => {
 
 - `SeamTest.page(Page, init)` and `SeamTest.layout(Layout, init)` give `{ _tag: "Rendered", node }` or `{ _tag: "Navigated", navigation }`. `init` takes `params`, `searchParams`, `headers`, `cookies`, and for layouts `children` and `slots`.
 - `SeamTest.component(Component, props, init)` renders an `App.component` the same way.
-- `SeamTest.action(action, input, init)` gives `{ _tag: "Result", result }` or `Navigated`, plus `cookies`: the jar after the call. `input` is data or a `FormData`.
-- `SeamTest.route(GET, requestOrUrl, init)` gives `{ response, cookies }`.
-- `Seam.after` tasks run before the call returns, so their effects are visible to the test.
+- `SeamTest.action(action, input, init)` gives `{ _tag: "Result", result }` or `Navigated`, plus `cookies`: the jar after the call, and `cache`: the cache calls it made, such as `updateTag`. `input` is data or a `FormData`.
+- `SeamTest.route(GET, requestOrUrl, init)` gives `{ response, cookies, cache }`. `init.headers` are added to the request the handler sees.
+- `Seam.after` tasks run before the call returns, so their effects are visible to the test. As in Next.js, they cannot set cookies or call `refresh`, and after a page they cannot read the request. Such a task fails and goes to `Seam.ErrorReporter` as entry `"after"`.
 - A failure nobody handled rejects. Next's own `redirect()` still throws Next's error, so use `Nav.redirect` in code you test this way.
 
 Cover what only Next.js does, such as HTML rendering or caching, with `next dev` or `next start` over HTTP.

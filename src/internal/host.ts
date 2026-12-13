@@ -82,19 +82,44 @@ const next: Host = {
   },
 }
 
-/** The fake request: cookies live in a map, and after tasks, cache calls and navigations are recorded. */
-const test = (request: TestRequest): Host => ({
-  headers: async () => request.headers,
-  cookies: async () => [...request.jar].map(([name, value]) => ({ name, value })),
-  setCookie: async (name, value) => void request.jar.set(name, value),
-  deleteCookie: async (name) => void request.jar.delete(name),
-  connection: async () => {},
-  after: (task) => void request.after.push(task),
-  cache: (call) => void request.cache.push(call),
-  navigate: (nav) => {
-    throw testNavigation(nav)
-  },
-})
+/**
+ * The fake request: cookies live in a map, and after tasks, cache calls and
+ * navigations are recorded. Inside `Seam.after` work it refuses what Next.js
+ * refuses there: cookie writes and `refresh` anywhere, and reading the
+ * request in a page.
+ */
+const test = (request: TestRequest): Host => {
+  const read = <A>(what: string, value: () => A): Promise<A> => {
+    if (request.phase === "after" && request.kind === "render") {
+      return Promise.reject(new Error(`seam: Seam.after work in a page cannot read ${what}, as in Next.js. Read it before Seam.after and pass it in.`))
+    }
+    return Promise.resolve(value())
+  }
+  const write = (what: string, f: () => void): Promise<void> => {
+    if (request.phase === "after") {
+      return Promise.reject(new Error(`seam: Seam.after work cannot ${what}, as in Next.js. Do it in the call itself.`))
+    }
+    f()
+    return Promise.resolve()
+  }
+  return {
+    headers: () => read("headers", () => request.headers),
+    cookies: () => read("cookies", () => [...request.jar].map(([name, value]) => ({ name, value }))),
+    setCookie: (name, value) => write("set a cookie", () => request.jar.set(name, value)),
+    deleteCookie: (name) => write("delete a cookie", () => request.jar.delete(name)),
+    connection: async () => {},
+    after: (task) => void request.after.push(task),
+    cache: (call) => {
+      if (call._tag === "refresh" && request.phase === "after") {
+        throw new Error("seam: Seam.after work cannot call refresh, as in Next.js. Call it in the action itself.")
+      }
+      request.cache.push(call)
+    },
+    navigate: (nav) => {
+      throw testNavigation(nav)
+    },
+  }
+}
 
 /** Next.js, or the fake request when the call runs inside `SeamTest`. Call it inside the call's snapshot. */
 export const host = (): Host => {

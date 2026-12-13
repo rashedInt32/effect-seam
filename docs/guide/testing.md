@@ -4,7 +4,7 @@ Most tests target the programs your entry points call. Programs are plain Effect
 
 ## Code that reads the request
 
-`Seam.testLayer` stands in for the request. It provides `RequestContext` and `CookieWriter` from plain values. Cookies you write in the test read back through `Seam.cookie`.
+`Seam.testLayer` stands in for the request. It provides `RequestContext`, `CookieWriter`, `CacheWriter` and `ActionResponse` from plain values. Cookies you write in the test read back through `Seam.cookie`.
 
 Say a program greets the caller and remembers them in a cookie:
 
@@ -35,14 +35,15 @@ Each call takes a fake request: `headers` and `cookies`, both optional. `Seam.he
 | `SeamTest.page(Page, { params, searchParams })` | `Rendered` with the node, or `Navigated` |
 | `SeamTest.layout(Layout, { params, children, slots })` | `Rendered` with the node, or `Navigated` |
 | `SeamTest.component(Component, props)` | `Rendered` with the node, or `Navigated` |
-| `SeamTest.action(action, input)` | `Result` with the `ActionResult`, or `Navigated`, plus `cookies` |
-| `SeamTest.route(GET, request, { params })` | the `Response`, plus `cookies` |
+| `SeamTest.action(action, input)` | `Result` with the `ActionResult`, or `Navigated`, plus `cookies` and `cache` |
+| `SeamTest.route(GET, request, { params })` | the `Response`, plus `cookies` and `cache` |
 
 - `Navigated` carries the `Nav` value, like `{ kind: "redirect", url: "/login" }`. A params schema that fails gives `notFound`.
 - `cookies` is the jar after the call: what you passed in, with the action's writes applied.
+- `cache` lists the cache calls the call made, such as `updateTag`, in order.
 - `SeamTest.action` takes data or a `FormData`, as the browser sends it.
-- `SeamTest.route` takes a `Request`, or a URL for a GET.
-- `Seam.after` tasks run before the call returns, so you can check what they did.
+- `SeamTest.route` takes a `Request`, or a URL for a GET. Its `headers` are added to the request the handler sees.
+- `Seam.after` tasks run before the call returns, so you can check what they did. As in Next.js, they cannot set cookies or call `refresh`, and after a page they cannot read the request. Such a task fails and is reported as entry `"after"`.
 - A failure nobody handled rejects the promise, as it would throw in Next.js.
 
 Next.js's own `redirect()` inside an Effect still throws Next's error here. Use `Nav.redirect` to get a value back.

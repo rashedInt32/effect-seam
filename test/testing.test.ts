@@ -146,6 +146,73 @@ describe("SeamTest.route", () => {
   })
 })
 
+describe("SeamTest.route headers", () => {
+  it("adds init headers to the request the handler and body parser see", async () => {
+    const App = Seam.make(Layer.empty)
+    const POST = App.route({ body: Schema.Struct({ a: Schema.String }) }, (request, { body }) =>
+      Effect.gen(function*() {
+        const seen = yield* Seam.header("x-a")
+        return Response.json({ body, handler: request.headers.get("x-a"), seen })
+      }))
+    const request = new Request("http://x/", { method: "POST", body: JSON.stringify({ a: "1" }) })
+    const { response } = await SeamTest.route(POST, request, {
+      headers: { "content-type": "application/json", "x-a": "yes" },
+    })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ body: { a: "1" }, handler: "yes", seen: "yes" })
+  })
+
+  it("applies a cross-site origin from init headers to a form post", async () => {
+    const App = Seam.make(Layer.empty)
+    const POST = App.route({ body: Schema.Struct({ a: Schema.String }) }, () => Effect.succeed(new Response("ok")))
+    const request = new Request("http://x/", { method: "POST", body: "a=1" })
+    const { response } = await SeamTest.route(POST, request, {
+      headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://evil.test" },
+    })
+    expect(response.status).toBe(403)
+  })
+})
+
+describe("Seam.after work under SeamTest, as in Next.js", () => {
+  const reporting = () => {
+    const reports: Array<string> = []
+    const Reporter = Layer.succeed(Seam.ErrorReporter, {
+      report: ({ entry, cause }) => Effect.sync(() => reports.push(`${entry}: ${String(cause).split("\n")[0]}`)),
+    })
+    return { reports, App: Seam.make(Reporter) }
+  }
+
+  it("cannot set a cookie or refresh, and the failure is reported", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    const { reports, App } = reporting()
+    const act = App.action(Effect.gen(function*() {
+      yield* Seam.after(Seam.setCookie("late", "1"))
+      yield* Seam.after(Seam.refresh)
+      yield* Seam.after(Seam.updateTag("jobs"))
+      return "ok"
+    }))
+    const outcome = await SeamTest.action(act)
+    error.mockRestore()
+    expect(outcome).toMatchObject({ _tag: "Result", result: ActionResult.success("ok") })
+    expect(outcome.cookies).toEqual({})
+    expect(outcome.cache).toEqual([{ _tag: "updateTag", tag: "jobs" }])
+    expect(reports).toHaveLength(2)
+    expect(reports.every((r) => r.startsWith("after: "))).toBe(true)
+  })
+
+  it("can read the request after an action, but not after a page", async () => {
+    const seen: Array<string | undefined> = []
+    const record = Seam.after(Effect.flatMap(Seam.header("x-a"), (value) => Effect.sync(() => seen.push(value))))
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    const { reports, App } = reporting()
+    await SeamTest.action(App.action(Effect.as(record, "ok")), undefined, { headers: { "x-a": "action" } })
+    await SeamTest.page(App.page(Effect.as(record, "page")), { headers: { "x-a": "page" } })
+    error.mockRestore()
+    expect(seen).toEqual(["action"])
+    expect(reports).toHaveLength(1)
+  })
+})
+
 describe("without SeamTest", () => {
   it("a page that reads a header fails the way Next.js does outside a request", async () => {
     const App = Seam.make(GreeterLive)

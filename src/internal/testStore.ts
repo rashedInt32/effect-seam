@@ -20,6 +20,10 @@ export interface TestRequest {
   readonly cache: Array<CacheCall>
   /** Tasks from `Seam.after`, run once the call finishes. */
   readonly after: Array<() => Promise<void>>
+  /** A page, layout or component renders. An action or route handler acts. */
+  readonly kind: "render" | "act"
+  /** Set to `"after"` while the `Seam.after` tasks run, where Next.js refuses some calls. */
+  phase: "call" | "after"
 }
 
 const STORE = Symbol.for("effect-seam/test-request")
