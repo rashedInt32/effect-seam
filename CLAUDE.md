@@ -7,7 +7,7 @@ An Effect v4 adapter for the Next.js App Router. `SPEC.md` is the contract: deci
 - `npm run typecheck` and `npm test` run in seconds. Run both after every change.
 - `npm run test:e2e` takes about 10 minutes. It drives a real `next dev` (Turbopack and webpack) and a `next build` plus `next start` against `e2e/fixture`. Run it after any change to `src/`.
 - `npm run test:pack` takes about 3 minutes. It packs seam, installs it offline into a temp app outside the repo, then builds, serves and benchmarks it.
-- `test/docs.test.ts` compiles the README and skill snippets. When you change a snippet in either one, change its copy there too.
+- `test/docs.test.ts` compiles copies of README and skill snippets, and checks that every `App.x`, `Seam.x` or similar name in the README, the skill and the docs pages exists. When you change a copied snippet, change its copy there too.
 - The docs site lives in `docs/`, a separate VitePress package. Its code samples are files in `docs/snippets/`. `npm run typecheck` compiles them and `npm test` runs their tests. Inline code blocks in pages are not checked, so keep them to a few lines. `docs/README.md` has the commands.
 
 ## Rules

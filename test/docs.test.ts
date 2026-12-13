@@ -1,12 +1,16 @@
 /**
- * The README and skill snippets, compiled and run, so the docs cannot drift
- * from the API. Each block mirrors one snippet.
+ * Copies of README and skill snippets, compiled and run. Each block mirrors
+ * one snippet, so a change to a snippet needs its copy changed here too. The
+ * last block checks every API name the README, the skill and the docs pages
+ * use, copied or not.
  */
+import { readdirSync, readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "@effect/vitest"
 import { Cause, Context, Effect, Layer, Option, Ref, Schema, type Scope, Stream } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { HttpApi, HttpApiClient, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
-import { Sse } from "../src/client.ts"
+import { Form, Sse } from "../src/client.ts"
 import { ActionResult, Nav, Seam } from "../src/index.ts"
 import { SeamTest } from "../src/testing.ts"
 
@@ -311,3 +315,41 @@ const snippets = () => {
   const typed: Effect.Effect<{ readonly count: number }, unknown> = countJobs
   void typed
 }
+
+// Every `App.x`, `Seam.x`, `Nav.x` and the like that the README, the skill or a
+// docs page names must exist: a runtime member, or a type its module exports.
+// Inline code in docs pages is not compiled, so this catches a renamed or
+// removed name there too.
+describe("names the docs use", () => {
+  const read = (path: string) => readFileSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), "utf8")
+  const markdown = (dir: string): ReadonlyArray<string> =>
+    readdirSync(fileURLToPath(new URL(`../${dir}`, import.meta.url)), { recursive: true, encoding: "utf8" })
+      .filter((file) => file.endsWith(".md"))
+      .map((file) => `${dir}/${file}`)
+  const files = ["README.md", ...markdown("skills/effect-seam"), ...markdown("docs/guide"), ...markdown("docs/reference")]
+  const app = Seam.make(Layer.empty, { key: "docs-names" })
+  const namespaces: Record<string, { readonly value: object; readonly source: string }> = {
+    App: { value: app, source: "src/App.ts" },
+    Seam: { value: Seam, source: "src/Seam.ts" },
+    Nav: { value: Nav, source: "src/Nav.ts" },
+    ActionResult: { value: ActionResult, source: "src/ActionResult.ts" },
+    Form: { value: Form, source: "src/Form.ts" },
+    Sse: { value: Sse, source: "src/Sse.ts" },
+    SeamTest: { value: SeamTest, source: "src/SeamTest.ts" },
+  }
+  // Named on purpose as gone.
+  const removed = new Set(["ActionResult.Of"])
+
+  it("exist in the API", () => {
+    const missing: Array<string> = []
+    for (const file of files) {
+      for (const [, ns, name] of read(file).matchAll(/\b(App|Seam|Nav|ActionResult|Form|Sse|SeamTest)\.([A-Za-z_]\w*)/g)) {
+        const { value, source } = namespaces[ns!]!
+        if (removed.has(`${ns}.${name}`) || name! in value) continue
+        if (new RegExp(`export (?:type|interface|declare const) ${name}\\b|^\\s+${name},$`, "m").test(read(source))) continue
+        missing.push(`${file}: ${ns}.${name}`)
+      }
+    }
+    expect([...new Set(missing)]).toEqual([])
+  })
+})
