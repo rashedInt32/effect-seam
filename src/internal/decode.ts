@@ -116,11 +116,35 @@ const issueDecoder = (codec: Codec) => {
     })
 }
 
+/**
+ * How deep a form field name may nest, counting each `[` and `.`. A form
+ * field such as `a[b][c]` becomes nested data, and one hostile name 1 MiB
+ * long would build a tree 300,000 levels deep on every decode.
+ */
+const MAX_FORM_KEY_DEPTH = 32
+
+const tooDeep = (form: FormData): string | undefined => {
+  for (const key of form.keys()) {
+    let depth = 0
+    for (let i = 0; i < key.length; i++) {
+      const c = key.charCodeAt(i)
+      if ((c === 91 || c === 46) && ++depth > MAX_FORM_KEY_DEPTH) return key.slice(0, i)
+    }
+  }
+  return undefined
+}
+
 /** Decodes an action input or a route body: FormData from strings, anything else as written. */
 export const inputDecoder = (schema: Codec) => {
   const data = issueDecoder(schema)
   const form = issueDecoder(Schema.fromFormData(fromStrings(schema)))
-  return (raw: unknown): Effect.Effect<unknown, InvalidInputFailure> => (isFormData(raw) ? form : data)(raw)
+  return (raw: unknown): Effect.Effect<unknown, InvalidInputFailure> => {
+    if (!isFormData(raw)) return data(raw)
+    const deep = tooDeep(raw)
+    if (deep === undefined) return form(raw)
+    const message = `Expected a form field nested at most ${MAX_FORM_KEY_DEPTH} levels deep`
+    return Effect.fail(new InvalidInputFailure([{ message, path: [deep.slice(0, 64)] }]))
+  }
 }
 
 /** Decodes a route's query from strings into `InvalidInputFailure` on a mismatch. */

@@ -228,6 +228,9 @@ another site can send them without a CORS preflight. A body with no content
 type answers 415, and a form whose `Origin` host is not this server's answers
 403 before it is read. The check matches Next's for actions: the forwarded
 host, the Host header or the URL host. No `Origin` passes, and `"null"` fails.
+Since the 2026-12-13 audit, a body stream that errors mid-read answers 400, not
+a reported 500, and a form field name nested more than 32 levels deep is a 400
+before any decode, for actions too.
 
 **D14. Each entry point is observed.** Added in V1.1. Each entry point's
 program runs with a `seam.entry` log annotation and, when a tracer backend is

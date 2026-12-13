@@ -16,7 +16,7 @@ Next.js registers every export of a `"use server"` file as an action. Keep schem
 
 All three are optional.
 
-- **`input`** decodes the argument with a schema. A mismatch returns `InvalidInput`, listing up to 100 issues. Input with more than 1,000 values lists only its first issue, so a huge bad payload stays cheap.
+- **`input`** decodes the argument with a schema. A mismatch returns `InvalidInput`, listing up to 100 issues. Input with more than 1,000 values lists only its first issue, so a huge bad payload stays cheap. A form field name nested more than 32 levels deep, such as `a[b][c]...`, is refused before decoding.
 - **`errors`** lists the `Schema.TaggedError` classes the browser receives as typed values. Anything not listed stays hidden. Every field of a listed error reaches the browser, so keep raw causes out of them. In dev, seam warns about a field that can hold any value, such as `cause: Schema.Defect()`.
 - **`output`** encodes the success value before it crosses to the browser. Plain data needs none. Use it when the value holds class instances such as `Option` or `DateTime`, which React can't serialize. In dev, seam fails an action that returns one without `output`, and the error names the value and where it sits.
 

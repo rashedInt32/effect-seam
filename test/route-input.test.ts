@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "@effect/vitest"
 import { Effect, Layer, Schema } from "effect"
 import * as Runtime from "../src/internal/runtime.ts"
 import { Seam } from "../src/index.ts"
+import * as Body from "../src/internal/body.ts"
 import { inRequest } from "./helpers.ts"
 
 afterEach(() => Runtime.resetAll())
@@ -174,5 +175,73 @@ describe("App.route searchParams", () => {
       Effect.succeed(Response.json({ search: context.searchParams === undefined, body: context.body === undefined })))
     const response = await call(handler, new Request("http://x/jobs?page=2"))
     expect(await response.json()).toEqual({ search: true, body: true })
+  })
+})
+
+describe("hostile input (audit 2026-12-13)", () => {
+  it("answers 400, and reports nothing, for a body that ends early", async () => {
+    const reports: Array<unknown> = []
+    const App = Seam.make(Layer.succeed(Seam.ErrorReporter, { report: (r) => Effect.sync(() => void reports.push(r)) }))
+    const POST = App.route({ body: NewJob }, () => Effect.succeed(new Response("ok")))
+    let sent = false
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent) return controller.error(new TypeError("terminated: other side closed"))
+        sent = true
+        controller.enqueue(new TextEncoder().encode("{\"type\":"))
+      },
+    })
+    const response = await inRequest({}, () => POST(post(body, { "content-type": "application/json" }), noParams))
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({
+      _tag: "InvalidInput",
+      issues: [{ message: "The request body ended early", path: [] }],
+    })
+    expect(reports).toEqual([])
+  })
+
+  it("refuses a form field nested past 32 levels before decoding it", async () => {
+    let decoded = 0
+    const Counted = Schema.String.check(Schema.makeFilter(() => (decoded++, true)))
+    const App = Seam.make(Layer.empty)
+    const POST = App.route({ body: Schema.Struct({ email: Counted, message: Schema.String }) }, () =>
+      Effect.succeed(new Response("ok")))
+    const form = new URLSearchParams({ email: "a@b.c", [`message${"[x]".repeat(100_000)}`]: "hi" })
+    const started = performance.now()
+    const response = await inRequest({}, () =>
+      POST(post(form.toString(), { "content-type": "application/x-www-form-urlencoded" }), noParams))
+    expect(response.status).toBe(400)
+    const { issues } = await response.json() as { issues: Array<{ message: string; path: Array<string> }> }
+    expect(issues).toEqual([{
+      message: "Expected a form field nested at most 32 levels deep",
+      path: [`message${"[x]".repeat(32)}`.slice(0, 64)],
+    }])
+    expect(decoded).toBe(0)
+    expect(performance.now() - started).toBeLessThan(1000)
+  })
+
+  it("still decodes a form field nested 32 levels deep", async () => {
+    type Tree = { readonly x?: Tree | undefined; readonly v?: string | undefined }
+    const Tree: Schema.Codec<Tree> = Schema.Struct({
+      x: Schema.optional(Schema.suspend(() => Tree)),
+      v: Schema.optional(Schema.String),
+    })
+    const App = Seam.make(Layer.empty)
+    const POST = App.route({ body: Schema.Struct({ t: Tree }) }, (_, { body }) => Effect.succeed(Response.json(body)))
+    const key = `t${"[x]".repeat(31)}[v]`
+    const response = await inRequest({}, () =>
+      POST(post(new URLSearchParams({ [key]: "deep" }).toString(), { "content-type": "application/x-www-form-urlencoded" }), noParams))
+    expect(response.status).toBe(200)
+  })
+
+  it("reads a query of many distinct keys in linear time, keeping repeats and __proto__", async () => {
+    const record = Body.searchRecord("http://x/?a=1&b=2&a=3&__proto__=p")
+    expect(record).toEqual(Object.fromEntries([["a", ["1", "3"]], ["b", "2"], ["__proto__", "p"]]))
+    expect(Object.getPrototypeOf(record)).toBe(Object.prototype)
+    const url = `http://x/?${Array.from({ length: 20_000 }, (_, i) => `k${i}=`).join("&")}`
+    const started = performance.now()
+    expect(Object.keys(Body.searchRecord(url))).toHaveLength(20_000)
+    // Quadratic took over a second for this; linear takes a few milliseconds.
+    expect(performance.now() - started).toBeLessThan(250)
   })
 })

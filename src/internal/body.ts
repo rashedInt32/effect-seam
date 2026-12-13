@@ -21,9 +21,10 @@ export type BodyRead =
 /**
  * Reads at most `max` bytes. A declared length over the cap is refused before
  * any read. A body with no declared length is read until it passes the cap,
- * then cancelled. Returns `undefined` when the body is too large.
+ * then cancelled. Returns `undefined` when the body is too large, and
+ * `"failed"` when the stream errors, as a dropped upload does.
  */
-const readCapped = async (request: Request, max: number): Promise<Uint8Array<ArrayBuffer> | undefined> => {
+const readCapped = async (request: Request, max: number): Promise<Uint8Array<ArrayBuffer> | undefined | "failed"> => {
   const declared = request.headers.get("content-length")
   if (declared !== null && Number(declared) > max) return undefined
   if (request.body === null) return new Uint8Array(0)
@@ -31,7 +32,13 @@ const readCapped = async (request: Request, max: number): Promise<Uint8Array<Arr
   const chunks: Array<Uint8Array> = []
   let size = 0
   for (;;) {
-    const { done, value } = await reader.read()
+    let read: ReadableStreamReadResult<Uint8Array>
+    try {
+      read = await reader.read()
+    } catch {
+      return "failed"
+    }
+    const { done, value } = read
     if (done) break
     size += value.byteLength
     if (size > max) {
@@ -93,6 +100,8 @@ export const readBody = async (request: Request, max: number): Promise<BodyRead>
   if (isForm(type) && !isSameOrigin(request)) return { _tag: "CrossSite" }
   const bytes = await readCapped(request, max)
   if (bytes === undefined) return { _tag: "TooLarge" }
+  // The client's doing, not a server fault, so it is a 400 and is not reported.
+  if (bytes === "failed") return { _tag: "Malformed", message: "The request body ended early" }
   if (bytes.byteLength === 0) return { _tag: "Parsed", value: undefined }
   if (type === "") return { _tag: "Unsupported" }
   if (isForm(type)) {
@@ -112,15 +121,16 @@ export const readBody = async (request: Request, max: number): Promise<BodyRead>
 
 /**
  * The query as a record: a key given once maps to its string, a repeated key
- * to all its values. `Object.fromEntries` defines keys, so `__proto__` stays
+ * to all its values. One pass over the pairs, since `getAll` per key scans
+ * them all each time. `Object.fromEntries` defines keys, so `__proto__` stays
  * a plain key.
  */
 export const searchRecord = (url: string): Record<string, string | Array<string>> => {
-  const params = new URL(url).searchParams
-  return Object.fromEntries(
-    [...new Set(params.keys())].map((key) => {
-      const all = params.getAll(key)
-      return [key, all.length === 1 ? all[0]! : all]
-    }),
-  )
+  const values = new Map<string, Array<string>>()
+  for (const [key, value] of new URL(url).searchParams) {
+    const all = values.get(key)
+    if (all === undefined) values.set(key, [value])
+    else all.push(value)
+  }
+  return Object.fromEntries([...values].map(([key, all]) => [key, all.length === 1 ? all[0]! : all]))
 }

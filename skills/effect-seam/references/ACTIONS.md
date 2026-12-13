@@ -42,7 +42,7 @@ export const submitJob = App.action(
 
 Options, all optional:
 
-- `input` decodes the argument. A `FormData` goes through `Schema.fromFormData`, so fields decode from strings (`Schema.Int` accepts `"3"`) and nested fields use bracket names (`address[zip]`). An array field accepts a single value, so one checked box still decodes into an array. A mismatch returns `InvalidInput` listing up to 100 issues, or only the first issue when the input holds more than 1,000 values.
+- `input` decodes the argument. A `FormData` goes through `Schema.fromFormData`, so fields decode from strings (`Schema.Int` accepts `"3"`) and nested fields use bracket names (`address[zip]`). An array field accepts a single value, so one checked box still decodes into an array. A mismatch returns `InvalidInput` listing up to 100 issues, or only the first issue when the input holds more than 1,000 values. A form field name nested more than 32 levels deep is refused before decoding.
 - `Form` (from `effect-seam/client` or the main entry) has schemas for fields browsers send in their own way:
   - `Form.File` for a file field, not `Schema.File`. It rejects a file input with no file chosen.
   - `Form.Checkbox` for a checkbox: `true` when posted, `false` when the field is missing.
