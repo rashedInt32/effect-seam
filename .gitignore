@@ -7,6 +7,7 @@ next-env.d.ts
 e2e/out/
 e2e/pack/tmp/
 *.tgz
+Program_TTrace_*
 .env*
 docs/.vitepress/cache/
 *.local.md

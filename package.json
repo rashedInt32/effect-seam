@@ -63,6 +63,7 @@
     "test": "vitest run",
     "test:e2e": "node e2e/run.mjs all",
     "test:pack": "node e2e/pack/run.mjs",
+    "verify": "npx --yes tla@0.0.22 \"models/*.tla.ts\" -noGenerateSpecTE",
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
