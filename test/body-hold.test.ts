@@ -1,7 +1,7 @@
 // SPEC D1 and D24: how a route's response body holds the slot, and how it lets go.
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { vi } from "vitest"
-import { Context, Effect, Layer, PubSub, Schema, Stream } from "effect"
+import { Cause, Context, Effect, Layer, PubSub, Schema, Stream } from "effect"
 import * as Runtime from "../src/internal/runtime.ts"
 import { Seam } from "../src/index.ts"
 import { inRequest } from "./helpers.ts"
@@ -126,7 +126,7 @@ describe("a held body the client leaves during App.dispose", () => {
 })
 
 describe("a route that returns a Response whose body was already read", () => {
-  it("rejects, and still lets App.dispose finish", async () => {
+  it("answers 500, and still lets App.dispose finish", async () => {
     vi.stubEnv("NODE_ENV", "production")
     const App = Seam.make(Layer.empty, { key: "locked-body" })
     const GET = App.route(Effect.promise(async () => {
@@ -134,7 +134,7 @@ describe("a route that returns a Response whose body was already read", () => {
       await upstream.text()
       return upstream
     }))
-    await expect(inRequest({}, () => GET(new Request("http://x/"), context))).rejects.toThrow(/locked/)
+    expect((await inRequest({}, () => GET(new Request("http://x/"), context))).status).toBe(500)
     const finished = await Promise.race([App.dispose().then(() => "disposed"), settle(300).then(() => "waiting")])
     expect(finished).toBe("disposed")
   })
@@ -289,14 +289,18 @@ describe("a body that never ends, in dev, after a reload", () => {
 describe("a route that returns one Response object on every call", () => {
   it("says what went wrong when the second call reuses its body", async () => {
     vi.stubEnv("NODE_ENV", "production")
-    const App = Seam.make(Layer.empty, { key: "shared-response" })
+    const errors: Array<string> = []
+    const App = Seam.make(
+      Layer.succeed(Seam.ErrorReporter, { report: ({ cause }) => Effect.sync(() => void errors.push(String(Cause.squash(cause)))) }),
+      { key: "shared-response" },
+    )
     // Built once, when the module loads. A Response's body can be sent once.
     const GET = App.route(Effect.succeed(new Response("hi")))
     const first = await inRequest({}, () => GET(new Request("http://x/"), context))
     expect(await first.text()).toBe("hi")
-    await expect(inRequest({}, () => GET(new Request("http://x/"), context))).rejects.toThrow(
-      /already read or locked.*Effect\.sync/,
-    )
+    expect((await inRequest({}, () => GET(new Request("http://x/"), context))).status).toBe(500)
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toMatch(/already read or locked.*Effect\.sync/)
   })
 })
 
@@ -328,5 +332,40 @@ describe("a body that is not an event stream, still open when App.dispose's time
       for (;;) if ((await reader.read()).done) return "closed"
     }
     await expect(drain()).rejects.toThrow(/shut down/)
+  })
+})
+
+// Audit 2026-12-21, E4 and E5: a response seam cannot send is a fault of the
+// route, so it is logged and reported like one, and answers 500.
+describe("a route whose response cannot be sent", () => {
+  const reporting = (key: string) => {
+    const reports: Array<string> = []
+    const App = Seam.make(
+      Layer.succeed(Seam.ErrorReporter, {
+        report: ({ entry, cause }) => Effect.sync(() => void reports.push(`${entry}: ${String(Cause.squash(cause))}`)),
+      }),
+      { key },
+    )
+    return { App, reports }
+  }
+
+  it("names what the handler returned when it is not a Response", async () => {
+    const { App, reports } = reporting("not-a-response")
+    const GET = App.route(Effect.succeed({ ok: true } as unknown as Response))
+    const response = await inRequest({}, () => GET(new Request("http://x/"), context))
+    expect(response.status).toBe(500)
+    expect(reports).toHaveLength(1)
+    expect(reports[0]).toMatch(/^route: Error: seam: the route returned an object, not a Response/)
+    expect(reports[0]).not.toMatch(/locked/)
+  })
+
+  it("reports a body that was already read", async () => {
+    const { App, reports } = reporting("reported-locked-body")
+    const GET = App.route(Effect.succeed(new Response("hi")))
+    await (await inRequest({}, () => GET(new Request("http://x/"), context))).text()
+    const second = await inRequest({}, () => GET(new Request("http://x/"), context))
+    expect(second.status).toBe(500)
+    expect(reports).toHaveLength(1)
+    expect(reports[0]).toMatch(/already read or locked/)
   })
 })

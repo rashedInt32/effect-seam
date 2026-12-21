@@ -806,9 +806,12 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
           ? undefined
           : yield* Effect.mapError(decodeSearch(Body.searchRecord(request.url)), refuse)
         const body = decodeBody === undefined ? undefined : yield* readBody(request)
-        return yield* (Effect.isEffect(handler)
+        const response = yield* (Effect.isEffect(handler)
           ? handler
           : Effect.suspend(() => handler(request, { params, searchParams, body })))
+        // Checked here, inside the span, so a response seam cannot send is logged and reported.
+        const unsendable = Runtime.unsendableResponse(response)
+        return unsendable === undefined ? response : yield* Effect.die(new Error(unsendable))
       })
       // Guards run before the query and body are read, so an anonymous caller gets the guard's answer.
       const program = Effect.suspend(() => {

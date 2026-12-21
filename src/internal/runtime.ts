@@ -383,11 +383,7 @@ export const holdForBody = (
     reader = response.body.getReader()
   } catch (error) {
     callerRelease?.()
-    throw new Error(
-      "seam: the route returned a Response whose body was already read or locked. A body can be sent once, " +
-        "so build the Response inside the Effect on each call, with Effect.sync(() => new Response(...)), not Effect.succeed.",
-      { cause: error },
-    )
+    throw new Error(USED_BODY, { cause: error })
   }
   const s = state(slot)
   const releaseSlot = s.drain.hold()
@@ -453,6 +449,25 @@ export const holdForBody = (
   if (entry.eventStream ? s.retired : s.expired) entry.end(entry.eventStream ? "close" : "error", REPLACED)
   else s.bodies.add(entry)
   return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers })
+}
+
+const USED_BODY = "seam: the route returned a Response whose body was already read or locked. A body can be sent once, " +
+  "so build the Response inside the Effect on each call, with Effect.sync(() => new Response(...)), not Effect.succeed."
+
+const describe = (value: unknown): string =>
+  value === null || value === undefined ? String(value) : `${/^[aeiou]/.test(typeof value) ? "an" : "a"} ${typeof value}`
+
+/**
+ * Why a route's value cannot be sent, or `undefined` when it can: it is not a
+ * Response, or its body was already read. Checked inside the route's program,
+ * so the failure is logged and reported like any other.
+ */
+export const unsendableResponse = (value: unknown): string | undefined => {
+  if (typeof value !== "object" || value === null || !("headers" in value) || !("body" in value)) {
+    return `seam: the route returned ${describe(value)}, not a Response. Return one, such as Response.json(value).`
+  }
+  const { body, bodyUsed } = value as Response
+  return bodyUsed || body?.locked === true ? USED_BODY : undefined
 }
 
 /** Test hook: disposes every slot and empties the registry. */
