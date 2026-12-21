@@ -174,7 +174,7 @@ export const mountApi = <E, RA>(
     return mounted
   }
 
-  const handle = (request: Request, context: NextRouteContext): Promise<Response> =>
+  const serve = (request: Request, context: NextRouteContext): Promise<Response> =>
     Runtime.withSlot(key, async (slot, runtime) => {
       const mounted = Runtime.derive(slot, runtime, mount, () => build(slot, runtime))
       // Production never replaces a mount, so only the slot holds the body, for App.dispose.
@@ -194,6 +194,10 @@ export const mountApi = <E, RA>(
       }
       return Runtime.holdForBody(slot, response, release, request)
     })
+
+  // After App.dispose the mount answers 503, as an App.route does.
+  const handle = (request: Request, context: NextRouteContext): Promise<Response> =>
+    serve(request, context).catch(Runtime.unavailable)
 
   return Object.fromEntries(METHODS.map((method) => [method, handle])) as Record<Method, RouteExport>
 }

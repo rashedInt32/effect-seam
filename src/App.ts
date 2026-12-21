@@ -469,7 +469,8 @@ export interface App<R> {
   /**
    * Shuts the app down: refuses new calls, waits for in-flight calls, held
    * response bodies and `Seam.after` tasks, then runs the layer's finalizers.
-   * Resolves once they ran. Calls that start after it fail. For a graceful
+   * Resolves once they ran. Calls that start after it fail, and a route
+   * answers 503. For a graceful
    * shutdown under `NEXT_MANUAL_SIG_HANDLE`, call it from a signal handler
    * registered in `instrumentation.ts`.
    *
@@ -837,14 +838,17 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
           log: true,
         }),
       )
-      const exit = await Runtime.withSlot(key, async (slot, runtime) => {
+      const served = Runtime.withSlot(key, async (slot, runtime) => {
         const exit = await runtime.runPromiseExit(
           withRequestServices(program, "route", snap, slot),
           { signal: request.signal },
         )
-        return Exit.isSuccess(exit) ? Exit.succeed(Runtime.holdForBody(slot, exit.value, undefined, request)) : exit
+        return Exit.isSuccess(exit)
+          ? Runtime.holdForBody(slot, exit.value, undefined, request)
+          : failureResponse(exit.cause, request, ran)
       })
-      return Exit.isSuccess(exit) ? exit.value : failureResponse(exit.cause, request, ran)
+      // After App.dispose a route answers 503, where a page throws.
+      return served.catch(Runtime.unavailable)
     }
   }
 

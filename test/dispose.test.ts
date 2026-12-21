@@ -350,3 +350,38 @@ describe("App.dispose: response bodies", () => {
     })
   }
 })
+
+// SPEC D24, since the 2026-12-21 audit: a load balancer reads a 503 as "try
+// another instance". A rejection became Next's 500.
+describe("a route called after App.dispose", () => {
+  const context = { params: Promise.resolve({}) }
+
+  it("answers 503, and never runs the handler", async () => {
+    const App = Seam.make(Layer.empty, { key: "closed-route" })
+    let ran = false
+    const GET = App.route(Effect.sync(() => {
+      ran = true
+      return new Response("ok")
+    }))
+    await App.dispose()
+    const response = await inRequest({}, () => GET(new Request("http://x/"), context))
+    expect(response.status).toBe(503)
+    expect(await response.text()).toBe("Service Unavailable")
+    expect(ran).toBe(false)
+  })
+
+  it("answers 503 from App.api too", async () => {
+    const App = Seam.make(Layer.empty, { key: "closed-api" })
+    const { GET } = App.api(HttpRouter.add("GET", "/*", HttpServerResponse.text("ok")))
+    await App.dispose()
+    const response = await inRequest({}, () => GET(new Request("http://x/v1"), context))
+    expect(response.status).toBe(503)
+  })
+
+  it("a page still throws, so Next.js renders its error page", async () => {
+    const App = Seam.make(Layer.empty, { key: "closed-page" })
+    const Page = App.page(Effect.succeed("ok"))
+    await App.dispose()
+    await expect(Page({ params: Promise.resolve({}), searchParams: Promise.resolve({}) })).rejects.toThrow(/was disposed/)
+  })
+})

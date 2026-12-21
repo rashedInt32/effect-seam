@@ -120,6 +120,8 @@ const state = (slot: Slot): State => slot as unknown as State
 const opaqueSlot = (s: State): Slot => s as unknown as Slot
 
 const REGISTRY = Symbol.for("effect-seam/registry")
+/** Marks the error a call gets once its app was disposed. */
+const DISPOSED = Symbol.for("effect-seam/disposed")
 
 type Registry = Map<string, State>
 
@@ -269,7 +271,9 @@ export const withSlot = async <A>(key: string, f: (slot: Slot, runtime: AnyRunti
   if (slot === undefined) {
     throw new Error(`seam: no app is registered under the key "${key}". Call Seam.make first.`)
   }
-  if (slot.closed) throw new Error(`seam: the app "${key}" was disposed. App.dispose() is for shutdown.`)
+  if (slot.closed) {
+    throw Object.assign(new Error(`seam: the app "${key}" was disposed. App.dispose() is for shutdown.`), { [DISPOSED]: true })
+  }
   const release = slot.drain.hold()
   const runtime = slot.runtime
   let failed = false
@@ -286,6 +290,15 @@ export const withSlot = async <A>(key: string, f: (slot: Slot, runtime: AnyRunti
     if (failed && slot.runtime !== runtime) void disposeRuntime(runtime)
     release()
   }
+}
+
+/**
+ * The answer to a route called after `App.dispose`: 503, which a load balancer
+ * reads as "try another instance". Any other error is thrown again.
+ */
+export const unavailable = (error: unknown): Response => {
+  if (error instanceof Error && DISPOSED in error) return new Response("Service Unavailable", { status: 503 })
+  throw error
 }
 
 /**
