@@ -95,6 +95,56 @@ describe("Seam.sse", () => {
   })
 })
 
+// SPEC D27: a proxy drops a connection that stays silent past its idle timeout.
+describe("Seam.sse keep-alive", () => {
+  const beats = (body: string) => body.split("\n\n").filter((frame) => frame === ": keep-alive").length
+  const read = async (response: Response, ms: number) => {
+    const out: Array<string> = []
+    const reader = response.body!.getReader()
+    const done = new Promise<"done">((resolve) => setTimeout(() => resolve("done"), ms))
+    for (;;) {
+      const chunk = await Promise.race([reader.read(), done])
+      if (chunk === "done" || chunk.done) break
+      out.push(text.decode(chunk.value))
+    }
+    await reader.cancel()
+    return out.join("")
+  }
+  const serveWith = (events: Stream.Stream<typeof Job.Type>, options: Seam.SseOptions) => {
+    const App = Seam.make(Layer.empty)
+    const GET = App.route(Seam.sse(events, Job, options))
+    return inRequest({}, () => GET(new Request("http://x/stream"), context))
+  }
+
+  it("sends a comment frame each interval while the stream is quiet", async () => {
+    const body = await read(await serveWith(Stream.never, { keepAlive: "20 millis" }), 110)
+    expect(body.startsWith(": connected\n\n")).toBe(true)
+    expect(beats(body)).toBeGreaterThanOrEqual(3)
+    expect(beats(body)).toBeLessThanOrEqual(6)
+  })
+
+  it("sends none with keepAlive false", async () => {
+    expect(await read(await serveWith(Stream.never, { keepAlive: false }), 60)).toBe(": connected\n\n")
+  })
+
+  it("defaults to 15 seconds, so a short stream has none", async () => {
+    expect(beats(await frames(await serveWith(Stream.make(job), {})))).toBe(0)
+  })
+
+  it("ends with the stream, and keeps every event", async () => {
+    const slow = Stream.make(job, job).pipe(Stream.mapEffect((value) => Effect.as(Effect.sleep(30), value)))
+    const body = await frames(await serveWith(slow, { keepAlive: "10 millis" }))
+    expect(body.split("\n\n").filter((frame) => frame.startsWith("data: "))).toHaveLength(2)
+    expect(beats(body)).toBeGreaterThanOrEqual(2)
+  })
+
+  it("throws for an interval it cannot read", () => {
+    const App = Seam.make(Layer.empty)
+    expect(() => App.route(Seam.sse(Stream.never, Job, { keepAlive: 15 as never }))).toThrow(/keepAlive must be a duration/)
+    expect(() => Seam.sse(Stream.never, Job, { keepAlive: "0 seconds" })).toThrow(/keepAlive must be a duration above zero/)
+  })
+})
+
 describe("Sse.decoder", () => {
   it("decodes what Seam.sse sent, with the same schema", async () => {
     const response = await serve(Stream.make(job))
@@ -109,6 +159,7 @@ describe("Sse.listen", () => {
   class FakeEventSource {
     static last: FakeEventSource | undefined
     onmessage: ((event: { data: string }) => void) | null = null
+    onerror: ((event: unknown) => void) | null = null
     closed = false
     constructor(readonly url: string, readonly init?: { withCredentials?: boolean }) {
       FakeEventSource.last = this
@@ -132,6 +183,19 @@ describe("Sse.listen", () => {
       expect(invalid).toEqual(["nope"])
       stop()
       expect(source.closed).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("calls onError when the connection drops", () => {
+    vi.stubGlobal("EventSource", FakeEventSource)
+    try {
+      const errors: Array<unknown> = []
+      Sse.listen("/api/jobs/stream", Job, () => {}, { onError: (event) => errors.push(event) })
+      const event = { type: "error" }
+      FakeEventSource.last!.onerror!(event)
+      expect(errors).toEqual([event])
     } finally {
       vi.unstubAllGlobals()
     }

@@ -24,6 +24,13 @@ export const decoder = <S extends Schema.ConstraintDecoder<unknown>>(schema: S):
 export interface ListenOptions {
   /** Called with the raw `data` of an event that does not decode. */
   readonly onInvalid?: ((data: string) => void) | undefined
+  /**
+   * Called when the connection drops or cannot open. The browser reconnects
+   * on its own, so use this to show a state, not to retry.
+   *
+   * @since 0.3.0
+   */
+  readonly onError?: ((event: Event) => void) | undefined
   /** Sends cookies to another origin. Same-origin requests send them anyway. */
   readonly withCredentials?: boolean | undefined
 }
@@ -51,5 +58,6 @@ export const listen = <S extends Schema.ConstraintDecoder<unknown>>(
     if (Option.isSome(value)) onEvent(value.value)
     else options.onInvalid?.(event.data)
   }
+  if (options.onError !== undefined) source.onerror = options.onError
   return () => source.close()
 }
