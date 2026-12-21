@@ -530,8 +530,26 @@ const onlyNavigation = <A, R>(guard: Effect.Effect<A, unknown, R>): Effect.Effec
 const toEffect = <Props, A, E, R>(handler: Handler<Props, A, E, R>, props: Props): Effect.Effect<A, E, R> =>
   Effect.isEffect(handler) ? handler : Effect.suspend(() => handler(props))
 
-const pickInput = (args: ReadonlyArray<unknown>): unknown =>
-  args.length >= 2 && Decode.isFormData(args[1]) ? args[1] : args[0]
+/** What `useActionState` passes before the form: nothing yet, or the last result. */
+const isActionState = (u: unknown): boolean =>
+  u === null || u === undefined ||
+  (typeof u === "object" && "_tag" in u && (u._tag === "Idle" || u._tag === "Success" || u._tag === "Failure"))
+
+/**
+ * The input among an action's arguments: the form of a `useActionState` call,
+ * else the first argument. An argument bound with `.bind` also arrives before
+ * the form, and is dropped, so in dev that is said.
+ */
+const pickInput = (args: ReadonlyArray<unknown>): unknown => {
+  if (args.length < 2 || !Decode.isFormData(args[1])) return args[0]
+  if (Runtime.currentMode() === "development" && !isActionState(args[0])) {
+    console.warn(
+      "seam: an action got an argument before its FormData that is not an action state, and dropped it. " +
+        "Arguments bound with .bind are not supported. Send the value as a hidden field instead.",
+    )
+  }
+  return args[1]
+}
 
 /**
  * A plain `<form action={action}>` post ignores the result, so in dev, say so

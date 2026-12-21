@@ -91,6 +91,45 @@ describe("in dev, a plain form post", () => {
   })
 })
 
+// Audit 2026-12-21: `action.bind(null, id)` puts `id` before the form, where
+// useActionState puts the last state. seam reads the form and drops the rest.
+describe("in dev, an argument bound before the form", () => {
+  const echo = () =>
+    Seam.make(Layer.empty).action({ input: Schema.Struct({ name: Schema.String }) }, (input) => Effect.succeed(input.name))
+  const form = () => {
+    const data = new FormData()
+    data.set("name", "ada")
+    return data
+  }
+
+  it("warns that it was dropped, and still reads the form", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const act = echo() as unknown as (...args: ReadonlyArray<unknown>) => Promise<unknown>
+      expect(await act("job-1", form())).toEqual(ActionResult.success("ada"))
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(String(warn.mock.calls[0]![0])).toMatch(/dropped it.*\.bind are not supported.*hidden field/)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("stays quiet for every state useActionState passes, and in production", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const act = echo() as unknown as (...args: ReadonlyArray<unknown>) => Promise<unknown>
+      for (const state of [ActionResult.initial, ActionResult.success("x"), ActionResult.failure({ _tag: "Busy" }), null, undefined]) {
+        await act(state, form())
+      }
+      vi.stubEnv("NODE_ENV", "production")
+      await act("job-1", form())
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})
+
 describe("in dev, a declared error with a field that can hold anything (review B3)", () => {
   class DatabaseError extends Schema.TaggedError<DatabaseError>()("DatabaseError", { cause: Schema.Defect() }) {}
   class Opaque extends Schema.TaggedError<Opaque>()("Opaque", {
