@@ -129,3 +129,33 @@ describe("the async context the layer builds in", () => {
     expect(new Set(seen)).toEqual(new Set([undefined]))
   })
 })
+
+// SPEC D26.
+describe("App.ready", () => {
+  it("builds the layer before any request", async () => {
+    vi.stubEnv("NODE_ENV", "production")
+    let builds = 0
+    const App = Seam.make(Layer.effect(Probe, Effect.sync(() => Probe.of({ id: ++builds }))), { key: "ready" })
+    expect(builds).toBe(0)
+    await App.ready()
+    expect(builds).toBe(1)
+    expect(await App.run(Effect.map(Probe, (probe) => probe.id))).toBe(1)
+  })
+
+  it("rejects with the layer's error, and the next call builds again", async () => {
+    vi.stubEnv("NODE_ENV", "production")
+    let attempts = 0
+    const Flaky = Layer.effect(Probe, Effect.suspend(() => ++attempts === 1 ? Effect.fail(new Error("database down")) : Effect.succeed(Probe.of({ id: attempts }))))
+    const App = Seam.make(Flaky, { key: "ready-flaky" })
+    await expect(App.ready()).rejects.toThrow(/database down/)
+    await App.ready()
+    expect(attempts).toBe(2)
+    await App.ready()
+    expect(attempts).toBe(2)
+  })
+
+  it("is not on a guarded app, whose runtime is the base app's", () => {
+    const App = Seam.make(Layer.empty, { key: "ready-guarded" })
+    expect("ready" in App.with(Effect.void)).toBe(false)
+  })
+})

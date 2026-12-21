@@ -467,6 +467,26 @@ export interface App<R> {
   }
 
   /**
+   * Builds the app layer now, instead of on the first request. Resolves once
+   * it is built, and rejects with the layer's error. Call it from `register`
+   * in `instrumentation.ts`, so the server fails at boot when a service cannot
+   * start, and the first request does not wait for the build. A failed build
+   * is retried by the next call, as on a request.
+   *
+   * @example
+   * // instrumentation.ts
+   * export async function register() {
+   *   if (process.env.NEXT_RUNTIME === "nodejs") {
+   *     const { App } = await import("./lib/app")
+   *     await App.ready()
+   *   }
+   * }
+   *
+   * @since 0.3.0
+   */
+  readonly ready: () => Promise<void>
+
+  /**
    * Shuts the app down: refuses new calls, waits for in-flight calls, held
    * response bodies and `Seam.after` tasks, then runs the layer's finalizers.
    * Resolves once they ran. Calls that start after it fail, and a route
@@ -489,11 +509,11 @@ export interface App<R> {
 /**
  * What `App.with` returns: the same app with a guard in front of every entry.
  * It has no `api`, because an `HttpApi` has its own middleware. It has no
- * `dispose` either: the runtime is the base app's, so dispose that.
+ * `ready` or `dispose` either: the runtime is the base app's.
  *
  * @since 0.2.0
  */
-export interface GuardedApp<R> extends Omit<App<R>, "api" | "dispose"> {}
+export interface GuardedApp<R> extends Omit<App<R>, "api" | "ready" | "dispose"> {}
 
 /** Runs an app's guards around an entry's Effect. The base app has none. */
 type Guards = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, unknown, unknown>
@@ -880,6 +900,7 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
       : (effect) => Effect.provideServiceEffect(effect, serviceOrCheck as Context.Key<unknown, unknown>, guard)
     const derived = makeApp<unknown>(key, (effect) => guards(own(effect))) as unknown as Record<string, unknown>
     delete derived.api
+    delete derived.ready
     delete derived.dispose
     return derived
   }
@@ -895,6 +916,7 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
     api: <E, RA>(routes: Layer.Layer<never, E, RA>) => mountApi(key, routes),
     run,
     fn,
+    ready: () => Runtime.withSlot(key, (_slot, runtime) => runtime.runPromise(Effect.void)),
     dispose: (options?: DisposeOptions) => {
       // A timeout it cannot read rejects, rather than throwing in a signal handler.
       let timeout: number | undefined
