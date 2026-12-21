@@ -102,18 +102,51 @@ const hasAtMostValues = (raw: unknown, limit: number): boolean => {
 }
 
 /**
+ * Input nested deeper than this may overflow the stack under a schema that
+ * recurses, such as a tree built with `Schema.suspend`. Nothing a person
+ * writes nests this deep.
+ */
+const DEEP_INPUT = 64
+
+/** True when `raw` nests deeper than `limit`. Stops at the first value that does. */
+const nestsPast = (raw: unknown, limit: number): boolean => {
+  const stack: Array<readonly [unknown, number]> = [[raw, 0]]
+  while (stack.length > 0) {
+    const [value, depth] = stack.pop()!
+    if (typeof value !== "object" || value === null || value instanceof Blob || isFormData(value)) continue
+    if (depth > limit) return true
+    for (const child of Array.isArray(value) ? value : Object.values(value)) stack.push([child, depth + 1])
+  }
+  return false
+}
+
+const isStackOverflow = (defect: unknown): boolean => defect instanceof RangeError && /call stack/i.test(defect.message)
+
+/**
  * Decodes with one codec into `InvalidInputFailure` on a mismatch. Built once
  * per entry point.
+ *
+ * A recursive schema decodes by recursion, so a payload nested deep enough
+ * overflows the stack. That is the caller's doing, not a fault, so it is bad
+ * input too. The check runs only after an overflow, and only deep input
+ * counts, so a schema that recurses forever on its own stays a defect.
  */
 const issueDecoder = (codec: Codec) => {
   const first = Schema.decodeUnknownEffect(codec, { errors: "first" })
   const all = Schema.decodeUnknownExit(codec, { errors: "all" })
   return (raw: unknown): Effect.Effect<unknown, InvalidInputFailure> =>
-    Effect.mapError(first(raw), (error) => {
-      if (!hasAtMostValues(raw, MAX_VALUES_FOR_ALL_ISSUES)) return new InvalidInputFailure(toIssues(error))
-      const every = Exit.findError(all(raw))
-      return new InvalidInputFailure(toIssues(Result.isSuccess(every) ? every.success : error))
-    })
+    Effect.suspend(() => first(raw)).pipe(
+      Effect.mapError((error) => {
+        if (!hasAtMostValues(raw, MAX_VALUES_FOR_ALL_ISSUES)) return new InvalidInputFailure(toIssues(error))
+        const every = Exit.findError(all(raw))
+        return new InvalidInputFailure(toIssues(Result.isSuccess(every) ? every.success : error))
+      }),
+      Effect.catchDefect((defect) =>
+        isStackOverflow(defect) && nestsPast(raw, DEEP_INPUT)
+          ? Effect.fail(new InvalidInputFailure([{ message: "The input is nested too deep", path: [] }]))
+          : Effect.die(defect)
+      ),
+    )
 }
 
 /**

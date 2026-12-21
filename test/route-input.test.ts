@@ -273,3 +273,46 @@ describe("hostile input (audit 2026-12-13)", () => {
     expect(performance.now() - started).toBeLessThan(250)
   })
 })
+
+// Audit 2026-12-21, E3. The abuse case: a schema that recurses, and a body
+// nested deep enough to overflow the stack while it decodes.
+describe("a body nested too deep for a recursive schema", () => {
+  interface Tree extends ReadonlyArray<Tree> {}
+  const Tree: Schema.Codec<Tree, Tree> = Schema.Array(Schema.suspend((): Schema.Codec<Tree, Tree> => Tree))
+  const nested = (depth: number) => "[".repeat(depth) + "]".repeat(depth)
+
+  const setupTree = () => {
+    const reports: Array<unknown> = []
+    const App = Seam.make(Layer.succeed(Seam.ErrorReporter, { report: (r) => Effect.sync(() => void reports.push(r)) }))
+    const POST = App.route({ body: Tree }, () => Effect.succeed(new Response("ok")))
+    return { POST, reports }
+  }
+
+  it("answers 400 with InvalidInput, and reports nothing", async () => {
+    const { POST, reports } = setupTree()
+    const response = await call(POST, post(nested(100_000), { "content-type": "application/json" }))
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({
+      _tag: "InvalidInput",
+      issues: [{ message: "The input is nested too deep", path: [] }],
+    })
+    expect(reports).toEqual([])
+  })
+
+  it("still decodes a body nested 64 levels deep", async () => {
+    const { POST, reports } = setupTree()
+    const response = await call(POST, post(nested(64), { "content-type": "application/json" }))
+    expect(response.status).toBe(200)
+    expect(reports).toEqual([])
+  })
+
+  it("an action answers InvalidInput for it too", async () => {
+    const App = Seam.make(Layer.empty)
+    const save = App.action({ input: Tree }, () => Effect.succeed("ok"))
+    const result = await inRequest({}, () => save(JSON.parse(nested(100_000)) as Tree))
+    expect(result).toEqual({
+      _tag: "Failure",
+      error: { _tag: "InvalidInput", issues: [{ message: "The input is nested too deep", path: [] }] },
+    })
+  })
+})
