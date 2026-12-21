@@ -130,7 +130,9 @@ export const mountApi = <E, RA>(
   const mount: Mount = { created: performance.now() }
 
   const build = (slot: Runtime.Slot, runtime: Runtime.AnyRuntime): Mounted => {
-    const built = runtime.context().then((context) => {
+    // The routes layer builds here, on the mount's first request. Like the app
+    // layer, it builds outside that request, so a fiber it forks keeps no request's stores.
+    const built = runtime.context().then((context) => Runtime.outside(slot, () => {
       // The App.api signature limits RA to app services plus what these layers provide.
       // provideMerge, not provide: the server's own fibers must see the app's
       // tracer and logger, or the request span and access log go elsewhere.
@@ -156,7 +158,7 @@ export const mountApi = <E, RA>(
         },
         (error: unknown) => handler.dispose().catch(() => undefined).then(() => Promise.reject(error)),
       )
-    })
+    }))
     let cancelCleanup = () => {}
     let disposing: Promise<void> | undefined
     // Runs once, from retirement or from the slot's own disposal, whichever comes

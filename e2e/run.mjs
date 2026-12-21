@@ -664,6 +664,17 @@ const cacheComponentsScenario = async () => {
     }
     check(scenario, "27", "next start regenerates a traced static route without request data",
       kind("/api/revalidating") === "○" && laterStamp !== firstStamp, `${kinds("/api/revalidating")}, ${firstStamp} then ${laterStamp}`)
+    // /api/bg is static, so its first run under next start is a regeneration, and that run builds the Polling layer.
+    server.mark("bg")
+    for (let i = 0; i < 8; i++) {
+      await server.get("/api/bg")
+      await wait(500)
+    }
+    const bg = between(server.events(), "bg", undefined)
+    const count = (ev) => bg.filter((e) => e.ev === ev).length
+    check(scenario, "28", "a layer's background fetch keeps working when a regeneration built the layer",
+      count("bg-build") === 1 && count("bg-fetch") >= 3 && count("bg-fetch-error") === 0,
+      `builds=${count("bg-build")} starts=${count("bg-fetch-start")} done=${count("bg-fetch")} errors=${count("bg-fetch-error")}`)
     const echo = await (await server.get("/api/header", { headers: { "x-echo": "cc" } })).json()
     check(scenario, "27", "the dynamic route reads each request's header", echo.echo === "cc", JSON.stringify(echo))
     const errors = server.serverOutput().split("\n").filter((line) => /error/i.test(line))

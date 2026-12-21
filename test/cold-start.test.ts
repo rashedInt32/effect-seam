@@ -5,7 +5,7 @@ import { vi } from "vitest"
 import { Context, Deferred, Effect, Layer } from "effect"
 import * as Runtime from "../src/internal/runtime.ts"
 import { Seam } from "../src/index.ts"
-import { inRequest } from "./helpers.ts"
+import { inRequest, requestStore } from "./helpers.ts"
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -102,5 +102,30 @@ describe("App.dispose under concurrency", () => {
     expect(await call).toBe(1)
     await one
     expect(events).toEqual(["disposed"])
+  })
+})
+
+// Audit 2026-12-21, E2. The first call starts the layer build, and a fiber
+// the layer forks keeps the async context it was built in.
+describe("the async context the layer builds in", () => {
+  it("is the one Seam.make ran in, so a layer's fiber never reads the first request's stores", async () => {
+    vi.stubEnv("NODE_ENV", "production")
+    const seen: Array<string | undefined> = []
+    const Background = Layer.effectDiscard(
+      Effect.sync(() => seen.push(requestStore.getStore()?.headers.get("x-id") ?? undefined)).pipe(
+        Effect.andThen(Effect.sleep(5)),
+        Effect.forever,
+        Effect.forkScoped,
+      ),
+    )
+    const App = Seam.make(Background, { key: "outside" })
+    const GET = App.route(Effect.map(Seam.header("x-id"), (id) => new Response(id)))
+    const context = { params: Promise.resolve({}) }
+    const first = await inRequest({ headers: { "x-id": "first" } }, () => GET(new Request("http://x/"), context))
+    // The request still reads its own store.
+    expect(await first.text()).toBe("first")
+    await settle(30)
+    expect(seen.length).toBeGreaterThan(2)
+    expect(new Set(seen)).toEqual(new Set([undefined]))
   })
 })

@@ -6,7 +6,7 @@ import { HttpIncomingMessage, HttpRouter, HttpServerResponse } from "effect/http
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import * as Runtime from "../src/internal/runtime.ts"
 import { Seam } from "../src/index.ts"
-import { inRequest } from "./helpers.ts"
+import { inRequest, requestStore } from "./helpers.ts"
 
 afterEach(() => Runtime.resetAll())
 
@@ -198,5 +198,27 @@ describe("a mount a dev edit retires", () => {
       error.mockRestore()
     }
     expect(unhandled).toEqual([])
+  })
+})
+
+// Audit 2026-12-21, SPEC D26: the first request to a mount builds its routes layer.
+describe("the async context an App.api mount builds its routes layer in", () => {
+  it("is the one Seam.make ran in, so the layer's fiber never reads the first request's stores", async () => {
+    const seen: Array<string | undefined> = []
+    const Background = Layer.effectDiscard(
+      Effect.sync(() => seen.push(requestStore.getStore()?.headers.get("x-id") ?? undefined)).pipe(
+        Effect.andThen(Effect.sleep(5)),
+        Effect.forever,
+        Effect.forkScoped,
+      ),
+    )
+    const App = Seam.make(Layer.empty, { key: "api-outside" })
+    const { GET } = App.api(Layer.merge(HttpRouter.add("GET", "/*", HttpServerResponse.text("ok")), Background))
+    const response = await inRequest({ headers: { "x-id": "first" } }, () =>
+      GET(new Request("http://x/api/a"), { params: Promise.resolve({ path: ["a"] }) }))
+    expect(await response.text()).toBe("ok")
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(seen.length).toBeGreaterThan(2)
+    expect(new Set(seen)).toEqual(new Set([undefined]))
   })
 })

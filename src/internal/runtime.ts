@@ -13,6 +13,7 @@
  * The registry lives on globalThis because seam itself is loaded once per
  * bundler layer too.
  */
+import { AsyncLocalStorage } from "node:async_hooks"
 import { type Layer, ManagedRuntime } from "effect"
 
 export type Mode = "development" | "production"
@@ -69,6 +70,15 @@ export interface Slot {
 
 interface State {
   readonly layer: Layer.Layer<unknown, unknown, never>
+  /**
+   * Runs the layer build in the async context `Seam.make` ran in. The first
+   * call starts the build, and a fiber the layer forks keeps the context it
+   * was built in. In the call's own context, that fiber would read the first
+   * request's stores for good. Next.js then treats its `fetch` as that
+   * request's, and under Cache Components, where the first call can be a
+   * prerender, the `fetch` never settles.
+   */
+  readonly outside: <T>(build: () => T) => T
   /** Built from whichever module copy installed it. Typed per App at the call site. Replaced after a failed build. */
   runtime: AnyRuntime
   /** Values built from a runtime, such as API handlers, keyed by their owner. See `derive`. */
@@ -186,6 +196,7 @@ export const install = <R, ER>(key: string, layer: Layer.Layer<R, ER, never>, mo
   const draining = previous?.draining ?? new Set<State>()
   const slot: State = {
     layer: anyLayer,
+    outside: AsyncLocalStorage.snapshot(),
     runtime: makeRuntime(anyLayer),
     derived: new Map(),
     cleanups: [],
@@ -264,7 +275,7 @@ export const withSlot = async <A>(key: string, f: (slot: Slot, runtime: AnyRunti
   let failed = false
   try {
     if (runtime.cachedContext === undefined) {
-      failed = await runtime.context().then(() => false, () => true)
+      failed = await slot.outside(() => runtime.context()).then(() => false, () => true)
       if (failed && slot.runtime === runtime && !slot.disposed) {
         slot.runtime = makeRuntime(slot.layer)
         slot.derived.clear()
@@ -282,6 +293,12 @@ export const withSlot = async <A>(key: string, f: (slot: Slot, runtime: AnyRunti
  * disposes its runtime only after the work ends. Release is idempotent.
  */
 export const hold = (slot: Slot): (() => void) => state(slot).drain.hold()
+
+/**
+ * Runs `build` in the async context `Seam.make` ran in, as the layer build
+ * does. For whatever else builds a layer on a first request.
+ */
+export const outside = <T>(slot: Slot, build: () => T): T => state(slot).outside(build)
 
 /** Aborts when the slot is disposed. Work that holds the slot but is not a fiber of its runtime stops on it. */
 export const ending = (slot: Slot): AbortSignal => state(slot).ending.signal
