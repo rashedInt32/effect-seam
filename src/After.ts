@@ -7,7 +7,7 @@
 import { Effect } from "effect"
 import { observe } from "./internal/observe.ts"
 import { host } from "./internal/host.ts"
-import { hold, type Slot } from "./internal/runtime.ts"
+import { ending, hold, type Slot } from "./internal/runtime.ts"
 import type { Snapshot } from "./internal/snapshot.ts"
 import { RequestContext } from "./Request.ts"
 
@@ -29,18 +29,22 @@ export const after = <E, R>(effect: Effect.Effect<void, E, R>): Effect.Effect<vo
     const context = yield* Effect.context<R>()
     const request = yield* RequestContext
     const task = effect.pipe(observe("after", { span: "seam.after", log: true }), Effect.ignoreCause)
-    yield* request.after(() => Effect.runPromiseWith(context)(task))
+    // The signal aborts when the app is disposed with the task still running. It then ends, and never rejects.
+    yield* request.after((signal) =>
+      Effect.runPromiseExitWith(context)(task, { signal }).then(() => undefined)
+    )
   })
 
 /**
  * Hands a task to Next's `after` for one call on `slot`. The task holds the
- * slot, so a dev reload waits for it. Inside `SeamTest`, it runs once the
- * call ends.
+ * slot, so a dev reload waits for it, and gets the signal that aborts when the
+ * slot is disposed under it. Inside `SeamTest`, it runs once the call ends.
  */
-export const scheduleAfter = (snap: Snapshot, slot: Slot) => (task: () => Promise<void>): Effect.Effect<void> =>
+export const scheduleAfter =
+  (snap: Snapshot, slot: Slot) => (task: (signal?: AbortSignal) => Promise<void>): Effect.Effect<void> =>
   Effect.sync(() => {
     const release = hold(slot)
-    const held = () => task().finally(release)
+    const held = () => task(ending(slot)).finally(release)
     try {
       snap(() => host().after(held))
     } catch (error) {

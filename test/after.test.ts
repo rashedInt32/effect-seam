@@ -94,3 +94,32 @@ describe("Seam.after", () => {
       expect(yield* Ref.get(audit.log)).toEqual(["after"])
     }).pipe(Effect.provide(Layer.merge(AuditLive, Seam.testLayer()))))
 })
+
+// Audit 2026-12-21, E1: an after task is not a fiber of the runtime, so the
+// deadline has to stop it itself.
+describe("Seam.after work still running when App.dispose's timeout passes", () => {
+  it("is interrupted, and never resumes on services the finalizers closed", async () => {
+    vi.stubEnv("NODE_ENV", "production")
+    const events: Array<string> = []
+    const Closing = Layer.effectDiscard(Effect.addFinalizer(() => Effect.sync(() => events.push("finalizer"))))
+    const App = Seam.make(Closing, { key: "after-deadline" })
+    const GET = App.route(Effect.gen(function*() {
+      yield* Seam.after(
+        Effect.sleep(80).pipe(
+          Effect.andThen(Effect.sync(() => events.push("resumed"))),
+          Effect.onInterrupt(() => Effect.sync(() => events.push("interrupted"))),
+        ),
+      )
+      return new Response("ok")
+    }))
+    await inRequest({}, () => GET(new Request("http://x/"), { params: Promise.resolve({}) }))
+    const task = inRequest({}, () => afterCallbacks[0]!())
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await App.dispose({ timeout: "20 millis" })
+    // Next.js awaits the task: it settles, and does not reject.
+    await expect(task).resolves.toBeUndefined()
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    expect(events).toEqual(["interrupted", "finalizer"])
+    vi.unstubAllEnvs()
+  })
+})

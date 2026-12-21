@@ -57,8 +57,11 @@ export class RequestContext extends Context.Service<RequestContext, {
   readonly cookies: Effect.Effect<ReadonlyArray<RequestCookie>>
   /** Waits for a real request, like Next's `connection()`. */
   readonly connection: Effect.Effect<void>
-  /** Schedules a task for after the response. Use `Seam.after`. */
-  readonly after: (task: () => Promise<void>) => Effect.Effect<void>
+  /**
+   * Schedules a task for after the response. Use `Seam.after`. The task may
+   * be given a signal that aborts when the app is disposed under it.
+   */
+  readonly after: (task: (signal?: AbortSignal) => Promise<void>) => Effect.Effect<void>
 }>()("effect-seam/RequestContext") {}
 
 /**
@@ -168,7 +171,7 @@ export const snapshotOf = (request: RequestContext["Service"]): Snapshot | undef
  */
 export const liveRequestContext = (
   snap: Snapshot,
-  after: (task: () => Promise<void>) => Effect.Effect<void>,
+  after: (task: (signal?: AbortSignal) => Promise<void>) => Effect.Effect<void>,
 ): RequestContext["Service"] =>
   RequestContext.of({
     [SNAPSHOT]: snap,
@@ -206,7 +209,7 @@ export const testLayer = (init: {
         headers: Effect.sync(() => requestHeaders),
         cookies: Effect.sync(() => [...jar].map(([name, value]) => ({ name, value }))),
         connection: Effect.void,
-        after: (task) => Effect.promise(task),
+        after: (task) => Effect.promise(() => task()),
       }),
     ),
     Layer.succeed(

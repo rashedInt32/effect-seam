@@ -299,3 +299,34 @@ describe("a route that returns one Response object on every call", () => {
     )
   })
 })
+
+// Audit 2026-12-21, E1: the deadline ran the finalizers but left such a body streaming.
+describe("a body that is not an event stream, still open when App.dispose's timeout passes", () => {
+  it("ends with an error and cancels its source, so nothing streams on closed services", async () => {
+    vi.stubEnv("NODE_ENV", "production")
+    const events: Array<string> = []
+    const Closing = Layer.effectDiscard(Effect.addFinalizer(() => Effect.sync(() => events.push("finalizer"))))
+    const App = Seam.make(Closing, { key: "deadline-body" })
+    const GET = App.route(Effect.sync(() =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull: async (controller) => {
+            await settle(5)
+            controller.enqueue(new TextEncoder().encode("{}\n"))
+          },
+          cancel: () => void events.push("source cancelled"),
+        }),
+        { headers: { "content-type": "application/x-ndjson" } },
+      )))
+    const response = await inRequest({}, () => GET(new Request("http://x/"), context))
+    const reader = response.body!.getReader()
+    await reader.read()
+    await App.dispose({ timeout: "20 millis" })
+    expect(events).toEqual(["source cancelled", "finalizer"])
+    // An error, not a close, so the client cannot take the cut-short body as complete.
+    const drain = async () => {
+      for (;;) if ((await reader.read()).done) return "closed"
+    }
+    await expect(drain()).rejects.toThrow(/shut down/)
+  })
+})

@@ -74,14 +74,14 @@ interface State {
   /** Values built from a runtime, such as API handlers, keyed by their owner. See `derive`. */
   readonly derived: Map<unknown, { readonly runtime: AnyRuntime; readonly value: unknown }>
   readonly cleanups: Array<() => Promise<void>>
-  /** Run when the slot is retired: they end held event streams, which would otherwise never finish. */
-  readonly closers: Set<() => void>
+  /** The response bodies that hold the slot. See `holdForBody`. */
+  readonly bodies: Set<HeldBody>
   readonly drain: Drain
-  /** Run once a dev reload's `staleBodyGrace` passes: they end held bodies that are not event streams. */
-  readonly stale: Set<() => void>
+  /** Aborted when the slot is disposed. It stops `Seam.after` work, which is not a fiber of the runtime. */
+  readonly ending: AbortController
   /** Set by `retire`: an event stream that a call returns later ends at once. */
   retired: boolean
-  /** Set once `staleBodyGrace` passed after a dev reload: any body a call returns later ends at once. */
+  /** Set by `expire`: any body a call returns later ends at once. */
   expired: boolean
   disposed: boolean
   /** Set by `dispose`: calls that start now are refused. */
@@ -94,6 +94,17 @@ interface State {
   /** Set by the first `dispose`: what every call returns. */
   disposing: Promise<void> | undefined
 }
+
+/** One held response body, and how to end it early. */
+interface HeldBody {
+  /** An event stream never ends on its own, and its client reconnects, so retiring the slot closes it. */
+  readonly eventStream: boolean
+  /** Ends the body for the client, then its source. An error tells the client the body was cut short. */
+  readonly end: (how: "close" | "error", why: string) => void
+}
+
+const REPLACED = "seam: the app runtime was replaced"
+const SHUT_DOWN = "seam: the app was shut down"
 
 const state = (slot: Slot): State => slot as unknown as State
 const opaqueSlot = (s: State): Slot => s as unknown as Slot
@@ -122,9 +133,17 @@ const disposeRuntime = async (runtime: AnyRuntime): Promise<void> => {
   await runtime.dispose().catch((error: unknown) => console.error("seam: disposing the app runtime failed", error))
 }
 
+/**
+ * Runs the slot's finalizers. Whatever still holds the slot, as it can when a
+ * dispose deadline passes, is ended first: held bodies and `Seam.after` work
+ * are not fibers of the runtime, so its own disposal would leave them running
+ * on closed services.
+ */
 const disposeSlot = async (slot: State): Promise<void> => {
   if (slot.disposed) return
   slot.disposed = true
+  expire(slot, SHUT_DOWN)
+  slot.ending.abort()
   for (const cleanup of slot.cleanups.splice(0)) {
     await cleanup().catch(() => undefined)
   }
@@ -135,7 +154,7 @@ const disposeSlot = async (slot: State): Promise<void> => {
 /** Ends the slot's held event streams, which never end on their own, then disposes it once idle. */
 const retire = (slot: State): void => {
   slot.retired = true
-  for (const close of [...slot.closers]) close()
+  for (const body of [...slot.bodies]) if (body.eventStream) body.end("close", REPLACED)
   slot.drain.retire()
 }
 
@@ -146,10 +165,10 @@ const retire = (slot: State): void => {
  */
 export const staleBodyGrace = { ms: 30_000 }
 
-/** Ends a retired slot's held bodies that are not event streams. */
-const expire = (slot: State): void => {
+/** Ends every body the slot still holds, with an error. Event streams ended when it was retired. */
+const expire = (slot: State, why: string): void => {
   slot.expired = true
-  for (const end of [...slot.stale]) end()
+  for (const body of [...slot.bodies]) body.end("error", why)
 }
 
 const makeRuntime = (layer: Layer.Layer<unknown, unknown, never>): AnyRuntime => ManagedRuntime.make(layer)
@@ -170,8 +189,8 @@ export const install = <R, ER>(key: string, layer: Layer.Layer<R, ER, never>, mo
     runtime: makeRuntime(anyLayer),
     derived: new Map(),
     cleanups: [],
-    closers: new Set(),
-    stale: new Set(),
+    bodies: new Set(),
+    ending: new AbortController(),
     drain: makeDrain(() => void disposeSlot(slot)),
     retired: false,
     expired: false,
@@ -192,7 +211,7 @@ export const install = <R, ER>(key: string, layer: Layer.Layer<R, ER, never>, mo
     // An event stream on the old slot ends, and the browser reconnects to the new runtime.
     retire(previous)
     // Any other body that has not ended once the grace passes ends with an error.
-    const timer = setTimeout(() => expire(previous), staleBodyGrace.ms)
+    const timer = setTimeout(() => expire(previous, REPLACED), staleBodyGrace.ms)
     void previous.finished.then(() => clearTimeout(timer))
   }
   return opaqueSlot(slot)
@@ -264,6 +283,9 @@ export const withSlot = async <A>(key: string, f: (slot: Slot, runtime: AnyRunti
  */
 export const hold = (slot: Slot): (() => void) => state(slot).drain.hold()
 
+/** Aborts when the slot is disposed. Work that holds the slot but is not a fiber of its runtime stops on it. */
+export const ending = (slot: Slot): AbortSignal => state(slot).ending.signal
+
 /**
  * A value built from one runtime, such as an `App.api` web handler, cached on
  * the slot under `id`. A value built for a runtime the slot has since
@@ -318,7 +340,8 @@ const isEventStream = (response: Response): boolean =>
  * An event stream never ends, so it would hold a retired runtime forever and
  * keep serving its old services. Retiring the slot ends it instead, and
  * `EventSource` reconnects. One returned after that ends at once. Any other
- * body still open `staleBodyGrace` after a dev reload ends with an error.
+ * body still open `staleBodyGrace` after a dev reload ends with an error, and
+ * so does one still open when a dispose deadline passes.
  */
 /** How long a cancelled body's own cleanup may hold the slot. Tests shorten it. */
 export const cancelGrace = { ms: 1_000 }
@@ -367,40 +390,37 @@ export const holdForBody = (
     )
   }
   const s = state(slot)
-  const { closers, stale } = s
   const releaseSlot = s.drain.hold()
   let held = true
   const release = () => {
     if (!held) return
     held = false
     request?.signal.removeEventListener("abort", onAbort)
-    closers.delete(closeOnReload)
-    stale.delete(endStale)
+    s.bodies.delete(entry)
     callerRelease?.()
     releaseSlot()
   }
-  const onAbort = () => {
-    afterCancel(reader.cancel(request?.signal.reason), release)
+  /** Ends the source, and releases once its own cleanup ran, so that still sees its services. */
+  const cancelSource = (reason: unknown): Promise<void> => {
+    const cancelled = reader.cancel(reason)
+    afterCancel(cancelled, release)
+    return cancelled
   }
+  const onAbort = () => void cancelSource(request?.signal.reason)
   request?.signal.addEventListener("abort", onAbort, { once: true })
   let ended = false
   let out: ReadableStreamDefaultController<Uint8Array> | undefined
-  const end = (finish: (controller: ReadableStreamDefaultController<Uint8Array>) => void) => {
-    if (ended) return
-    ended = true
-    if (out !== undefined) finish(out)
-  }
-  const closeOnReload = () => {
-    end((controller) => controller.close())
-    closers.delete(closeOnReload)
-    // Release once the stream's own cleanup ran, so it still sees its services.
-    afterCancel(reader.cancel("seam: the app runtime was replaced"), release)
-  }
-  // An error, not a close, so the client cannot take a cut-short body as complete.
-  const endStale = () => {
-    end((controller) => controller.error(new Error("seam: the app runtime was replaced")))
-    stale.delete(endStale)
-    afterCancel(reader.cancel("seam: the app runtime was replaced"), release)
+  const entry: HeldBody = {
+    eventStream: isEventStream(response),
+    end: (how, why) => {
+      s.bodies.delete(entry)
+      if (!ended) {
+        ended = true
+        if (how === "close") out?.close()
+        else out?.error(new Error(why))
+      }
+      void cancelSource(why)
+    },
   }
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -411,31 +431,27 @@ export const holdForBody = (
         const chunk = await reader.read()
         if (ended) return
         if (chunk.done) {
-          end(() => controller.close())
+          ended = true
+          controller.close()
           release()
         } else {
           controller.enqueue(chunk.value)
         }
       } catch (error) {
-        end(() => controller.error(error))
+        if (!ended) {
+          ended = true
+          controller.error(error)
+        }
         release()
       }
     },
     cancel(reason) {
       ended = true
-      const cancelled = reader.cancel(reason)
-      afterCancel(cancelled, release)
-      return cancelled
+      return cancelSource(reason)
     },
   })
-  if (isEventStream(response)) {
-    if (s.retired) closeOnReload()
-    else closers.add(closeOnReload)
-  } else if (s.expired) {
-    endStale()
-  } else {
-    stale.add(endStale)
-  }
+  if (entry.eventStream ? s.retired : s.expired) entry.end(entry.eventStream ? "close" : "error", REPLACED)
+  else s.bodies.add(entry)
   return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers })
 }
 
