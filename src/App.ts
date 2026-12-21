@@ -664,6 +664,20 @@ const declaredProps = (options: { readonly params?: Codec | undefined; readonly 
 }
 
 /**
+ * Runs an entry point that takes Next's props: the snapshot first, before any
+ * await, then the declared props, then the handler on what they decode to.
+ */
+const withDeclared = async <P, D, A>(
+  render: (snap: Snapshot, effect: Effect.Effect<A, unknown, unknown>) => Promise<A>,
+  declared: (props: P) => Promise<Effect.Effect<D, unknown>>,
+  props: P,
+  handle: (decoded: D) => Effect.Effect<A, unknown, unknown>,
+): Promise<A> => {
+  const snap = snapshot()
+  return render(snap, Effect.flatMap(await declared(props), handle))
+}
+
+/**
  * The request's path, for a route's span. Next.js counts `request.url` as
  * request data, and a read while it prerenders a GET route makes the route
  * dynamic. `nextUrl.pathname` is not request data, so it is read instead
@@ -704,11 +718,8 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
   ) => {
     const [options, handler] = split<PageOptions, Handler<any, ReactNode, unknown, unknown>>(optionsOrHandler, maybeHandler)
     const declared = declaredProps(options)
-    return async (props: NextPageProps): Promise<ReactNode> => {
-      const snap = snapshot()
-      const decoded = await declared(props)
-      return renderPage(snap, Effect.flatMap(decoded, (pageProps) => toEffect(handler, pageProps)))
-    }
+    return (props: NextPageProps): Promise<ReactNode> =>
+      withDeclared(renderPage<ReactNode, unknown, unknown>, declared, props, (pageProps) => toEffect(handler, pageProps))
   }
 
   const layout = (
@@ -718,18 +729,12 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
     const [options, handler] = split<LayoutOptions, Handler<any, ReactNode, unknown, unknown>>(optionsOrHandler, maybeHandler)
     const declared = declaredProps({ params: options.params })
     const slots = (options.slots ?? []).filter((name) => name !== "params" && name !== "children")
-    return async (props: NextLayoutProps): Promise<ReactNode> => {
-      const snap = snapshot()
-      const decoded = await declared(props)
-      return renderLayout(
-        snap,
-        Effect.flatMap(decoded, ({ params }) => {
-          const layoutProps: Record<string, unknown> = { params, children: props.children }
-          for (const name of slots) layoutProps[name] = props[name]
-          return toEffect(handler, layoutProps)
-        }),
-      )
-    }
+    return (props: NextLayoutProps): Promise<ReactNode> =>
+      withDeclared(renderLayout<ReactNode, unknown, unknown>, declared, props, ({ params }) => {
+        const layoutProps: Record<string, unknown> = { params, children: props.children }
+        for (const name of slots) layoutProps[name] = props[name]
+        return toEffect(handler, layoutProps)
+      })
   }
 
   const action = (
@@ -737,7 +742,16 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
     maybeHandler?: Handler<any, unknown, unknown, unknown>,
   ) => {
     const [options, handler] = split<ActionOptions, Handler<any, unknown, unknown, unknown>>(optionsOrHandler, maybeHandler)
-    const declared = (options.errors ?? []).map((schema) => ({ fields: schema.fields, struct: Schema.Struct(schema.fields) }))
+    // Built once per action, like the decoders.
+    const declared = (options.errors ?? []).map((schema) => {
+      const struct = Schema.Struct(schema.fields)
+      return {
+        fields: schema.fields,
+        is: Schema.is(struct),
+        encode: Schema.encodeUnknownEffect(struct) as (value: unknown) => Effect.Effect<unknown, Schema.SchemaError>,
+      }
+    })
+    const encodeOutput = options.output === undefined ? undefined : Schema.encodeUnknownEffect(options.output)
     if (Runtime.currentMode() === "development") {
       for (const { fields } of declared) {
         const warning = openFieldWarning(fields)
@@ -758,13 +772,9 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
       if (error instanceof Decode.InvalidInputFailure) {
         return Effect.succeed(ActionResult.failure({ _tag: "InvalidInput", issues: error.issues }))
       }
-      const match = declared.find(({ fields, struct }) => Schema.is(struct)(pickFields(error, fields)))
+      const match = declared.find(({ fields, is }) => is(pickFields(error, fields)))
       if (match === undefined) return Effect.failCause(cause)
-      const encode = Schema.encodeUnknownEffect(match.struct)(pickFields(error, match.fields)) as Effect.Effect<
-        unknown,
-        Schema.SchemaError
-      >
-      return encode.pipe(
+      return match.encode(pickFields(error, match.fields)).pipe(
         Effect.map(ActionResult.failure),
         Effect.mapError((issue) =>
           new Error(`seam: the declared error ${String((error as { _tag?: unknown })._tag)} failed to encode.`, { cause: issue })
@@ -779,7 +789,7 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
       const body = Effect.gen(function*() {
         const input = decodeInput === undefined ? undefined : yield* decodeInput(raw)
         const value = yield* toEffect(handler, input)
-        if (options.output !== undefined) return yield* Effect.orDie(Schema.encodeUnknownEffect(options.output)(value))
+        if (encodeOutput !== undefined) return yield* Effect.orDie(encodeOutput(value))
         if (Runtime.currentMode() === "development") {
           const found = findUnsendable(value)
           if (found !== undefined) return yield* Effect.die(new Error(unsendableMessage(found)))
@@ -903,11 +913,8 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
       return (...args: ReadonlyArray<unknown>): Promise<unknown> => renderFn(snapshot(), Effect.suspend(() => handler(...args)))
     }
     const declared = declaredProps(options)
-    return async (props: NextFnProps, ...rest: ReadonlyArray<unknown>): Promise<unknown> => {
-      const snap = snapshot()
-      const decoded = await declared(props)
-      return renderFn(snap, Effect.flatMap(decoded, (fnProps) => handler({ ...props, ...fnProps }, ...rest)))
-    }
+    return (props: NextFnProps, ...rest: ReadonlyArray<unknown>): Promise<unknown> =>
+      withDeclared(renderFn<unknown, unknown, unknown>, declared, props, (fnProps) => handler({ ...props, ...fnProps }, ...rest))
   }
 
   /** A guard with a service provides it. A check runs first and provides nothing. */
