@@ -26,8 +26,8 @@ import type { Navigation } from "./Nav.ts"
  * @since 0.2.0
  */
 export interface RequestInit {
-  readonly headers?: Record<string, string> | Headers
-  readonly cookies?: Record<string, string>
+  readonly headers?: Record<string, string> | Headers | undefined
+  readonly cookies?: Record<string, string> | undefined
 }
 
 /**
@@ -53,6 +53,13 @@ export interface Navigated {
  * @since 0.2.0
  */
 export type PageOutcome = Rendered | Navigated
+
+/**
+ * What an `App.fn` export returned, or its navigation.
+ *
+ * @since 0.3.0
+ */
+export type FnOutcome<A> = { readonly _tag: "Returned"; readonly value: A } | Navigated
 
 /**
  * The action's result, or its navigation, plus the cookie jar after it ran.
@@ -115,7 +122,7 @@ const rendered = async (run: Promise<ReactNode>): Promise<PageOutcome> => {
  */
 export const page = (
   Page: PageExport,
-  init: RequestInit & { readonly params?: Params; readonly searchParams?: Params } = {},
+  init: RequestInit & { readonly params?: Params | undefined; readonly searchParams?: Params | undefined } = {},
 ): Promise<PageOutcome> =>
   rendered(
     within("render", new Headers(init.headers), init, () =>
@@ -130,9 +137,9 @@ export const page = (
 export const layout = (
   Layout: LayoutExport,
   init: RequestInit & {
-    readonly params?: Params
+    readonly params?: Params | undefined
     readonly children?: ReactNode
-    readonly slots?: Readonly<Record<string, ReactNode>>
+    readonly slots?: Readonly<Record<string, ReactNode>> | undefined
   } = {},
 ): Promise<PageOutcome> =>
   rendered(
@@ -150,6 +157,29 @@ export const component = <P>(
   props: P,
   init: RequestInit = {},
 ): Promise<PageOutcome> => rendered(within("render", new Headers(init.headers), init, () => Component(props)).run)
+
+/**
+ * Calls an `App.fn` export, such as `generateMetadata`, with the arguments
+ * Next.js would pass.
+ *
+ * @example
+ * const outcome = await SeamTest.fn(generateMetadata, [{ params: Promise.resolve({ id: "1" }) }])
+ * expect(outcome).toEqual({ _tag: "Returned", value: { title: "Job 1" } })
+ *
+ * @since 0.3.0
+ */
+export const fn = async <Args extends ReadonlyArray<unknown>, A>(
+  f: (...args: Args) => Promise<A>,
+  args: Args,
+  init: RequestInit = {},
+): Promise<FnOutcome<A>> => {
+  try {
+    return { _tag: "Returned", value: await within("render", new Headers(init.headers), init, () => f(...args)).run }
+  } catch (error) {
+    if (isTestNavigation(error)) return { _tag: "Navigated", navigation: error.navigation }
+    throw error
+  }
+}
 
 /**
  * Calls an action with data or a `FormData`, as the browser would.
@@ -181,7 +211,7 @@ export const action = async <In, A, E>(
 export const route = async (
   handler: RouteExport,
   request: Request | string,
-  init: RequestInit & { readonly params?: Params } = {},
+  init: RequestInit & { readonly params?: Params | undefined } = {},
 ): Promise<RouteOutcome> => {
   const given = typeof request === "string" ? new Request(request) : request
   const headers = new Headers(given.headers)
@@ -193,3 +223,11 @@ export const route = async (
   const response = await run
   return { response, cookies: cookies(), cache }
 }
+
+/**
+ * Request services built from plain values, for a test that runs an Effect
+ * without a seam export. The same as `Seam.testLayer`.
+ *
+ * @since 0.3.0
+ */
+export { testLayer } from "./Request.ts"

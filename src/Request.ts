@@ -82,8 +82,8 @@ export class CookieWriter extends Context.Service<CookieWriter, {
  * @since 0.1.0
  */
 export interface DeleteCookieOptions {
-  readonly path?: string
-  readonly domain?: string
+  readonly path?: string | undefined
+  readonly domain?: string | undefined
 }
 
 /**
@@ -197,8 +197,8 @@ export const liveCookieWriter = (snap: Snapshot): CookieWriter["Service"] =>
  * @since 0.1.0
  */
 export const testLayer = (init: {
-  readonly headers?: Record<string, string> | Headers
-  readonly cookies?: Record<string, string>
+  readonly headers?: Record<string, string> | Headers | undefined
+  readonly cookies?: Record<string, string> | undefined
 } = {}): Layer.Layer<RequestContext | CookieWriter | CacheWriter | ActionResponse> => {
   const requestHeaders = new Headers(init.headers)
   const jar = new Map(Object.entries(init.cookies ?? {}))

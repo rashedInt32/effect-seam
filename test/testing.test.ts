@@ -116,6 +116,35 @@ describe("SeamTest.action", () => {
   })
 })
 
+describe("SeamTest.fn", () => {
+  const App = () => Seam.make(GreeterLive)
+
+  it("returns what an App.fn export returns, with its fake request", async () => {
+    const generateMetadata = App().fn(
+      { params: Schema.Struct({ name: Schema.String }) },
+      Effect.fn(function*({ params }) {
+        const greeter = yield* Greeter
+        return { title: `${greeter.greet(params.name)} from ${yield* Seam.header("x-site")}` }
+      }),
+    )
+    const outcome = await SeamTest.fn(generateMetadata, [{ params: Promise.resolve({ name: "ada" }) }], {
+      headers: { "x-site": "seam" },
+    })
+    expect(outcome).toEqual({ _tag: "Returned", value: { title: "hello ada from seam" } })
+  })
+
+  it("gives a navigation back as a value", async () => {
+    const generateMetadata = App().fn({ params: Schema.Struct({ id: Schema.Int }) }, () => Effect.succeed({ title: "x" }))
+    const outcome = await SeamTest.fn(generateMetadata, [{ params: Promise.resolve({ id: "nope" }) }])
+    expect(outcome).toMatchObject({ _tag: "Navigated", navigation: { kind: "notFound" } })
+  })
+
+  it("passes every argument through", async () => {
+    const sum = App().fn((a: number, b: number) => Effect.succeed(a + b))
+    expect(await SeamTest.fn(sum, [1, 2])).toEqual({ _tag: "Returned", value: 3 })
+  })
+})
+
 describe("SeamTest.route", () => {
   it("answers a request, with params and cookies", async () => {
     const App = Seam.make(GreeterLive)
