@@ -42,7 +42,7 @@ seam reads the request body to decode it. Use the decoded `body`, not `request.j
 | The handler... | The client gets |
 | --- | --- |
 | returns a `Response` | that response |
-| gets a body or query that fails its schema | 400 with `InvalidInput` |
+| gets a body or query that fails its schema, or a body nested too deep for a recursive one | 400 with `InvalidInput` |
 | gets a body over `maxBodySize` | 413 |
 | gets a body that is not JSON or a form, or has no content type | 415 |
 | gets a form posted from another site | 403 |
@@ -52,6 +52,8 @@ seam reads the request body to decode it. Use the decoded `body`, not `request.j
 | yields `Nav.forbidden` | 403 |
 | yields `Nav.unauthorized` | 401 |
 | fails any other way, or dies | 500 with no detail. seam logs the full cause on the server |
+| returns something that is not a `Response`, or one whose body was already read | 500. The logged error says which |
+| is called after `App.dispose()` | 503 |
 
 A client that disconnects interrupts the Effect. The status is then 499.
 
@@ -84,11 +86,12 @@ Each value goes out as one `data:` line with its JSON encoding. The body keeps r
 - **Disconnects clean up.** A client that leaves cancels the body. That interrupts the stream and runs its finalizers, which ends the subscription.
 - **A dev edit ends the stream.** The browser reconnects to the new code.
 - **Failures end the stream.** The response has already started, so seam logs the failure, reports it as entry `"route"`, and closes the stream. The browser reconnects on its own.
+- **Quiet streams stay open.** A comment goes out every 15 seconds, so a proxy doesn't drop the connection at its idle timeout. Pass `{ keepAlive: "30 seconds" }` to change it, or `{ keepAlive: false }` for none.
 
 In the browser, `Sse.listen` from `effect-seam/client` decodes each event with the same schema:
 
 <<< @/snippets/routes/JobFeed.tsx
 
-It returns a function that closes the connection, so it fits a `useEffect` cleanup. An event that doesn't match the schema is skipped. Pass `onInvalid` to see it. For your own `EventSource`, `Sse.decoder(Job)` turns one event's `data` into an `Option<Job>`.
+It returns a function that closes the connection, so it fits a `useEffect` cleanup. An event that doesn't match the schema is skipped. Pass `onInvalid` to see it, and `onError` to know when the connection drops. For your own `EventSource`, `Sse.decoder(Job)` turns one event's `data` into an `Option<Job>`.
 
 To build the Stream yourself, write your own body with `Stream.toReadableStreamEffect`. `Seam.sse` adds the framing, the headers and the cleanup.

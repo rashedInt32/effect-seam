@@ -16,7 +16,7 @@ Next.js registers every export of a `"use server"` file as an action. Keep schem
 
 All three are optional.
 
-- **`input`** decodes the argument with a schema. A mismatch returns `InvalidInput`, listing up to 100 issues. Input with more than 1,000 values lists only its first issue, so a huge bad payload stays cheap. A form field name nested more than 32 levels deep, such as `a[b][c]...`, is refused before decoding.
+- **`input`** decodes the argument with a schema. A mismatch returns `InvalidInput`, listing up to 100 issues. Input with more than 1,000 values lists only its first issue, so a huge bad payload stays cheap. A form field name nested more than 32 levels deep, such as `a[b][c]...`, is refused before decoding. Data nested deep enough to overflow the stack under a recursive schema returns `InvalidInput` too.
 - **`errors`** lists the `Schema.TaggedError` classes the browser receives as typed values. Anything not listed stays hidden. Every field of a listed error reaches the browser, so keep raw causes out of them. In dev, seam warns about a field that can hold any value, such as `cause: Schema.Defect()`.
 - **`output`** encodes the success value before it crosses to the browser. Plain data needs none. Use it when the value holds class instances such as `Option` or `DateTime`, which React can't serialize. In dev, seam fails an action that returns one without `output`, and the error names the value and where it sits.
 
@@ -77,6 +77,7 @@ Helpers from `effect-seam/client`:
 - `ActionResult.isSuccess`, `isFailure` and `isIdle` narrow the state.
 - `ActionResult.match(state, { onIdle, onSuccess, onFailure })` folds it into one value.
 - `ActionResult.ResultOf<typeof submitJob>` names the result of a data call. `ActionResult.StateOf<typeof submitJob>` adds `Idle`, for `useActionState`.
+- An argument bound with `.bind` before the form is not supported. seam reads the form and drops it, and warns in dev. Send the value as a hidden field.
 
 ::: tip Client components import effect-seam/client
 The main entry is server code. The client entry has no Next.js server or Node.js imports.

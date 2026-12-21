@@ -6,7 +6,7 @@ seam does four jobs. Once you know them, the rest of the docs are details.
 
 `Seam.make(layer)` registers your layer and returns `App`. It doesn't build anything yet.
 
-- The first request that needs a service builds the layer.
+- The first request that needs a service builds the layer. `App.ready()` builds it at boot instead.
 - In production, that one runtime serves the process until it stops.
 - In `next dev`, each edit to a service installs a fresh runtime. New requests use it. The old one finishes its open requests, then disposes, which runs its finalizers.
 

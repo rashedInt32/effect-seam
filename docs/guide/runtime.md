@@ -12,7 +12,7 @@ The layer must be fully provided: `Layer<R, E, never>`.
 
 ### In production
 
-- The layer builds on the first request that needs it.
+- The layer builds on the first request that needs it, or at boot with [`App.ready()`](#build-at-boot).
 - One runtime serves the process until it exits.
 - On `SIGTERM`, `next start` waits for open requests, then exits. Layer finalizers don't run then, unless you set up a [graceful shutdown](#graceful-shutdown).
 - If the build fails, say because the database is briefly down, that request fails. The next request builds again.
@@ -72,6 +72,21 @@ yield* Seam.after(analytics.track("job-submitted", job.id))
 
 It wraps Next.js's `after`, so it only works inside a request.
 
+## Build at boot
+
+`App.ready()` builds the layer now and resolves once it is built. Call it from `register` in `instrumentation.ts`:
+
+```ts
+const { App } = await import("@/lib/app")
+await App.ready()
+```
+
+- The server fails at boot when a service cannot start, not on the first request.
+- The first request does not wait for the build.
+- It rejects with the layer's error. The next call builds again.
+
+Without it nothing changes: the first request builds the layer. Either way the build runs outside that request, so a background fiber in your layer never sees one request's headers, cookies or cache scope.
+
 ## Graceful shutdown
 
 `next start` handles `SIGTERM` itself. It waits for open requests and exits, and your layer's finalizers never run. To run them, take over the signals: set `NEXT_MANUAL_SIG_HANDLE` in the start script, and call `App.dispose()` from `instrumentation.ts`.
@@ -86,14 +101,14 @@ Set it in the script itself. Next.js reads it before it loads your env files.
 
 `App.dispose()`:
 
-- refuses calls that start after it, so they fail.
+- refuses calls that start after it. A page or an action fails, and a route answers 503.
 - ends open `Seam.sse` streams, which never end on their own. Browsers reconnect.
 - waits for open calls, streaming bodies and `Seam.after` tasks. In dev it also waits for runtimes that earlier edits left draining.
 - runs the layer's finalizers, then resolves.
 
-Pass a `timeout`, an Effect duration such as `"10 seconds"`. Work still open when it passes is interrupted, and the finalizers run then. Without one, a call that never ends keeps it waiting until the orchestrator kills the process. Keep the timeout under the orchestrator's grace period.
+Pass a `timeout`, an Effect duration such as `"10 seconds"`. Work still open when it passes is interrupted, and the finalizers run then. That includes `Seam.after` tasks, and a streaming body ends with an error. Without one, a call that never ends keeps it waiting until the orchestrator kills the process. Keep the timeout under the orchestrator's grace period.
 
-With manual handling, Next.js keeps taking requests after `SIGTERM`, and the ones that arrive during the wait fail. Stop routing traffic to the instance before you send the signal, for example with a readiness check. seam waits only for its own work. A response that runs no seam code, such as a static file, can be cut off at exit.
+With manual handling, Next.js keeps taking requests after `SIGTERM`, and the ones that arrive during the wait fail or get a 503. Stop routing traffic to the instance before you send the signal, for example with a readiness check. seam waits only for its own work. A response that runs no seam code, such as a static file, can be cut off at exit.
 
 ## Several apps in one process
 

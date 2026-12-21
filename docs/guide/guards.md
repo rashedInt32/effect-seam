@@ -37,7 +37,7 @@ Actions work the same way. A signed-out visitor goes to `/login`, and the action
 - It runs on every call, and nothing carries over between requests. A page, its layout and its components each run it, so wrap a costly lookup in [`Seam.cached`](./pages#one-load-per-render).
 - It can read the request and the app's services. It can't write cookies, because pages can't.
 - A guarded app has no `api`. An `HttpApi` has its own middleware.
-- A guarded app has no `dispose`. It shares the base app's runtime, so call `App.dispose()`.
+- A guarded app has no `ready` or `dispose`. It shares the base app's runtime, so call `App.ready()` and `App.dispose()`.
 
 ## Keep in mind
 

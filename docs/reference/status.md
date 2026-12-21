@@ -4,6 +4,20 @@
 
 seam 0.2.2, on npm since 2026-12-13.
 
+## Next: 0.3.0, not on npm yet
+
+These come from an audit on 2026-12-21.
+
+- **`App.dispose({ timeout })` stops everything.** At the timeout a `Seam.after` task is interrupted, and a streaming body ends with an error and its source is cancelled. Before, both kept running after the finalizers.
+- **The layer builds outside the first request.** A background fiber in your layer no longer keeps that request's async context. Under Cache Components its `fetch` could hang forever when a regeneration built the layer.
+- **`App.ready()`** builds the layer at boot, from `instrumentation.ts`.
+- **`Seam.sse` keeps quiet streams open** with a comment every 15 seconds. Set `keepAlive` to change it or turn it off. `Sse.listen` takes `onError`.
+- **A route answers 503 after `App.dispose()`**, and so does `App.api`. Before, the call failed and Next.js answered 500.
+- **Deep input is bad input.** A body nested deep enough to overflow the stack under a recursive schema is a 400 with `InvalidInput`, not a reported 500. Actions return `InvalidInput` too.
+- **A route's unsendable response is reported.** A handler that returns something other than a `Response`, or one whose body was already read, answers 500 and reaches `Seam.ErrorReporter`, with a message that names the problem.
+- **`SeamTest.fn`** calls an `App.fn` export such as `generateMetadata`. `SeamTest.testLayer` is `Seam.testLayer` under the testing entry.
+- **Bound action arguments.** In dev, an argument bound with `.bind` before the form logs a warning, since seam drops it. Send the value as a hidden field.
+
 ## In 0.2.2
 
 These settle findings the 0.2.1 audit left open.

@@ -74,7 +74,7 @@ Actions provide both services. Routes provide `CacheWriter` only. Pages provide 
 | --- | --- |
 | `Seam.sse(events, schema, options?)` | `Effect<Response, never, R>` |
 
-`events` is a `Stream`, or an `Effect` that subscribes and returns one, such as `jobs.subscribe` with `Scope` in its requirements. Each value goes out as one JSON `data:` frame. `options.headers` adds response headers. Decode the frames with `Sse` from `effect-seam/client`.
+`events` is a `Stream`, or an `Effect` that subscribes and returns one, such as `jobs.subscribe` with `Scope` in its requirements. Each value goes out as one JSON `data:` frame. `options.headers` adds response headers. `options.keepAlive` is how often a comment frame keeps a quiet connection open: an Effect duration, `"15 seconds"` by default, or `false` for none. Decode the frames with `Sse` from `effect-seam/client`.
 
 ### Caching headers
 
@@ -104,7 +104,7 @@ Name them in a service method's requirements when that method needs the request.
 
 ### `Seam.testLayer(init?)`
 
-A `Layer<RequestContext | CookieWriter | CacheWriter | ActionResponse>` built from plain values, for unit tests. The cache services do nothing. `Seam.after` runs its task at once. `init` takes `headers` and `cookies`.
+A `Layer<RequestContext | CookieWriter | CacheWriter | ActionResponse>` built from plain values, for unit tests. The cache services do nothing. `Seam.after` runs its task at once. `init` takes `headers` and `cookies`. `SeamTest.testLayer` from `effect-seam/testing` is the same layer.
 
 ## App
 
@@ -121,14 +121,15 @@ A `Layer<RequestContext | CookieWriter | CacheWriter | ActionResponse>` built fr
 | `App.fn(handler)` | an async function with the same arguments | `R`, `RequestContext` |
 | `App.fn(options, handler)` | the same, with `params` and `searchParams` decoded from the first argument | `R`, `RequestContext` |
 | `App.run(effect)` | `Promise<A>` | `R`, `RequestContext` |
-| `App.dispose({ timeout? })` | `Promise<void>`, once open work ended, or the timeout passed, and the layer's finalizers ran | |
+| `App.ready()` | `Promise<void>`, once the layer is built. Rejects with the layer's error | |
+| `App.dispose({ timeout? })` | `Promise<void>`, once open work ended, or the timeout passed, and the layer's finalizers ran. Later calls fail, and a route answers 503 | |
 | `App.with(Service, guard)` | a `GuardedApp<R \| Service>`: every entry runs `guard` first and gets its value as `Service` | `R`, `RequestContext` |
 | `App.with(check)` | a `GuardedApp<R>`: every entry runs `check` first | `R`, `RequestContext` |
 | `App.key` | the registry key | |
 
 A handler is an Effect, or a function from props to an Effect.
 
-A guard passed to `App.with` may fail only with a `Nav` navigation, and runs before any input is read. A `GuardedApp` has every `App` method except `api` and `dispose`, and chains with its own `with`. See [Guards and sign-in](../guide/guards).
+A guard passed to `App.with` may fail only with a `Nav` navigation, and runs before any input is read. A `GuardedApp` has every `App` method except `api`, `ready` and `dispose`, and chains with its own `with`. See [Guards and sign-in](../guide/guards).
 
 ### Page options
 
@@ -169,6 +170,7 @@ From `effect-seam/testing`, for unit tests. Each call takes a fake request: `hea
 | `SeamTest.page(Page, { params?, searchParams?, headers?, cookies? })` | `{ _tag: "Rendered", node }` or `{ _tag: "Navigated", navigation }` |
 | `SeamTest.layout(Layout, { params?, children?, slots?, headers?, cookies? })` | the same |
 | `SeamTest.component(Component, props, { headers?, cookies? })` | the same |
+| `SeamTest.fn(fn, args, { headers?, cookies? })` | `{ _tag: "Returned", value }` or `Navigated` |
 | `SeamTest.action(action, input?, { headers?, cookies? })` | `{ _tag: "Result", result }` or `Navigated`, with `cookies` and `cache` |
 | `SeamTest.route(handler, requestOrUrl, { params?, headers?, cookies? })` | `{ response, cookies, cache }` |
 
@@ -215,7 +217,7 @@ Import from `effect-seam/client` in client components.
 | `Sse.listen(url, schema, onEvent, options?)` | opens an `EventSource` and calls `onEvent` with each decoded value. Returns a function that closes it |
 | `Sse.decoder(schema)` | turns one event's `data` into an `Option` of the schema's type |
 
-`listen` options: `onInvalid(data)` for an event that doesn't decode, and `withCredentials`.
+`listen` options: `onInvalid(data)` for an event that doesn't decode, `onError(event)` for a dropped connection, and `withCredentials`.
 
 ## Form
 

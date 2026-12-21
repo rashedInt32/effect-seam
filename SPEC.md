@@ -234,7 +234,10 @@ type answers 415, and a form whose `Origin` host is not this server's answers
 host, the Host header or the URL host. No `Origin` passes, and `"null"` fails.
 Since the 2026-12-13 audit, a body stream that errors mid-read answers 400, not
 a reported 500, and a form field name nested more than 32 levels deep is a 400
-before any decode, for actions too.
+before any decode, for actions too. Since the 2026-12-21 audit, input nested
+deep enough to overflow the stack under a recursive schema is `InvalidInput`
+too, not a reported 500. The check runs only after an overflow, and only for
+input nested more than 64 levels deep.
 
 **D14. Each entry point is observed.** Added in V1.1. Each entry point's
 program runs with a `seam.entry` log annotation and, when a tracer backend is
@@ -409,11 +412,16 @@ signals with `NEXT_MANUAL_SIG_HANDLE`, so seam gives that handler something to
 call. `App.dispose()` stops new calls, ends held event streams, waits for
 in-flight calls, held bodies and `after` tasks, then disposes the runtime. It
 resolves once the finalizers ran. Calls after it fail with a message naming
-the key. Calling it twice returns the same wait. A dev reload replaces a
+the key. Since the 2026-12-21 audit a route and an `App.api` mount answer 503
+instead, which a load balancer reads as "try another instance". The rejection
+had become Next's 500. Calling it twice returns the same wait. A dev reload replaces a
 disposed slot like any other. Response bodies are held in production too, for
 this, at about 0.01 ms per request. An event stream that a call returns after
 dispose started ends at once. Since 0.2.1 it takes `{ timeout }`, an Effect
 duration: work still open when it passes is interrupted and the finalizers run.
+That covers what is not a fiber of the runtime too: a body still open ends
+with an error and its source is cancelled, and `Seam.after` work is
+interrupted through a signal the slot aborts.
 Without one, a call that never ends keeps it waiting. In dev it also waits for
 runtimes that earlier reloads left draining. A body the client cancels holds
 the slot while its source's cleanup runs, for at most one second, so a source
@@ -426,6 +434,28 @@ on public responses. Ages are Effect durations, such as `"1 minute"`, never
 bare numbers, since Effect reads a number as milliseconds and HTTP as seconds.
 A negative or infinite age throws when called. The result is a plain string
 for a `Response` header, with no parsing and no strings from the caller in it.
+
+**D26. The layer builds outside the first request, and `App.ready` builds it
+at boot.** Added after the 2026-12-21 audit. The first call starts the layer
+build, and a fiber the layer forks keeps the async context it was built in.
+Built in the call's context, that fiber read the first request's stores for
+good. Next.js treats a `fetch` from it as that request's. Under Cache
+Components the first call can be a regeneration, and there an uncached `fetch`
+never settles: a poller in the layer hung forever. So `Seam.make` captures its
+own async context, and the build runs in that one. Module evaluation happens
+before Next.js opens a request's stores, which criterion 28 checks. This
+replaces the deferred `App.warmup()`. `App.ready()` builds the layer on
+demand and rejects with the layer's error, for `register` in
+`instrumentation.ts`: the server fails at boot when a service cannot start,
+and the first request does not wait for the build. A guarded app has no
+`ready`, as it has no `dispose`.
+
+**D27. `Seam.sse` sends a keep-alive comment.** Added after the 2026-12-21
+audit. A proxy drops a connection that stays silent past its idle timeout,
+often 60 seconds, and `EventSource` misses what was published before it
+reconnects. `Seam.sse` sends `: keep-alive` every 15 seconds by default.
+`keepAlive` takes an Effect duration, never a bare number, or `false` for
+none. The beats end with the data stream. `Sse.listen` takes `onError`.
 
 ## API
 
@@ -676,6 +706,12 @@ V1.3:
     request, and `Seam.cached` loads once for a page and its metadata.
     `next start` regenerates a traced static route. Tested by e2e.
 
+0.3.0:
+
+28. Under `cacheComponents: true` and `next start`, a layer that a static
+    route's regeneration builds first starts a background fiber, and that
+    fiber's `fetch` calls keep completing. Tested by e2e.
+
 ## Out of Scope (Deferred)
 
 - `proxy.ts`, the former middleware: different runtime constraints. V2.
@@ -688,7 +724,6 @@ V1.3:
   provider, hooks and a serializer per atom, so it is a package of its own.
 - OpenTelemetry wiring. Core covers it, so V2 adds a recipe.
 - A lint rule that flags `catchCause` or `catchDefect` around navigation. V2.
-- `App.warmup()` for `instrumentation.ts`. Only if criterion 16 fails.
 - Pages Router, edge runtime, Next 15. Not planned.
 
 ## Risks

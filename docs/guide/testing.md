@@ -14,7 +14,7 @@ Test it with `@effect/vitest`:
 
 <<< @/snippets/testing/greeting.test.ts
 
-`Seam.testLayer` takes `headers` and `cookies`, both optional. Vitest needs no extra config to import seam.
+`Seam.testLayer` takes `headers` and `cookies`, both optional. Vitest needs no extra config to import seam. `SeamTest.testLayer` from `effect-seam/testing` is the same layer.
 
 ## App services
 
@@ -35,6 +35,7 @@ Each call takes a fake request: `headers` and `cookies`, both optional. `Seam.he
 | `SeamTest.page(Page, { params, searchParams })` | `Rendered` with the node, or `Navigated` |
 | `SeamTest.layout(Layout, { params, children, slots })` | `Rendered` with the node, or `Navigated` |
 | `SeamTest.component(Component, props)` | `Rendered` with the node, or `Navigated` |
+| `SeamTest.fn(generateMetadata, [props])` | `Returned` with the value, or `Navigated` |
 | `SeamTest.action(action, input)` | `Result` with the `ActionResult`, or `Navigated`, plus `cookies` and `cache` |
 | `SeamTest.route(GET, request, { params })` | the `Response`, plus `cookies` and `cache` |
 
@@ -42,6 +43,7 @@ Each call takes a fake request: `headers` and `cookies`, both optional. `Seam.he
 - `cookies` is the jar after the call: what you passed in, with the action's writes applied.
 - `cache` lists the cache calls the call made, such as `updateTag`, in order.
 - `SeamTest.action` takes data or a `FormData`, as the browser sends it.
+- `SeamTest.fn` takes an `App.fn` export and its arguments as a list, such as `[{ params: Promise.resolve({ id: "1" }) }]`.
 - `SeamTest.route` takes a `Request`, or a URL for a GET. Its `headers` are added to the request the handler sees.
 - `Seam.after` tasks run before the call returns, so you can check what they did. As in Next.js, they cannot set cookies or call `refresh`, and after a page they cannot read the request. Such a task fails and is reported as entry `"after"`.
 - A failure nobody handled rejects the promise, as it would throw in Next.js.

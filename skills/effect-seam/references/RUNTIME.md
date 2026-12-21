@@ -4,7 +4,7 @@
 
 `Seam.make(layer)` registers the layer and returns `App`. Call it once, at module scope, in the module every entry point imports. seam owns the runtime, so app code never calls `ManagedRuntime.make`, `Effect.runPromise` or `Effect.runFork` at module scope, and never stores a runtime on `globalThis`.
 
-- The layer builds lazily, on the first request that needs it.
+- The layer builds lazily, on the first request that needs it. `await App.ready()` in `register` in `instrumentation.ts` builds it at boot, and rejects with the layer's error. The build runs outside the request either way, so a fiber the layer forks never sees one request's headers or cache scope.
 - Production: the first module evaluation wins, and one runtime serves the process until shutdown.
 - `next dev`: each re-evaluation of the module after an edit installs a fresh runtime. New requests use it. The old runtime is disposed once its last in-flight request finishes, which runs its finalizers.
 - Turbopack dev keeps two module graphs, so an edit to a service can build the layer twice. Webpack builds it once. Keep construction cheap and idempotent.
@@ -12,7 +12,7 @@
 - A page-only edit keeps the existing runtime.
 - An edit that touches only the `App.api` routes module keeps the runtime and builds a fresh API handler. The old handler is disposed when the new one first serves any path of the same route, once its own requests finish.
 - A layer build that fails, say because the database is briefly down, fails that request. The next request builds the layer again, in production too.
-- A streaming response holds its runtime until the body ends, so neither a reload nor `App.dispose()` cuts a live stream. An event stream is the exception: a reload or `App.dispose()` closes it, and `EventSource` reconnects. In dev, any other body still open 30 seconds after a reload ends with an error.
+- A streaming response holds its runtime until the body ends, so neither a reload nor `App.dispose()` cuts a live stream. An event stream is the exception: a reload or `App.dispose()` closes it, and `EventSource` reconnects. In dev, any other body still open 30 seconds after a reload ends with an error. So does one still open when a dispose timeout passes.
 
 ## Build-time construction
 
@@ -39,7 +39,7 @@ export const JobsLive = Layer.effect(
 )
 ```
 
-The worker is interrupted when the runtime is disposed on a dev reload. In production the runtime lives until the process exits, and finalizers don't run at exit unless the app calls `App.dispose()`. Under `NEXT_MANUAL_SIG_HANDLE`, a `SIGTERM` handler registered in `instrumentation.ts` calls it, then exits. Pass `{ timeout: "10 seconds" }` so a call that never ends, such as a long poll, cannot hold shutdown: work still open then is interrupted. Handlers hand work to such services, for example by offering to the queue, rather than forking fibers of their own. A handler's fibers end with its request.
+The worker is interrupted when the runtime is disposed on a dev reload. In production the runtime lives until the process exits, and finalizers don't run at exit unless the app calls `App.dispose()`. Under `NEXT_MANUAL_SIG_HANDLE`, a `SIGTERM` handler registered in `instrumentation.ts` calls it, then exits. Pass `{ timeout: "10 seconds" }` so a call that never ends, such as a long poll, cannot hold shutdown: work still open then is interrupted, `Seam.after` tasks included. After `App.dispose()` a route answers 503, and a page or an action fails. Handlers hand work to such services, for example by offering to the queue, rather than forking fibers of their own. A handler's fibers end with its request.
 
 Connections and pools use `Effect.acquireRelease` in the layer, so a dev reload closes them.
 
