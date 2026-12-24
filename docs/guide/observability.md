@@ -52,7 +52,7 @@ Pages, layouts and actions still throw to Next.js, which logs the error and show
 
 - The default reporter does nothing.
 - A reporter that fails or dies is ignored. It never changes the response.
-- seam waits for `report` before it answers. Fork inside it if your tracker is slow.
+- seam waits for `report` before it answers, for at most 5 seconds. If your tracker is slow, fork inside it with `Effect.forkDetach`.
 
 ::: tip Next.js's onRequestError misses routes
 Next.js's `onRequestError` hook in `instrumentation.ts` sees errors that pages and actions throw. A seam route turns its failure into a 500 response, so that hook never sees it. `Seam.ErrorReporter` sees all of them, with the full Effect cause.

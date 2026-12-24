@@ -77,7 +77,7 @@ Helpers from `effect-seam/client`:
 - `ActionResult.isSuccess`, `isFailure` and `isIdle` narrow the state.
 - `ActionResult.match(state, { onIdle, onSuccess, onFailure })` folds it into one value.
 - `ActionResult.ResultOf<typeof submitJob>` names the result of a data call. `ActionResult.StateOf<typeof submitJob>` adds `Idle`, for `useActionState`.
-- An argument bound with `.bind` before the form is not supported. seam reads the form and drops it, and warns in dev. Send the value as a hidden field.
+- An argument bound with `.bind` is not supported. seam reads the form and drops the bound value, with `useActionState` too, and warns in dev. Send the value as a hidden field. In a data call seam reads only the first argument, so pass one object.
 
 ::: tip Client components import effect-seam/client
 The main entry is server code. The client entry has no Next.js server or Node.js imports.

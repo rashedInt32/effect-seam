@@ -257,7 +257,10 @@ control flow, interruption, a declared action error or bad input goes to
 these, so a defect beside a redirect is still reported. An action turns a
 declared error or bad input into its `Failure` value inside its span, so the
 span ends without an error. A declared error that fails to encode, or one
-beside a defect, stays a failure and is reported. `App.api` reports as
+beside a defect, stays a failure and is reported. Since the 2026-12-24 audit
+an interruption in a route is quiet only when the client left or the slot is
+being disposed, since the 500 it answers was silent. A call waits at most 5
+seconds for the reporter. `App.api` reports as
 entry `"api"` through a server middleware: HttpApi turns declared errors into
 responses, so only defects and undeclared failures reach it. The server's own
 logger already logs them, so seam only reports. Routes also log it through the app logger, replacing
@@ -298,7 +301,11 @@ and `Sse.decoder` in `effect-seam/client` decodes with the same codec, so
 dates and other non-JSON types survive. It takes a Stream, or a scoped
 Effect that subscribes and returns one. With the Effect, the opening comment
 goes out after the subscription, because Node sends headers with the first
-chunk: a client that has the headers misses nothing. A plain Stream cannot
+chunk: a client that has the headers misses nothing. Since the 2026-12-24
+audit `Seam.sse` waits for the subscription, and fails with its error, so
+`Nav.unauthorized` answers 401. It had been an empty 200 the browser kept
+reconnecting to. The Effect still runs on the stream's own fiber, so what it
+forks lives as long as the stream. A plain Stream cannot
 promise that, since `Stream.toPull` subscribes lazily. A failure after the
 headers can only end the stream, so it is logged and reported as `"route"`,
 and the browser reconnects. seam adds no HttpApi client: Effect's
@@ -421,7 +428,8 @@ dispose started ends at once. Since 0.2.1 it takes `{ timeout }`, an Effect
 duration: work still open when it passes is interrupted and the finalizers run.
 That covers what is not a fiber of the runtime too: a body still open ends
 with an error and its source is cancelled, and `Seam.after` work is
-interrupted through a signal the slot aborts.
+interrupted through a signal the slot aborts. A route cut off this way
+answers 503.
 Without one, a call that never ends keeps it waiting. In dev it also waits for
 runtimes that earlier reloads left draining. A body the client cancels holds
 the slot while its source's cleanup runs, for at most one second, so a source
@@ -456,6 +464,16 @@ often 60 seconds, and `EventSource` misses what was published before it
 reconnects. `Seam.sse` sends `: keep-alive` every 15 seconds by default.
 `keepAlive` takes an Effect duration, never a bare number, or `false` for
 none. The beats end with the data stream. `Sse.listen` takes `onError`.
+
+**D28. A page and a layout get decoded params.** Added after the 2026-12-24
+audit. Next.js passes a page and a layout each param percent-encoded, and
+passes `generateMetadata`, image routes and route handlers the same param
+decoded. One schema then read two values for one URL, so a page could miss a
+row its metadata found, and `Seam.cached` saw two keys. seam decodes each
+segment once, for a page and a layout only, before the schema. A malformed
+escape stays as it came. `App.fn` and routes pass theirs through, since a
+second decode would corrupt `100%25`. `SeamTest` takes plain values and
+encodes them for a page and a layout.
 
 ## API
 
@@ -559,10 +577,15 @@ src/
   ErrorReporter.ts, PrerenderClock.ts, SeamTest.ts
   internal/
     runtime.ts     D1 slot, drain, production pinning, dispose
+    heldBody.ts    streaming bodies that hold the slot
+    call.ts        what every entry shares: guards, request services
+    action.ts      D3 App.action
+    route.ts       D7 + D13 App.route
     exit.ts        D2 + D7: Exit to Next behavior, digest safety net
     api.ts         D5 HttpApi mount
     host.ts        the only module that imports Next
-    body.ts, decode.ts, observe.ts, sendable.ts, sse.ts, snapshot.ts, testStore.ts
+    body.ts, decode.ts, duration.ts, observe.ts, sendable.ts, sse.ts,
+    snapshot.ts, testStore.ts, fakeRequest.ts
 test/              unit tests, no Next process
 e2e/
   fixture/         Next 16 app on seam, ports the next-effect job pipeline
@@ -711,6 +734,11 @@ V1.3:
 28. Under `cacheComponents: true` and `next start`, a layer that a static
     route's regeneration builds first starts a background fiber, and that
     fiber's `fetch` calls keep completing. Tested by e2e.
+
+Not released yet:
+
+29. For a URL with percent-encoded characters, a page, its layout and its
+    `generateMetadata` read the same decoded param. Tested by e2e.
 
 ## Out of Scope (Deferred)
 

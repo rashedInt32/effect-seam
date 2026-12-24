@@ -420,6 +420,12 @@ const prodScenario = async () => {
     const loads = server.events().filter((e) => e.ev === "item-load" && e.id === 41).length
     check(scenario, "8", "Seam.cached loads once for the page and its metadata", loads === 1, `loads=${loads}`)
 
+    // [29] encoded params
+    const file = await (await server.get("/files/a%20b%C5%81%20100%25")).text()
+    const names = ["page", "layout", "meta"].map((where) => file.match(new RegExp(`${where}=([^;]*);`))?.[1])
+    check(scenario, "29", "a page, its layout and its metadata read the same decoded param",
+      names.every((name) => name === "a bŁ 100%"), names.join(" | "))
+
     // [9] route failure
     const fail = await server.get("/api/fail")
     const failText = await fail.text()

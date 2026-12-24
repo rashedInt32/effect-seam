@@ -31,6 +31,7 @@ export default App.page(Effect.gen(function*() {
 ## Params and search params
 
 - Both arrive as strings. The schema decodes from that string form, so `Schema.Int` accepts `"42"` and `Schema.Literals(["open", "closed"])` accepts either word.
+- Params are percent-decoded first, so `/files/a%20b` gives `a b`, as `generateMetadata` and routes get. Never call `decodeURIComponent` on them.
 - A catch-all segment `[...slug]` decodes with `Schema.Array(Schema.String)`.
 - An array query key takes one value or many: `?tag=a` decodes with `Schema.Array(Schema.String)` too.
 - Mark optional query keys with `Schema.optional`.

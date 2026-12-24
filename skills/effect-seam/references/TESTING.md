@@ -49,6 +49,7 @@ it("answers 404 for a missing job", async () => {
 ```
 
 - `SeamTest.page(Page, init)` and `SeamTest.layout(Layout, init)` give `{ _tag: "Rendered", node }` or `{ _tag: "Navigated", navigation }`. `init` takes `params`, `searchParams`, `headers`, `cookies`, and for layouts `children` and `slots`.
+- `params` are plain values, not percent-encoded. A `cookie` header fills the jar, and `cookies` show in the header.
 - `SeamTest.component(Component, props, init)` renders an `App.component` the same way.
 - `SeamTest.fn(generateMetadata, [props], init)` calls an `App.fn` export with its arguments as a list, and gives `{ _tag: "Returned", value }` or `Navigated`.
 - `SeamTest.action(action, input, init)` gives `{ _tag: "Result", result }` or `Navigated`, plus `cookies`: the jar after the call, and `cache`: the cache calls it made, such as `updateTag`. `input` is data or a `FormData`.

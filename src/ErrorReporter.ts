@@ -14,9 +14,9 @@ import { type Cause, Context, Effect } from "effect"
 export type Entry = "page" | "layout" | "component" | "action" | "route" | "api" | "fn" | "run" | "after"
 
 /**
- * One unexpected failure. Navigation, Next.js control flow, interruption,
- * declared action errors and bad input are expected, so they are never
- * reported.
+ * One unexpected failure. Navigation, Next.js control flow, declared action
+ * errors and bad input are expected, so they are never reported. Neither is an
+ * interruption, except in a route whose client still waits.
  *
  * @since 0.2.0
  */
@@ -28,8 +28,9 @@ export interface ErrorReport {
 /**
  * Receives every unexpected failure, inside the request's span, before seam
  * answers. Provide it in the app layer. The default does nothing. A reporter
- * that fails or dies is ignored, so it never changes the response. Fork
- * inside `report` if it is slow.
+ * that fails or dies is ignored, so it never changes the response. seam waits
+ * for it at most 5 seconds. If it is slow, fork inside `report` with
+ * `Effect.forkDetach`.
  *
  * @example
  * const ReporterLive = Layer.succeed(ErrorReporter, {

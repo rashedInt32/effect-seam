@@ -40,6 +40,8 @@ Each call takes a fake request: `headers` and `cookies`, both optional. `Seam.he
 | `SeamTest.route(GET, request, { params })` | the `Response`, plus `cookies` and `cache` |
 
 - `Navigated` carries the `Nav` value, like `{ kind: "redirect", url: "/login" }`. A params schema that fails gives `notFound`.
+- `params` are plain values, such as `a b`. seam encodes them for a page and a layout, as Next.js does.
+- Cookies and the `cookie` header are one thing, as in a real request. A `cookie` header fills the jar, and `cookies` show in the header.
 - `cookies` is the jar after the call: what you passed in, with the action's writes applied.
 - `cache` lists the cache calls the call made, such as `updateTag`, in order.
 - `SeamTest.action` takes data or a `FormData`, as the browser sends it.

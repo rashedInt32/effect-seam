@@ -106,7 +106,7 @@ Set it in the script itself. Next.js reads it before it loads your env files.
 - waits for open calls, streaming bodies and `Seam.after` tasks. In dev it also waits for runtimes that earlier edits left draining.
 - runs the layer's finalizers, then resolves.
 
-Pass a `timeout`, an Effect duration such as `"10 seconds"`. Work still open when it passes is interrupted, and the finalizers run then. That includes `Seam.after` tasks, and a streaming body ends with an error. Without one, a call that never ends keeps it waiting until the orchestrator kills the process. Keep the timeout under the orchestrator's grace period.
+Pass a `timeout`, an Effect duration such as `"10 seconds"`. Work still open when it passes is interrupted, and the finalizers run then. That includes `Seam.after` tasks. A route cut off this way answers 503, and a streaming body ends with an error. Without one, a call that never ends keeps it waiting until the orchestrator kills the process. Keep the timeout under the orchestrator's grace period.
 
 With manual handling, Next.js keeps taking requests after `SIGTERM`, and the ones that arrive during the wait fail or get a 503. Stop routing traffic to the instance before you send the signal, for example with a readiness check. seam waits only for its own work. A response that runs no seam code, such as a static file, can be cut off at exit.
 

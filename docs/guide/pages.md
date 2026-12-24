@@ -22,6 +22,7 @@ Next.js gives you strings. Your schema decodes from that string form.
 
 - `Schema.Int` accepts `"42"` and gives you `42`.
 - `Schema.Literals(["open", "closed"])` accepts either word.
+- Params are percent-decoded first, so `/files/a%20b` gives you `a b`. Next.js itself passes a page and a layout `a%20b`, and passes `generateMetadata` and routes `a b`. Don't call `decodeURIComponent` on them yourself.
 - A catch-all segment `[...slug]` decodes with `Schema.Array(Schema.String)`.
 - An array query key takes one value or many. `?tag=a` and `?tag=a&tag=b` both decode with `Schema.Array(Schema.String)`.
 - Mark optional query keys with `Schema.optional`.

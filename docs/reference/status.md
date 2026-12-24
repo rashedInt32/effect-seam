@@ -4,6 +4,19 @@
 
 seam 0.3.0, on npm since 2026-12-21.
 
+## Not released yet
+
+These come from an audit on 2026-12-24. The first three can change what your code sees.
+
+- **Page and layout params are percent-decoded.** Next.js passes those two `a%20b`, and passes `generateMetadata` and routes `a b`. Now all of them get `a b`. Remove any `decodeURIComponent` you call on them.
+- **`Seam.sse` waits for the subscription.** When it fails, the route answers that failure, such as a 401 or a 500, and the error is in the type. Before, the browser got an empty 200 and kept reconnecting.
+- **`App.dispose` refuses a bare number** as its `timeout`, as `Seam.cacheControl` and `Seam.sse` do. The types always did.
+- **Bound arguments no longer replace the form.** An action with a bound value and `useActionState` read the bound value as its input. It now reads the form, and warns in dev.
+- **A stuck `Seam.ErrorReporter` can't hold a response.** seam waits 5 seconds at most, so `App.dispose({ timeout })` ends too.
+- **A route interrupted from inside is reported.** Its 500 used to be silent. A route that `App.dispose`'s timeout cuts off answers 503.
+- **`Seam.sse` keeps every `Set-Cookie` header** you pass it, not only the last.
+- **`SeamTest` and `Seam.testLayer` treat cookies as Next.js does.** A `cookie` header fills the jar, and `cookies` show in the header.
+
 ## In 0.3.0
 
 These come from an audit on 2026-12-21.
@@ -81,9 +94,9 @@ These changed during development, before 0.2.0 reached npm.
 
 ## How it is tested
 
-- **392 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
+- **417 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
 - **Type tests** run `tsc` on code that must fail to compile, and check the `seam:` message it gives.
-- **65 end-to-end checks** drive a real app through `next dev` with Turbopack and with webpack, and through `next build` plus `next start`. They cover every entry point, dev reloads, draining, streaming, `Seam.after`, `Seam.cached`, the job queue, guards, a cold-start burst and a `SIGTERM` shutdown. A second app builds with Cache Components on. It checks which pages and routes prerender, with a tracer and without, and that `Seam.connection`, `Seam.prerenderClock` and `Seam.cached` work there.
+- **66 end-to-end checks** drive a real app through `next dev` with Turbopack and with webpack, and through `next build` plus `next start`. They cover every entry point, dev reloads, draining, streaming, `Seam.after`, `Seam.cached`, the job queue, guards, a cold-start burst and a `SIGTERM` shutdown. A second app builds with Cache Components on. It checks which pages and routes prerender, with a tracer and without, and that `Seam.connection`, `Seam.prerenderClock` and `Seam.cached` work there.
 - **11 pack checks** install the packed tarball into a clean app outside the repo, then build it, serve it and measure the overhead. seam adds 0.01 to 0.03 ms per request over a hand-wired `runtime.runPromise`.
 
 Every code sample on this site compiles against the real API. The test samples run.

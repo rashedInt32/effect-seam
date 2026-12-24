@@ -78,8 +78,8 @@ export const GET = App.route(Effect.gen(function*() {
 ```
 
 - Each value goes out as one `data:` frame with its JSON encoding under the schema.
-- `jobs.subscribe` has the type `Effect<Stream<Job>, never, Scope>`. Build it with `PubSub.subscribe(pubsub).pipe(Effect.map(Stream.fromSubscription))`. `Seam.sse` runs it before the opening comment flushes the headers, so a client that has the headers misses nothing.
-- A client that leaves interrupts the stream and runs its finalizers. A failure ends the stream, logged and reported as entry `"route"`, and the browser reconnects.
+- `jobs.subscribe` has the type `Effect<Stream<Job>, never, Scope>`. Build it with `PubSub.subscribe(pubsub).pipe(Effect.map(Stream.fromSubscription))`. `Seam.sse` runs it before the response starts, so a client that has the headers misses nothing. When it fails, `Seam.sse` fails with the same error, so `Nav.unauthorized` answers 401.
+- A client that leaves interrupts the stream and runs its finalizers. A failure after the response started ends the stream, logged and reported as entry `"route"`, and the browser reconnects.
 - A comment frame goes out every 15 seconds, so a proxy keeps a quiet connection open. Pass `{ keepAlive: "30 seconds" }` as the third argument to change it, or `{ keepAlive: false }` for none.
 
 In a client component, decode with the same schema:

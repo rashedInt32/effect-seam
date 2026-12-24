@@ -72,9 +72,9 @@ Actions provide both services. Routes provide `CacheWriter` only. Pages provide 
 
 | Name | Type |
 | --- | --- |
-| `Seam.sse(events, schema, options?)` | `Effect<Response, never, R>` |
+| `Seam.sse(events, schema, options?)` | `Effect<Response, E, R>` |
 
-`events` is a `Stream`, or an `Effect` that subscribes and returns one, such as `jobs.subscribe` with `Scope` in its requirements. Each value goes out as one JSON `data:` frame. `options.headers` adds response headers. `options.keepAlive` is how often a comment frame keeps a quiet connection open: an Effect duration, `"15 seconds"` by default, or `false` for none. Decode the frames with `Sse` from `effect-seam/client`.
+`events` is a `Stream`, or an `Effect` that subscribes and returns one, such as `jobs.subscribe` with `Scope` in its requirements. `E` is that Effect's error, and `never` for a plain `Stream`. Each value goes out as one JSON `data:` frame. `options.headers` adds response headers. `options.keepAlive` is how often a comment frame keeps a quiet connection open: an Effect duration, `"15 seconds"` by default, or `false` for none. Decode the frames with `Sse` from `effect-seam/client`.
 
 ### Caching headers
 
