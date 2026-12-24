@@ -51,7 +51,42 @@ export interface ObserveOptions {
   readonly annotations?: Record<string, unknown> | undefined
   /** Also log the failure. For routes, where seam answers 500 itself, so Next never sees it. */
   readonly log?: boolean | undefined
+  /**
+   * Whether something outside the program may have interrupted it, such as a
+   * client that left. When this says no, an interruption is a fault. Without
+   * it, every interruption is expected.
+   */
+  readonly mayInterrupt?: (() => boolean) | undefined
 }
+
+/**
+ * How long a call waits for `Seam.ErrorReporter`. The wait cannot be
+ * interrupted, so without a limit a reporter that never ends would hold the
+ * response, and `App.dispose` past its timeout. Tests shorten it.
+ */
+export const reportGrace = { ms: 5_000 }
+
+/**
+ * Runs the reporter on its own fiber and waits for it, up to the grace. A
+ * plain `Effect.timeout` would wait for the interrupted reporter to end.
+ */
+const callReporter = (run: Effect.Effect<void>): Effect.Effect<void> =>
+  Effect.gen(function*() {
+    const fiber = yield* Effect.forkDetach(Effect.interruptible(Effect.ignoreCause(run)), { startImmediately: true })
+    // Most reporters only hand the failure on, and are done by now.
+    if (fiber.pollUnsafe() !== undefined) return
+    const ended = yield* Effect.callback<boolean>((resume) => {
+      const timer = setTimeout(() => {
+        fiber.interruptUnsafe()
+        resume(Effect.succeed(false))
+      }, reportGrace.ms)
+      fiber.addObserver(() => {
+        clearTimeout(timer)
+        resume(Effect.succeed(true))
+      })
+    })
+    if (!ended) yield* Effect.logWarning(`seam: Seam.ErrorReporter took over ${reportGrace.ms} ms, so seam stopped waiting for it.`)
+  })
 
 /** Logs a failure when `log` is set, then hands it to `Seam.ErrorReporter`. Never fails. */
 export const report = (entry: Entry, cause: Cause.Cause<unknown>, log: boolean): Effect.Effect<void> =>
@@ -59,7 +94,7 @@ export const report = (entry: Entry, cause: Cause.Cause<unknown>, log: boolean):
     // stderr for the default logger, as console.error was, since hosts grade stderr as errors.
     if (log) yield* Effect.provideService(Effect.logError(`seam: ${entry} failed`, cause), References.LogToStderr, true)
     const reporter = yield* ErrorReporter
-    yield* Effect.ignoreCause(Effect.suspend(() => reporter.report({ entry, cause })))
+    yield* callReporter(Effect.suspend(() => reporter.report({ entry, cause })))
   })
 
 /** True when a tracer backend is installed, so spans have a reader. */
@@ -74,10 +109,12 @@ export const whenTracing = <A, E, R>(f: (tracing: boolean) => Effect.Effect<A, E
  */
 export const observe = (entry: Entry, options: ObserveOptions) =>
 <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => {
+  const quiet = (cause: Cause.Cause<unknown>) =>
+    isQuiet(cause) && !(Cause.hasInterruptsOnly(cause) && options.mayInterrupt?.() === false)
   const observed = effect.pipe(
     // onError, not tapCause: it runs uninterruptibly, so a failure that raced a disconnect is still reported.
     Effect.onError((cause) => {
-      if (isQuiet(cause)) return Effect.void
+      if (quiet(cause)) return Effect.void
       if (options.key !== undefined) hintMissingService(cause, options.key)
       return report(entry, cause, options.log === true)
     }),
@@ -90,7 +127,7 @@ export const observe = (entry: Entry, options: ObserveOptions) =>
     // so its span ends without an error. The exit passes out unchanged.
     const ended: Effect.Effect<Exit.Exit<A, E>, E, R> = Effect.flatMap(
       Effect.exit(observed),
-      (exit) => Exit.isFailure(exit) && !isQuiet(exit.cause) ? Effect.failCause(exit.cause) : Effect.succeed(exit),
+      (exit) => Exit.isFailure(exit) && !quiet(exit.cause) ? Effect.failCause(exit.cause) : Effect.succeed(exit),
     )
     // No stack capture: it costs microseconds per request, and the span is seam's own frame anyway.
     const spanned = Effect.withSpan(name, spanOptions, { captureStackTrace: false })(ended)

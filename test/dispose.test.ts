@@ -242,6 +242,11 @@ describe("App.dispose deadlines and earlier runtimes (audit 2026-12-13)", () => 
     expect(() => (disposing = App.dispose({ timeout }))).not.toThrow()
     await expect(disposing).rejects.toThrow()
   })
+
+  it("App.dispose rejects a bare number, which Effect would read as milliseconds", async () => {
+    const App = Seam.make(Layer.empty, { key: "dispose-number-timeout" })
+    await expect(App.dispose({ timeout: 10 as never })).rejects.toThrow(/timeout must be a duration such as "10 seconds"/)
+  })
 })
 
 describe("App.dispose: response bodies", () => {

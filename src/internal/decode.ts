@@ -46,6 +46,34 @@ export const paramsDecoder = (
         ))
 }
 
+/** Percent-decodes one URL segment. A malformed escape stays as it came. */
+export const decodeSegment = (segment: string): string => {
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return segment
+  }
+}
+
+/**
+ * The params of a page or layout, decoded. Next.js passes those two each
+ * param percent-encoded, as in `a%20b`, and passes `generateMetadata`, image
+ * routes and route handlers the same param decoded. Without this, one schema
+ * reads two values for one URL. Only for a page or layout: a second decode
+ * would corrupt a value such as `100%25`.
+ */
+export const decodeSegments = (params: unknown): unknown =>
+  typeof params !== "object" || params === null ? params : Object.fromEntries(
+    Object.entries(params).map(([name, value]: [string, unknown]) => [
+      name,
+      typeof value === "string"
+        ? decodeSegment(value)
+        : Array.isArray(value)
+        ? value.map((part: unknown) => typeof part === "string" ? decodeSegment(part) : part)
+        : value,
+    ]),
+  )
+
 /**
  * A real FormData only. A client can send an object with `getAll` and
  * `append` functions through React's reply format, so a shape check would let

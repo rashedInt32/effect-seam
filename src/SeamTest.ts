@@ -17,11 +17,13 @@ import type { ReactNode } from "react"
 import type * as ActionResult from "./ActionResult.ts"
 import type { Action, RawParams } from "./App.ts"
 import type { LayoutExport, PageExport, RouteExport } from "./internal/exports.ts"
+import { fakeRequest } from "./internal/fakeRequest.ts"
 import { type CacheCall, isTestNavigation, type TestRequest, testRequests } from "./internal/testStore.ts"
 import type { Navigation } from "./Nav.ts"
 
 /**
- * The fake request.
+ * The fake request. As in a real one, the cookies are the `cookie` header: a
+ * header fills the jar, and `cookies` show in the header.
  *
  * @since 0.2.0
  */
@@ -88,10 +90,11 @@ export interface RouteOutcome {
 
 type Params = RawParams
 
-const within = <T>(kind: TestRequest["kind"], headers: Headers, init: RequestInit, f: () => Promise<T>) => {
+const within = <T>(kind: TestRequest["kind"], init: RequestInit, f: () => Promise<T>) => {
+  const { headers, jar } = fakeRequest(init)
   const request: TestRequest = {
     headers,
-    jar: new Map(Object.entries(init.cookies ?? {})),
+    jar,
     cache: [],
     after: [],
     kind,
@@ -105,6 +108,15 @@ const within = <T>(kind: TestRequest["kind"], headers: Headers, init: RequestIni
   const run = testRequests.run(request, f).finally(drain)
   return { run, cookies: () => Object.fromEntries(request.jar), cache: request.cache }
 }
+
+/** Next.js passes a page and a layout percent-encoded params, so plain values are encoded first. */
+const encodeParams = (params: Params = {}): Promise<Params> =>
+  Promise.resolve(Object.fromEntries(
+    Object.entries(params).map(([name, value]) => [
+      name,
+      typeof value === "string" ? encodeURIComponent(value) : value?.map(encodeURIComponent),
+    ]),
+  ))
 
 const rendered = async (run: Promise<ReactNode>): Promise<PageOutcome> => {
   try {
@@ -125,8 +137,8 @@ export const page = (
   init: RequestInit & { readonly params?: Params | undefined; readonly searchParams?: Params | undefined } = {},
 ): Promise<PageOutcome> =>
   rendered(
-    within("render", new Headers(init.headers), init, () =>
-      Page({ params: Promise.resolve(init.params ?? {}), searchParams: Promise.resolve(init.searchParams ?? {}) })).run,
+    within("render", init, () =>
+      Page({ params: encodeParams(init.params), searchParams: Promise.resolve(init.searchParams ?? {}) })).run,
   )
 
 /**
@@ -143,8 +155,8 @@ export const layout = (
   } = {},
 ): Promise<PageOutcome> =>
   rendered(
-    within("render", new Headers(init.headers), init, () =>
-      Layout({ ...init.slots, params: Promise.resolve(init.params ?? {}), children: init.children ?? null })).run,
+    within("render", init, () =>
+      Layout({ ...init.slots, params: encodeParams(init.params), children: init.children ?? null })).run,
   )
 
 /**
@@ -156,7 +168,7 @@ export const component = <P>(
   Component: (props: P) => Promise<ReactNode>,
   props: P,
   init: RequestInit = {},
-): Promise<PageOutcome> => rendered(within("render", new Headers(init.headers), init, () => Component(props)).run)
+): Promise<PageOutcome> => rendered(within("render", init, () => Component(props)).run)
 
 /**
  * Calls an `App.fn` export, such as `generateMetadata`, with the arguments
@@ -174,7 +186,7 @@ export const fn = async <Args extends ReadonlyArray<unknown>, A>(
   init: RequestInit = {},
 ): Promise<FnOutcome<A>> => {
   try {
-    return { _tag: "Returned", value: await within("render", new Headers(init.headers), init, () => f(...args)).run }
+    return { _tag: "Returned", value: await within("render", init, () => f(...args)).run }
   } catch (error) {
     if (isTestNavigation(error)) return { _tag: "Navigated", navigation: error.navigation }
     throw error
@@ -192,7 +204,7 @@ export const action = async <In, A, E>(
   init: RequestInit = {},
 ): Promise<ActionOutcome<A, E>> => {
   const call = act as unknown as (input: unknown) => Promise<ActionResult.ActionResult<A, E>>
-  const { run, cookies, cache } = within("act", new Headers(init.headers), init, () => call(input))
+  const { run, cookies, cache } = within("act", init, () => call(input))
   try {
     const result = await run
     return { _tag: "Result", result, cookies: cookies(), cache }
@@ -214,12 +226,14 @@ export const route = async (
   init: RequestInit & { readonly params?: Params | undefined } = {},
 ): Promise<RouteOutcome> => {
   const given = typeof request === "string" ? new Request(request) : request
-  const headers = new Headers(given.headers)
-  new Headers(init.headers).forEach((value, name) => headers.set(name, value))
+  const merged = new Headers(given.headers)
+  new Headers(init.headers).forEach((value, name) => merged.set(name, value))
+  const { headers } = fakeRequest({ headers: merged, cookies: init.cookies })
   // The handler, the body parser and Seam.header all see the same headers.
-  // Rebuilt only when init adds headers, since rebuilding takes the caller's body.
-  const req = init.headers === undefined ? given : new Request(given, { headers })
-  const { run, cookies, cache } = within("act", headers, init, () => handler(req, { params: Promise.resolve(init.params ?? {}) }))
+  // Rebuilt only when init adds some, since rebuilding takes the caller's body.
+  const req = init.headers === undefined && init.cookies === undefined ? given : new Request(given, { headers })
+  const { run, cookies, cache } = within("act", { headers, cookies: init.cookies }, () =>
+    handler(req, { params: Promise.resolve(init.params ?? {}) }))
   const response = await run
   return { response, cookies: cookies(), cache }
 }

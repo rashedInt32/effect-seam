@@ -90,6 +90,36 @@ describe("App.layout", () => {
   })
 })
 
+// Audit 2026-12-24: Next.js gives a page and a layout its params percent-encoded,
+// and gives generateMetadata and routes the same params decoded.
+describe("percent-encoded params", () => {
+  const params = Schema.Struct({ slug: Schema.String, rest: Schema.optional(Schema.Array(Schema.String)) })
+  const show = (props: { readonly params: typeof params.Type }) => Effect.succeed(JSON.stringify(props.params))
+
+  it.each([
+    [{ slug: "a%20b%C5%81" }, { slug: "a bŁ" }],
+    [{ slug: "x", rest: ["a%2Fb", "c%20d"] }, { slug: "x", rest: ["a/b", "c d"] }],
+    [{ slug: "100%25" }, { slug: "100%" }],
+    // Decoded once only, and a malformed escape stays as it came.
+    [{ slug: "%2525" }, { slug: "%25" }],
+    [{ slug: "%E0%A4%A" }, { slug: "%E0%A4%A" }],
+  ])("a page and a layout decode %j", async (raw, decoded) => {
+    const App = Seam.make(Layer.empty)
+    const Page = App.page({ params }, show)
+    const Layout = App.layout({ params }, show)
+    expect(JSON.parse(String(await Page({ params: Promise.resolve(raw), searchParams: Promise.resolve({}) })))).toEqual(decoded)
+    expect(JSON.parse(String(await Layout({ params: Promise.resolve(raw), children: null })))).toEqual(decoded)
+  })
+
+  it("App.fn and App.route leave them alone, since Next.js already decoded them", async () => {
+    const App = Seam.make(Layer.empty)
+    const raw = { params: Promise.resolve({ slug: "%25" }) }
+    expect(JSON.parse(await App.fn({ params }, show)(raw))).toEqual({ slug: "%25" })
+    const GET = App.route({ params }, (_request, { params }) => Effect.succeed(Response.json(params)))
+    expect(await (await GET(new Request("http://x/"), raw)).json()).toEqual({ slug: "%25" })
+  })
+})
+
 describe("App.action", () => {
   const make = () => {
     const App = Seam.make(GreeterLive)

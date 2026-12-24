@@ -4,6 +4,7 @@
  * @since 0.2.0
  */
 import { Duration } from "effect"
+import { readDuration } from "./internal/duration.ts"
 
 /**
  * An age, as an Effect duration: `"1 minute"` or `Duration.hours(1)`. Never a
@@ -51,15 +52,9 @@ export type CacheControlOptions =
 const MAX_SECONDS = 2147483648
 
 const seconds = (name: string, age: CacheAge): number => {
-  // Effect reads a bare number as milliseconds. A plain JavaScript caller means seconds.
-  if (typeof age === "number") {
-    throw new Error(`seam: cacheControl ${name} must be a duration such as "1 minute", not a number. Got ${String(age)}.`)
-  }
-  let duration: Duration.Duration
-  try {
-    duration = Duration.fromInputUnsafe(age)
-  } catch {
-    throw new Error(`seam: cacheControl ${name} must be a duration such as "1 minute". Got ${String(age)}.`)
+  const duration = readDuration(age)
+  if (duration === undefined) {
+    throw new Error(`seam: cacheControl ${name} must be a duration such as "1 minute"${typeof age === "number" ? ", not a number" : ""}. Got ${String(age)}.`)
   }
   if (!Duration.isFinite(duration) || Duration.isNegative(duration)) {
     throw new Error(`seam: cacheControl ${name} must be a finite duration, zero or more. Got ${String(age)}.`)

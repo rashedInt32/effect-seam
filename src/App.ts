@@ -13,6 +13,7 @@ import { prerendering } from "./internal/host.ts"
 import { mountApi, routeKey } from "./internal/api.ts"
 import * as Body from "./internal/body.ts"
 import * as Decode from "./internal/decode.ts"
+import { type DurationOption, readDuration } from "./internal/duration.ts"
 import { observe, parentFrom, whenTracing } from "./internal/observe.ts"
 import { findNavigation, isControlFlow, navigationResponse, rethrowNextErrors, throwFailure } from "./internal/exit.ts"
 import * as Runtime from "./internal/runtime.ts"
@@ -113,7 +114,7 @@ export interface LayoutProps<P> {
  */
 export interface DisposeOptions {
   /** How long to wait for open work before running the finalizers anyway. An Effect duration, such as `"10 seconds"`. */
-  readonly timeout?: Duration.Duration | `${number} ${Duration.Unit}` | undefined
+  readonly timeout?: DurationOption | undefined
 }
 
 /**
@@ -536,19 +537,28 @@ const isActionState = (u: unknown): boolean =>
   (typeof u === "object" && "_tag" in u && (u._tag === "Idle" || u._tag === "Success" || u._tag === "Failure"))
 
 /**
- * The input among an action's arguments: the form of a `useActionState` call,
- * else the first argument. An argument bound with `.bind` also arrives before
- * the form, and is dropped, so in dev that is said.
+ * The input among an action's arguments: the form when the last one is a form,
+ * else the first. React passes the form last, after the state of a
+ * `useActionState` call. Arguments bound with `.bind` come before both, and
+ * are dropped, so in dev that is said.
  */
 const pickInput = (args: ReadonlyArray<unknown>): unknown => {
-  if (args.length < 2 || !Decode.isFormData(args[1])) return args[0]
-  if (Runtime.currentMode() === "development" && !isActionState(args[0])) {
-    console.warn(
-      "seam: an action got an argument before its FormData that is not an action state, and dropped it. " +
-        "Arguments bound with .bind are not supported. Send the value as a hidden field instead.",
-    )
+  const last = args.at(-1)
+  const isForm = Decode.isFormData(last)
+  if (args.length > 1 && Runtime.currentMode() === "development") {
+    if (!isForm) {
+      console.warn(
+        `seam: an action got ${args.length} arguments and no FormData, and reads only the first. ` +
+          "Arguments bound with .bind are not supported. Pass one object with every value instead.",
+      )
+    } else if (args.length > 2 || !isActionState(args[0])) {
+      console.warn(
+        "seam: an action got an argument before its FormData that is not an action state, and dropped it. " +
+          "Arguments bound with .bind are not supported. Send the value as a hidden field instead.",
+      )
+    }
   }
-  return args[1]
+  return isForm ? last : args[0]
 }
 
 /**
@@ -596,10 +606,19 @@ const pickFields = (value: unknown, fields: Schema.Struct.Fields): Record<string
  * logged its own failure through the app logger. One that never ran, such as
  * when the app layer fails to build, has no app logger, so it goes to stderr.
  */
-const failureResponse = (cause: Cause.Cause<unknown>, request: Request, ran: boolean): Response => {
+const failureResponse = (
+  cause: Cause.Cause<unknown>,
+  request: Request,
+  slot: Runtime.Slot,
+  ran: boolean,
+): Response => {
   const nav = findNavigation(cause)
   if (nav) return navigationResponse(nav, request)
   rethrowNextErrors(cause)
+  // App.dispose's timeout cut the call off, so it answers like a call that came after.
+  if (Runtime.ending(slot).aborted && !request.signal.aborted && Cause.hasInterruptsOnly(cause)) {
+    return Runtime.serviceUnavailable()
+  }
   if (!ran) console.error(Cause.pretty(cause))
   if (request.signal.aborted) return new Response(null, { status: 499 })
   return new Response("Internal Server Error", { status: 500 })
@@ -647,16 +666,20 @@ const split = <O, H>(optionsOrHandler: O | H, maybeHandler: H | undefined): read
  * The `params` and `searchParams` an entry point declares, per SPEC D11. Each
  * is awaited only when declared, since awaiting one makes the segment
  * dynamic. The returned Effect decodes them, and a mismatch renders
- * not-found. An undeclared one is `undefined`.
+ * not-found. An undeclared one is `undefined`. `prepare` runs on the raw
+ * params first: pages and layouts get theirs percent-encoded.
  */
-const declaredProps = (options: { readonly params?: Codec | undefined; readonly searchParams?: Codec | undefined }) => {
+const declaredProps = (
+  options: { readonly params?: Codec | undefined; readonly searchParams?: Codec | undefined },
+  prepare: (params: unknown) => unknown = (params) => params,
+) => {
   const decodeParams = Decode.paramsDecoder(options.params, "params")
   const decodeSearch = Decode.paramsDecoder(options.searchParams, "searchParams")
   return async (props: { readonly params?: unknown; readonly searchParams?: Promise<unknown> | undefined }) => {
     const rawParams = options.params === undefined ? undefined : await props.params
     const rawSearch = options.searchParams === undefined ? undefined : await props.searchParams
     return Effect.gen(function*() {
-      const params = options.params === undefined ? undefined : yield* decodeParams(rawParams ?? {})
+      const params = options.params === undefined ? undefined : yield* decodeParams(prepare(rawParams ?? {}))
       const searchParams = options.searchParams === undefined ? undefined : yield* decodeSearch(rawSearch ?? {})
       return { params, searchParams }
     })
@@ -689,7 +712,11 @@ const pathOf = (request: Request): string =>
 /** Milliseconds for `setTimeout`, which fires at once past 2^31 - 1. An infinite timeout means no deadline. */
 const timeoutMillis = (timeout: DisposeOptions["timeout"]): number | undefined => {
   if (timeout === undefined) return undefined
-  const ms = Duration.toMillis(Duration.fromInputUnsafe(timeout))
+  const duration = readDuration(timeout)
+  if (duration === undefined) {
+    throw new Error(`seam: the dispose timeout must be a duration such as "10 seconds". Got ${String(timeout)}.`)
+  }
+  const ms = Duration.toMillis(duration)
   return Number.isFinite(ms) ? Math.min(Math.max(ms, 0), 2 ** 31 - 1) : undefined
 }
 
@@ -717,7 +744,7 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
     maybeHandler?: Handler<any, ReactNode, unknown, unknown>,
   ) => {
     const [options, handler] = split<PageOptions, Handler<any, ReactNode, unknown, unknown>>(optionsOrHandler, maybeHandler)
-    const declared = declaredProps(options)
+    const declared = declaredProps(options, Decode.decodeSegments)
     return (props: NextPageProps): Promise<ReactNode> =>
       withDeclared(renderPage<ReactNode, unknown, unknown>, declared, props, (pageProps) => toEffect(handler, pageProps))
   }
@@ -727,7 +754,7 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
     maybeHandler?: Handler<any, ReactNode, unknown, unknown>,
   ) => {
     const [options, handler] = split<LayoutOptions, Handler<any, ReactNode, unknown, unknown>>(optionsOrHandler, maybeHandler)
-    const declared = declaredProps({ params: options.params })
+    const declared = declaredProps({ params: options.params }, Decode.decodeSegments)
     const slots = (options.slots ?? []).filter((name) => name !== "params" && name !== "children")
     return (props: NextLayoutProps): Promise<ReactNode> =>
       withDeclared(renderLayout<ReactNode, unknown, unknown>, declared, props, ({ params }) => {
@@ -849,6 +876,7 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
       const rawParams = await context?.params
       // False when the program never ran, such as when the app layer fails to build.
       let ran = false
+      let ending: AbortSignal | undefined
       const decodeAndHandle = Effect.gen(function*() {
         const params = yield* decodeParams(rawParams ?? {})
         const searchParams = decodeSearch === undefined
@@ -883,17 +911,19 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
             }
           },
           annotations: { "seam.entry": "route", "http.request.method": request.method },
+          mayInterrupt: () => request.signal.aborted || ending?.aborted === true,
           log: true,
         }),
       )
       const served = Runtime.withSlot(key, async (slot, runtime) => {
+        ending = Runtime.ending(slot)
         const exit = await runtime.runPromiseExit(
           withRequestServices(program, "route", snap, slot),
           { signal: request.signal },
         )
         return Exit.isSuccess(exit)
           ? Runtime.holdForBody(slot, exit.value, undefined, request)
-          : failureResponse(exit.cause, request, ran)
+          : failureResponse(exit.cause, request, slot, ran)
       })
       // After App.dispose a route answers 503, where a page throws.
       return served.catch(Runtime.unavailable)

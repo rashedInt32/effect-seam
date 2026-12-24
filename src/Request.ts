@@ -10,6 +10,7 @@
  */
 import { Context, Effect, Layer } from "effect"
 import { ActionResponse, CacheWriter } from "./Cache.ts"
+import { fakeRequest } from "./internal/fakeRequest.ts"
 import { host } from "./internal/host.ts"
 import type { Snapshot } from "./internal/snapshot.ts"
 
@@ -190,6 +191,7 @@ export const liveCookieWriter = (snap: Snapshot): CookieWriter["Service"] =>
 
 /**
  * Request services built from plain values, for unit tests without Next.js.
+ * A `cookie` header fills the jar, and `cookies` show in the header.
  * Cookie writes update the same jar, so later `cookie` reads see them. The
  * cache services do nothing. Use `SeamTest` to see which cache calls ran.
  * `Seam.after` work runs at once.
@@ -200,8 +202,7 @@ export const testLayer = (init: {
   readonly headers?: Record<string, string> | Headers | undefined
   readonly cookies?: Record<string, string> | undefined
 } = {}): Layer.Layer<RequestContext | CookieWriter | CacheWriter | ActionResponse> => {
-  const requestHeaders = new Headers(init.headers)
-  const jar = new Map(Object.entries(init.cookies ?? {}))
+  const { headers: requestHeaders, jar } = fakeRequest(init)
   return Layer.mergeAll(
     Layer.succeed(
       RequestContext,

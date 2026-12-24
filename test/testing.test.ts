@@ -211,6 +211,53 @@ describe("SeamTest.route headers", () => {
   })
 })
 
+// Audit 2026-12-24: in Next.js the jar is the cookie header, parsed.
+describe("cookies and the cookie header", () => {
+  const read = Effect.gen(function*() {
+    return { jar: yield* Seam.cookies, header: yield* Seam.header("cookie") }
+  })
+  const route = () =>
+    Seam.make(Layer.empty).route((request) =>
+      Effect.map(read, (seen) => Response.json({ ...seen, request: request.headers.get("cookie") })))
+
+  it("fills the jar from a cookie header", async () => {
+    const request = new Request("http://x/", { headers: { cookie: "a=1; b=x%20y; bad=%E0%A4%A; flag" } })
+    const { response, cookies } = await SeamTest.route(route(), request)
+    expect((await response.json()).jar).toEqual([
+      { name: "a", value: "1" },
+      { name: "b", value: "x y" },
+      { name: "flag", value: "true" },
+    ])
+    expect(cookies).toEqual({ a: "1", b: "x y", flag: "true" })
+  })
+
+  it("puts init.cookies in the header the handler sees, over the header's own", async () => {
+    const { response } = await SeamTest.route(route(), "http://x/", { headers: { cookie: "a=1; b=2" }, cookies: { b: "x y" } })
+    expect(await response.json()).toEqual({
+      jar: [{ name: "a", value: "1" }, { name: "b", value: "x y" }],
+      header: "a=1; b=x%20y",
+      request: "a=1; b=x%20y",
+    })
+  })
+
+  it("does the same for a page and for Seam.testLayer", async () => {
+    const expected = { jar: [{ name: "s", value: "1" }], header: "s=1" }
+    const Page = Seam.make(Layer.empty).page(Effect.map(read, (seen) => JSON.stringify(seen)))
+    const outcome = await SeamTest.page(Page, { cookies: { s: "1" } })
+    expect(outcome._tag === "Rendered" && JSON.parse(String(outcome.node))).toEqual(expected)
+    expect(await Effect.runPromise(Effect.provide(read, Seam.testLayer({ headers: { cookie: "s=1" } })))).toEqual(expected)
+  })
+})
+
+it("SeamTest.page and SeamTest.layout take params as plain values", async () => {
+  const App = Seam.make(Layer.empty)
+  const params = Schema.Struct({ slug: Schema.String })
+  const init = { params: { slug: "100%25 a/b" } }
+  const node = { _tag: "Rendered", node: "100%25 a/b" }
+  expect(await SeamTest.page(App.page({ params }, ({ params }) => Effect.succeed(params.slug)), init)).toEqual(node)
+  expect(await SeamTest.layout(App.layout({ params }, ({ params }) => Effect.succeed(params.slug)), init)).toEqual(node)
+})
+
 describe("Seam.after work under SeamTest, as in Next.js", () => {
   const reporting = () => {
     const reports: Array<string> = []

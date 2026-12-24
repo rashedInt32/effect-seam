@@ -18,6 +18,7 @@
 import { ByteSize, Cause, Effect, Layer } from "effect"
 import { HttpIncomingMessage, HttpRouter, HttpServer, HttpServerResponse } from "effect/http"
 import { DEFAULT_MAX_BODY_SIZE } from "./body.ts"
+import { decodeSegment } from "./decode.ts"
 import { hintMissingService } from "./exit.ts"
 import { isQuiet, report } from "./observe.ts"
 import type { Method, NextRouteContext, RouteExport } from "./exports.ts"
@@ -44,14 +45,6 @@ const OWNERS = Symbol.for("effect-seam/api-owners")
 /** Bounds the owner map over a long dev session with many distinct routes. */
 const MAX_OWNED_ROUTES = 1000
 
-const decode = (segment: string): string => {
-  try {
-    return decodeURIComponent(segment)
-  } catch {
-    return segment
-  }
-}
-
 /**
  * The route a request reached, as a path with each param value replaced by
  * its name: `/v1/jobs/1` with `{ path: ["jobs", "1"] }` gives `/v1/[...path]`.
@@ -59,7 +52,7 @@ const decode = (segment: string): string => {
  */
 export const routeKey = (pathname: string, params: unknown): string => {
   if (typeof params !== "object" || params === null) return pathname
-  const segments = pathname.split("/").map(decode)
+  const segments = pathname.split("/").map(decodeSegment)
   const names: Array<string | undefined> = segments.map(() => undefined)
   let end = segments.length
   // A catch-all is always the last segment of a route, so its values end the path.

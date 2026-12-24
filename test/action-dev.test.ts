@@ -114,6 +114,31 @@ describe("in dev, an argument bound before the form", () => {
     }
   })
 
+  it("reads the form, not the bound value, when useActionState passes a state too (audit 2026-12-24)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const act = echo() as unknown as (...args: ReadonlyArray<unknown>) => Promise<unknown>
+      expect(await act("job-1", ActionResult.initial, form())).toEqual(ActionResult.success("ada"))
+      // A bound value that fits the schema must not win over the form.
+      expect(await act({ name: "bound" }, ActionResult.initial, form())).toEqual(ActionResult.success("ada"))
+      expect(await act(null, ActionResult.initial, form())).toEqual(ActionResult.success("ada"))
+      expect(warn).toHaveBeenCalledTimes(3)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("warns when a data call passes more than one argument, since only the first is read", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const act = echo() as unknown as (...args: ReadonlyArray<unknown>) => Promise<unknown>
+      expect(await act({ name: "ada" }, "extra")).toEqual(ActionResult.success("ada"))
+      expect(String(warn.mock.calls[0]?.[0])).toMatch(/reads only the first/)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it("stays quiet for every state useActionState passes, and in production", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     try {

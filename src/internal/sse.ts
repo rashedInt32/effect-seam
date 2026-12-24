@@ -2,7 +2,8 @@
  * `Seam.sse`: a Stream and a schema in, a `text/event-stream` Response out.
  * See SPEC D18.
  */
-import { Duration, Effect, type Scope, Schema, Stream } from "effect"
+import { Deferred, Duration, Effect, Exit, type Scope, Schema, Stream } from "effect"
+import { type DurationOption, readDuration } from "./duration.ts"
 import { dataCodec } from "./sseData.ts"
 import { isQuiet, report } from "./observe.ts"
 
@@ -23,19 +24,14 @@ export interface SseOptions {
    *
    * @since 0.3.0
    */
-  readonly keepAlive?: Duration.Duration | `${number} ${Duration.Unit}` | false | undefined
+  readonly keepAlive?: DurationOption | false | undefined
 }
 
 /** The keep-alive interval, or `undefined` for none. A bare number would be milliseconds, so it is refused. */
 const keepAliveOf = (keepAlive: SseOptions["keepAlive"]): Duration.Duration | undefined => {
   if (keepAlive === false) return undefined
-  const given: unknown = keepAlive ?? "15 seconds"
-  let interval: Duration.Duration | undefined
-  try {
-    interval = typeof given === "number" ? undefined : Duration.fromInputUnsafe(given as Duration.Input)
-  } catch {
-    interval = undefined
-  }
+  const given = keepAlive ?? "15 seconds"
+  const interval = readDuration(given)
   if (interval === undefined || !Duration.isFinite(interval) || Duration.toMillis(interval) <= 0) {
     throw new Error(`seam: sse keepAlive must be a duration above zero, such as "15 seconds", or false. Got ${String(given)}.`)
   }
@@ -49,8 +45,9 @@ const keepAliveOf = (keepAlive: SseOptions["keepAlive"]): Duration.Duration | un
  * the same schema.
  *
  * - `events` is a Stream, or a scoped Effect that subscribes and returns one,
- *   such as `PubSub.subscribe`. With the Effect, the opening comment goes out
- *   once it has run, so a client that has the headers is already subscribed.
+ *   such as `PubSub.subscribe`. The Effect runs before the response starts, so
+ *   a client that has the headers is already subscribed. When it fails,
+ *   `Seam.sse` fails the same way: `Nav.unauthorized` answers 401.
  * - When the client leaves, the stream is interrupted and its finalizers run.
  * - A failure after the response started ends the stream. It is logged and
  *   reported as entry `"route"`. The browser then reconnects.
@@ -75,7 +72,7 @@ export const sse: {
     subscribe: Effect.Effect<Stream.Stream<S["Type"], E, R>, E2, R2>,
     schema: S,
     options?: SseOptions,
-  ): Effect.Effect<Response, never, R | Exclude<R2, Scope.Scope> | S["EncodingServices"]>
+  ): Effect.Effect<Response, E2, R | Exclude<R2, Scope.Scope> | S["EncodingServices"]>
 } = (
   events: Stream.Stream<unknown, unknown, unknown> | Effect.Effect<Stream.Stream<unknown, unknown, unknown>, unknown, unknown>,
   schema: Schema.Constraint,
@@ -94,20 +91,36 @@ export const sse: {
       beats === undefined ? data : Stream.merge(data, beats, { haltStrategy: "left" }),
     )
   }
-  // A subscription runs before the opening comment, so a client that has the
-  // headers never misses an event published right after.
-  const framed = (Stream.isStream(events) ? frames(events) : Stream.unwrap(Effect.map(events, frames))).pipe(
-    // The response has started, so a failure can only end the stream. The browser reconnects.
-    Stream.catchCause((cause) => isQuiet(cause) ? Stream.empty : Stream.fromEffectDrain(report("route", cause, true))),
-  )
+  const toBody = (framed: Stream.Stream<string, unknown, unknown>) =>
+    Stream.toReadableStreamEffect(Stream.encodeText(Stream.catchCause(
+      framed,
+      // The response has started, so a failure can only end the stream. The browser reconnects.
+      (cause) => isQuiet(cause) ? Stream.empty : Stream.fromEffectDrain(report("route", cause, true)),
+    )))
   const headers = new Headers({
     "Content-Type": "text/event-stream; charset=utf-8",
     "Cache-Control": "no-cache, no-transform",
     "X-Accel-Buffering": "no",
   })
-  new Headers(options.headers).forEach((value, name) => headers.set(name, value))
-  return Effect.map(
-    Stream.toReadableStreamEffect(Stream.encodeText(framed)),
-    (body) => new Response(body, { headers }),
+  // A response may set many cookies, one header each. Any other header replaces seam's.
+  new Headers(options.headers).forEach((value, name) =>
+    name === "set-cookie" ? headers.append(name, value) : headers.set(name, value)
   )
+  const respond = (body: ReadableStream<Uint8Array>) => new Response(body, { headers })
+  if (Stream.isStream(events)) return Effect.map(toBody(frames(events)), respond)
+  return Effect.gen(function*() {
+    // The subscription runs on the stream's own fiber, which starts at once, so
+    // whatever it forks or acquires lives as long as the stream. The response
+    // waits for it, and a failure is this Effect's, not the stream's.
+    const subscribed = yield* Deferred.make<void, unknown>()
+    const body = yield* toBody(Stream.unwrap(events.pipe(
+      // onExit: a subscription that is interrupted must settle this too.
+      Effect.onExit((exit) => Deferred.done(subscribed, Exit.asVoid(exit))),
+      Effect.map(frames),
+      Effect.catchCause(() => Effect.succeed(Stream.empty)),
+    )))
+    yield* Effect.onInterrupt(Deferred.await(subscribed), () => Effect.promise(() => body.cancel()))
+    return respond(body)
+    // The overloads above give the subscription's error back its type.
+  }) as Effect.Effect<Response, never, any>
 }

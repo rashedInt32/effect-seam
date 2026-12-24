@@ -292,12 +292,12 @@ export const withSlot = async <A>(key: string, f: (slot: Slot, runtime: AnyRunti
   }
 }
 
-/**
- * The answer to a route called after `App.dispose`: 503, which a load balancer
- * reads as "try another instance". Any other error is thrown again.
- */
+/** 503, which a load balancer reads as "try another instance". */
+export const serviceUnavailable = (): Response => new Response("Service Unavailable", { status: 503 })
+
+/** The answer to a route called after `App.dispose`: 503. Any other error is thrown again. */
 export const unavailable = (error: unknown): Response => {
-  if (error instanceof Error && DISPOSED in error) return new Response("Service Unavailable", { status: 503 })
+  if (error instanceof Error && DISPOSED in error) return serviceUnavailable()
   throw error
 }
 

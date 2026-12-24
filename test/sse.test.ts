@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "@effect/vitest"
 import { vi } from "vitest"
 import { Effect, Layer, Option, PubSub, Schema, type Scope, Stream } from "effect"
 import * as Runtime from "../src/internal/runtime.ts"
-import { Seam } from "../src/index.ts"
+import { Nav, Seam } from "../src/index.ts"
 import { Sse } from "../src/client.ts"
 import { inRequest } from "./helpers.ts"
 
@@ -93,6 +93,96 @@ describe("Seam.sse", () => {
       error.mockRestore()
     }
   })
+})
+
+// Audit 2026-12-24: the response used to start before the subscription ran, so
+// a failed one was an empty 200 that the browser kept reconnecting to.
+describe("a Seam.sse subscription that fails", () => {
+  const open = (
+    subscribe: Effect.Effect<Stream.Stream<typeof Job.Type>, unknown, Scope.Scope>,
+    signal?: AbortSignal,
+  ) => {
+    const reports: Array<string> = []
+    const App = Seam.make(Layer.succeed(Seam.ErrorReporter, { report: ({ entry }) => Effect.sync(() => reports.push(entry)) }))
+    const GET = App.route(Seam.sse(subscribe, Job))
+    const request = new Request("http://x/stream", signal === undefined ? {} : { signal })
+    return { reports, response: inRequest({}, () => GET(request, context)) }
+  }
+
+  it("answers its navigation, and runs its finalizers", async () => {
+    const log: Array<string> = []
+    const { reports, response } = open(
+      Effect.andThen(Effect.addFinalizer(() => Effect.sync(() => log.push("closed"))), Nav.unauthorized),
+    )
+    expect((await response).status).toBe(401)
+    expect(reports).toEqual([])
+    await vi.waitFor(() => expect(log).toEqual(["closed"]))
+  })
+
+  it("answers 500 for any other failure, reported once", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      const { reports, response } = open(Effect.fail("feed down"))
+      expect((await response).status).toBe(500)
+      expect(reports).toEqual(["route"])
+    } finally {
+      error.mockRestore()
+    }
+  })
+
+  it("lets the handler catch it, since the failure is in its type", async () => {
+    const App = Seam.make(Layer.empty)
+    const GET = App.route(
+      Seam.sse(Effect.fail("busy" as const) as Effect.Effect<Stream.Stream<typeof Job.Type>, "busy">, Job).pipe(
+        Effect.catch((busy: "busy") => Effect.succeed(new Response(busy, { status: 503 }))),
+      ),
+    )
+    expect((await inRequest({}, () => GET(new Request("http://x/stream"), context))).status).toBe(503)
+  })
+
+  it("does not hang when the subscription interrupts itself", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      expect((await open(Effect.interrupt).response).status).toBe(500)
+    } finally {
+      error.mockRestore()
+    }
+  })
+
+  it("stops the subscription when the client leaves while it runs", async () => {
+    const log: Array<string> = []
+    const controller = new AbortController()
+    const { response } = open(
+      Effect.andThen(Effect.addFinalizer(() => Effect.sync(() => log.push("closed"))), Effect.never),
+      controller.signal,
+    )
+    setTimeout(() => controller.abort(), 10)
+    expect((await response).status).toBe(499)
+    await vi.waitFor(() => expect(log).toEqual(["closed"]))
+  })
+
+  it("keeps a fiber the subscription forks alive for as long as the stream", async () => {
+    const { response } = open(Effect.gen(function*() {
+      const pubsub = yield* PubSub.unbounded<typeof Job.Type>()
+      const events = yield* PubSub.subscribe(pubsub)
+      yield* Effect.forkChild(Effect.andThen(Effect.sleep(30), PubSub.publish(pubsub, job)))
+      return Stream.fromSubscription(events)
+    }))
+    const reader = (await response).body!.getReader()
+    await reader.read()
+    expect(text.decode((await reader.read()).value)).toContain("data: ")
+    await reader.cancel()
+  })
+})
+
+it("Seam.sse keeps every Set-Cookie header it is given", async () => {
+  const App = Seam.make(Layer.empty)
+  const headers = new Headers([["Set-Cookie", "a=1"], ["Set-Cookie", "b=2"], ["Cache-Control", "no-store"]])
+  const GET = App.route(Seam.sse(Stream.make(job), Job, { headers }))
+  const response = await inRequest({}, () => GET(new Request("http://x/stream"), context))
+  expect(response.headers.getSetCookie()).toEqual(["a=1", "b=2"])
+  expect(response.headers.get("cache-control")).toBe("no-store")
+  await response.body!.cancel()
 })
 
 // SPEC D27: a proxy drops a connection that stays silent past its idle timeout.

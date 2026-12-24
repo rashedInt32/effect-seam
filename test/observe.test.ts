@@ -1,8 +1,9 @@
 // Audit B2: a span and log annotations per entry point, traceparent for routes
 // and actions, and an ErrorReporter for failures nobody handled.
 import { afterEach, describe, expect, it, vi } from "@effect/vitest"
-import { Cause, Effect, Exit, Layer, Logger, Option, References, Schema, SchemaGetter, Tracer } from "effect"
+import { Cause, Effect, Exit, Fiber, Layer, Logger, Option, References, Schema, SchemaGetter, Tracer } from "effect"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
+import { reportGrace } from "../src/internal/observe.ts"
 import * as Runtime from "../src/internal/runtime.ts"
 import { ActionResult, Nav, Seam } from "../src/index.ts"
 import { inRequest, thrown } from "./helpers.ts"
@@ -235,6 +236,74 @@ describe("failures nobody handled", () => {
     const { App } = observed()
     const act = App.action(Effect.succeed(1))
     expect(await inRequest({}, () => act())).toEqual(ActionResult.success(1))
+  })
+})
+
+// Audit 2026-12-24: seam waits for the reporter, so one that never ends used to
+// hold the response, and App.dispose with it.
+describe("a reporter that never finishes", () => {
+  const grace = reportGrace.ms
+  afterEach(() => {
+    reportGrace.ms = grace
+  })
+
+  it.each([
+    ["one that can be interrupted", Effect.never],
+    ["one that cannot", Effect.uninterruptible(Effect.never)],
+  ])("is let go after the grace: %s", async (_label, forever) => {
+    reportGrace.ms = 20
+    const App = Seam.make(Layer.mergeAll(
+      Layer.succeed(Seam.ErrorReporter, { report: () => forever }),
+      Logger.layer([]),
+    ))
+    const GET = App.route(Effect.die("boom"))
+    const response = await inRequest({}, () => GET(new Request("http://x/a"), { params: Promise.resolve({}) }))
+    expect(response.status).toBe(500)
+    await App.dispose({ timeout: "20 millis" })
+  }, 1000)
+
+  it("does not hold a call that was already interrupted", async () => {
+    reportGrace.ms = 20
+    let reported = false
+    const App = Seam.make(Layer.mergeAll(
+      Layer.succeed(Seam.ErrorReporter, { report: () => Effect.andThen(Effect.sync(() => (reported = true)), Effect.never) }),
+      Logger.layer([]),
+    ))
+    const controller = new AbortController()
+    const GET = App.route(Effect.onInterrupt(Effect.never, () => Effect.die("cleanup")))
+    const pending = GET(new Request("http://x/a", { signal: controller.signal }), { params: Promise.resolve({}) })
+    setTimeout(() => controller.abort(), 5)
+    expect((await pending).status).toBe(499)
+    expect(reported).toBe(true)
+  }, 1000)
+})
+
+// Audit 2026-12-24: every interruption used to count as a client that left.
+describe("a route interrupted while its client still waits", () => {
+  const request = () => new Request("http://x/a")
+  const params = { params: Promise.resolve({}) }
+
+  it("is logged and reported when nothing outside it did that", async () => {
+    const { logs, reports, spans, App } = observed()
+    const GET = App.route(Effect.gen(function*() {
+      const fiber = yield* Effect.forkChild(Effect.never)
+      yield* Fiber.interrupt(fiber)
+      return yield* Fiber.join(fiber)
+    }))
+    expect((await GET(request(), params)).status).toBe(500)
+    expect(reports.map((report) => report.entry)).toEqual(["route"])
+    expect(logs.some((log) => log.message.includes("seam: route failed"))).toBe(true)
+    expect(spans[0]?.status).toMatchObject({ exit: { _tag: "Failure" } })
+  })
+
+  it("answers 503, unreported, when App.dispose's timeout cut it off", async () => {
+    const { reports, App } = observed()
+    const GET = App.route(Effect.never)
+    const pending = GET(request(), params)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await App.dispose({ timeout: "10 millis" })
+    expect((await pending).status).toBe(503)
+    expect(reports).toEqual([])
   })
 })
 
