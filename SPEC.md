@@ -735,7 +735,7 @@ V1.3:
     route's regeneration builds first starts a background fiber, and that
     fiber's `fetch` calls keep completing. Tested by e2e.
 
-Not released yet:
+0.4.0:
 
 29. For a URL with percent-encoded characters, a page, its layout and its
     `generateMetadata` read the same decoded param. Tested by e2e.
