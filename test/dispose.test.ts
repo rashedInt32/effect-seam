@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "@effect/vitest"
 import { Context, Deferred, Effect, Layer, Schema, Stream } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
+import { holdForBody } from "../src/internal/heldBody.ts"
 import * as Runtime from "../src/internal/runtime.ts"
 import { Seam } from "../src/index.ts"
 import { inRequest } from "./helpers.ts"
@@ -140,7 +141,7 @@ describe("App.dispose (SPEC D24)", () => {
       },
     })
     const response = await Runtime.withSlot("k", async (slot) =>
-      Runtime.holdForBody(slot, new Response(stream, { headers: { "content-type": "text/event-stream" } })))
+      holdForBody(slot, new Response(stream, { headers: { "content-type": "text/event-stream" } })))
     const reader = response.body!.getReader()
     await reader.read()
     await Runtime.dispose("k")
@@ -345,7 +346,7 @@ describe("App.dispose: response bodies", () => {
       const gate = Effect.runSync(Deferred.make<void>())
       const pending = Runtime.withSlot("k", async (slot, runtime) => {
         await runtime.runPromise(Deferred.await(gate) as Effect.Effect<void, never, unknown>)
-        return Runtime.holdForBody(slot, openEventStream())
+        return holdForBody(slot, openEventStream())
       })
       await settle()
       const disposing = Runtime.dispose("k")

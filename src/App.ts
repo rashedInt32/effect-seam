@@ -3,25 +3,24 @@
  *
  * @since 0.1.0
  */
-import { Cause, Context, Duration, Effect, Exit, type FileSystem, type Layer, type Path, Schema } from "effect"
+import { type Context, Duration, Effect, Exit, type FileSystem, type Layer, type Path, type Schema } from "effect"
 import type { Etag, HttpPlatform, HttpRouter } from "effect/http"
 import type { ReactNode } from "react"
-import * as ActionResult from "./ActionResult.ts"
-import { scheduleAfter } from "./After.ts"
-import { ActionResponse, CacheWriter, liveActionResponse, liveCacheWriter } from "./Cache.ts"
-import { prerendering } from "./internal/host.ts"
-import { mountApi, routeKey } from "./internal/api.ts"
-import * as Body from "./internal/body.ts"
+import type * as ActionResult from "./ActionResult.ts"
+import type { ActionResponse, CacheWriter } from "./Cache.ts"
+import { makeAction } from "./internal/action.ts"
+import { mountApi } from "./internal/api.ts"
+import { type Guards, runExit, split, toEffect, unguarded } from "./internal/call.ts"
 import * as Decode from "./internal/decode.ts"
 import { type DurationOption, readDuration } from "./internal/duration.ts"
-import { observe, parentFrom, whenTracing } from "./internal/observe.ts"
-import { findNavigation, isControlFlow, navigationResponse, rethrowNextErrors, throwFailure } from "./internal/exit.ts"
+import { throwFailure } from "./internal/exit.ts"
+import type { Method, NextFnProps, NextLayoutProps, NextPageProps, RouteExport } from "./internal/exports.ts"
+import { observe } from "./internal/observe.ts"
+import { makeRoute } from "./internal/route.ts"
 import * as Runtime from "./internal/runtime.ts"
-import { findUnsendable, openFieldWarning, unsendableMessage } from "./internal/sendable.ts"
-import * as Nav from "./Nav.ts"
-import type { Method, NextFnProps, NextLayoutProps, NextPageProps, NextRouteContext, RouteExport } from "./internal/exports.ts"
 import { type Snapshot, snapshot } from "./internal/snapshot.ts"
-import { CookieWriter, liveCookieWriter, liveRequestContext, RequestContext } from "./Request.ts"
+import * as Nav from "./Nav.ts"
+import type { CookieWriter, RequestContext } from "./Request.ts"
 
 /**
  * Any schema that decodes and encodes without services.
@@ -516,10 +515,6 @@ export interface App<R> {
  */
 export interface GuardedApp<R> extends Omit<App<R>, "api" | "ready" | "dispose"> {}
 
-/** Runs an app's guards around an entry's Effect. The base app has none. */
-type Guards = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, unknown, unknown>
-const unguarded: Guards = (effect) => effect
-
 /**
  * The types let a guard fail only with a navigation. A wrongly typed service
  * could still fail otherwise at run time, so that becomes a defect: it must
@@ -527,140 +522,6 @@ const unguarded: Guards = (effect) => effect
  */
 const onlyNavigation = <A, R>(guard: Effect.Effect<A, unknown, R>): Effect.Effect<A, unknown, R> =>
   Effect.catch(guard, (error) => Nav.isNavigation(error) ? Effect.fail(error) : Effect.die(error))
-
-const toEffect = <Props, A, E, R>(handler: Handler<Props, A, E, R>, props: Props): Effect.Effect<A, E, R> =>
-  Effect.isEffect(handler) ? handler : Effect.suspend(() => handler(props))
-
-/** What `useActionState` passes before the form: nothing yet, or the last result. */
-const isActionState = (u: unknown): boolean =>
-  u === null || u === undefined ||
-  (typeof u === "object" && "_tag" in u && (u._tag === "Idle" || u._tag === "Success" || u._tag === "Failure"))
-
-/**
- * The input among an action's arguments: the form when the last one is a form,
- * else the first. React passes the form last, after the state of a
- * `useActionState` call. Arguments bound with `.bind` come before both, and
- * are dropped, so in dev that is said.
- */
-const pickInput = (args: ReadonlyArray<unknown>): unknown => {
-  const last = args.at(-1)
-  const isForm = Decode.isFormData(last)
-  if (args.length > 1 && Runtime.currentMode() === "development") {
-    if (!isForm) {
-      console.warn(
-        `seam: an action got ${args.length} arguments and no FormData, and reads only the first. ` +
-          "Arguments bound with .bind are not supported. Pass one object with every value instead.",
-      )
-    } else if (args.length > 2 || !isActionState(args[0])) {
-      console.warn(
-        "seam: an action got an argument before its FormData that is not an action state, and dropped it. " +
-          "Arguments bound with .bind are not supported. Send the value as a hidden field instead.",
-      )
-    }
-  }
-  return isForm ? last : args[0]
-}
-
-/**
- * A plain `<form action={action}>` post ignores the result, so in dev, say so
- * when that result is a Failure the user would never see.
- */
-const dropped = <F extends ActionResult.ActionResult<unknown, unknown>>(args: ReadonlyArray<unknown>, result: F): F => {
-  if (args.length === 1 && Decode.isFormData(args[0]) && Runtime.currentMode() === "development" && result._tag === "Failure") {
-    const tag = (result.error as { readonly _tag?: unknown } | null)?._tag
-    console.warn(
-      `seam: a plain <form action> dropped a Failure (${String(tag)}). The browser never sees it. ` +
-        "Use useActionState to show it.",
-    )
-  }
-  return result
-}
-
-/** A route request whose query or body seam refused before the handler ran. Internal, like InvalidInputFailure. */
-class RouteInputFailure {
-  constructor(readonly response: Response) {}
-}
-
-const invalidInputResponse = (issues: ReadonlyArray<ActionResult.Issue>): Response =>
-  Response.json({ _tag: "InvalidInput", issues }, { status: 400 })
-
-const refuse = (failure: Decode.InvalidInputFailure): RouteInputFailure =>
-  new RouteInputFailure(invalidInputResponse(failure.issues))
-
-/**
- * The declared fields of a failure, read by key. A spread would miss
- * `message` and `cause`, which Error keeps non-enumerable.
- */
-const pickFields = (value: unknown, fields: Schema.Struct.Fields): Record<string, unknown> => {
-  const out: Record<string, unknown> = {}
-  if (typeof value !== "object" || value === null) return out
-  for (const name of Object.keys(fields)) {
-    if (name in value) out[name] = (value as Record<string, unknown>)[name]
-  }
-  return out
-}
-
-/**
- * The answer to a route that failed: the navigation's response, Next's
- * control flow rethrown, 499 when the client left, else 500. The program
- * logged its own failure through the app logger. One that never ran, such as
- * when the app layer fails to build, has no app logger, so it goes to stderr.
- */
-const failureResponse = (
-  cause: Cause.Cause<unknown>,
-  request: Request,
-  slot: Runtime.Slot,
-  ran: boolean,
-): Response => {
-  const nav = findNavigation(cause)
-  if (nav) return navigationResponse(nav, request)
-  rethrowNextErrors(cause)
-  // App.dispose's timeout cut the call off, so it answers like a call that came after.
-  if (Runtime.ending(slot).aborted && !request.signal.aborted && Cause.hasInterruptsOnly(cause)) {
-    return Runtime.serviceUnavailable()
-  }
-  if (!ran) console.error(Cause.pretty(cause))
-  if (request.signal.aborted) return new Response(null, { status: 499 })
-  return new Response("Internal Server Error", { status: 500 })
-}
-
-/** What a call may do: render, or also write cookies and the cache, or also shape an action's response. */
-type Scope = "render" | "route" | "action"
-
-/**
- * Adds the request services for one call in a single context update. Each
- * `provideService` is its own update, about 0.4 µs per request, and merging a
- * prebuilt context costs more than adding to the fiber's.
- * `Seam.after` needs the slot, so they are built once the slot is known.
- */
-const withRequestServices = <A, E, R>(
-  effect: Effect.Effect<A, E, R>,
-  scope: Scope,
-  snap: Snapshot,
-  slot: Runtime.Slot,
-): Effect.Effect<A, E, unknown> =>
-  Effect.updateContext(effect as Effect.Effect<A, E, unknown>, (context: Context.Context<unknown>): Context.Context<unknown> => {
-    let services = Context.add(context, RequestContext, liveRequestContext(snap, scheduleAfter(snap, slot)))
-    if (scope === "render") return services
-    services = Context.add(Context.add(services, CookieWriter, liveCookieWriter(snap)), CacheWriter, liveCacheWriter(snap))
-    return scope === "action" ? Context.add(services, ActionResponse, liveActionResponse(snap)) : services
-  })
-
-/** Runs a call on its slot, with the request services for its scope. */
-const runExit = <A, E, R>(
-  key: string,
-  snap: Snapshot,
-  effect: Effect.Effect<A, E, R>,
-  scope: Scope = "render",
-): Promise<Exit.Exit<A, unknown>> =>
-  Runtime.withSlot(key, (slot, runtime) =>
-    runtime.runPromiseExit(
-      withRequestServices(effect, scope, snap, slot),
-    ))
-
-/** An entry point's two call shapes: `(handler)` or `(options, handler)`. */
-const split = <O, H>(optionsOrHandler: O | H, maybeHandler: H | undefined): readonly [O, H] =>
-  maybeHandler === undefined ? [{} as O, optionsOrHandler as H] : [optionsOrHandler as O, maybeHandler]
 
 /**
  * The `params` and `searchParams` an entry point declares, per SPEC D11. Each
@@ -699,15 +560,6 @@ const withDeclared = async <P, D, A>(
   const snap = snapshot()
   return render(snap, Effect.flatMap(await declared(props), handle))
 }
-
-/**
- * The request's path, for a route's span. Next.js counts `request.url` as
- * request data, and a read while it prerenders a GET route makes the route
- * dynamic. `nextUrl.pathname` is not request data, so it is read instead
- * when the request has one.
- */
-const pathOf = (request: Request): string =>
-  (request as { readonly nextUrl?: { readonly pathname: string } }).nextUrl?.pathname ?? new URL(request.url).pathname
 
 /** Milliseconds for `setTimeout`, which fires at once past 2^31 - 1. An infinite timeout means no deadline. */
 const timeoutMillis = (timeout: DisposeOptions["timeout"]): number | undefined => {
@@ -764,172 +616,6 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
       })
   }
 
-  const action = (
-    optionsOrHandler: ActionOptions | Handler<any, unknown, unknown, unknown>,
-    maybeHandler?: Handler<any, unknown, unknown, unknown>,
-  ) => {
-    const [options, handler] = split<ActionOptions, Handler<any, unknown, unknown, unknown>>(optionsOrHandler, maybeHandler)
-    // Built once per action, like the decoders.
-    const declared = (options.errors ?? []).map((schema) => {
-      const struct = Schema.Struct(schema.fields)
-      return {
-        fields: schema.fields,
-        is: Schema.is(struct),
-        encode: Schema.encodeUnknownEffect(struct) as (value: unknown) => Effect.Effect<unknown, Schema.SchemaError>,
-      }
-    })
-    const encodeOutput = options.output === undefined ? undefined : Schema.encodeUnknownEffect(options.output)
-    if (Runtime.currentMode() === "development") {
-      for (const { fields } of declared) {
-        const warning = openFieldWarning(fields)
-        if (warning !== undefined) console.warn(warning)
-      }
-    }
-    /**
-     * Bad input and declared errors become a Failure value inside the observed
-     * program, so they end the span cleanly and are never reported. Anything
-     * else, a defect beside them included, stays a failure. So does a declared
-     * error that fails to encode, which is then reported like any fault.
-     */
-    const toResult = (cause: Cause.Cause<unknown>): Effect.Effect<ActionResult.Failure<unknown>, unknown> => {
-      const reasons = cause.reasons.filter((reason) => !Cause.isInterruptReason(reason))
-      const only = reasons.length === 1 ? reasons[0]! : undefined
-      if (only === undefined || !Cause.isFailReason(only) || isControlFlow(only.error)) return Effect.failCause(cause)
-      const error = only.error
-      if (error instanceof Decode.InvalidInputFailure) {
-        return Effect.succeed(ActionResult.failure({ _tag: "InvalidInput", issues: error.issues }))
-      }
-      const match = declared.find(({ fields, is }) => is(pickFields(error, fields)))
-      if (match === undefined) return Effect.failCause(cause)
-      return match.encode(pickFields(error, match.fields)).pipe(
-        Effect.map(ActionResult.failure),
-        Effect.mapError((issue) =>
-          new Error(`seam: the declared error ${String((error as { _tag?: unknown })._tag)} failed to encode.`, { cause: issue })
-        ),
-        Effect.orDie,
-      )
-    }
-    const decodeInput = options.input === undefined ? undefined : Decode.inputDecoder(options.input)
-    return async (...args: ReadonlyArray<unknown>): Promise<ActionResult.ActionResult<unknown, unknown>> => {
-      const snap = snapshot()
-      const raw = pickInput(args)
-      const body = Effect.gen(function*() {
-        const input = decodeInput === undefined ? undefined : yield* decodeInput(raw)
-        const value = yield* toEffect(handler, input)
-        if (encodeOutput !== undefined) return yield* Effect.orDie(encodeOutput(value))
-        if (Runtime.currentMode() === "development") {
-          const found = findUnsendable(value)
-          if (found !== undefined) return yield* Effect.die(new Error(unsendableMessage(found)))
-        }
-        return value
-      })
-      // The caller's trace matters only to a tracer backend, so the header is read only then.
-      // An action called outside a request, as in a unit test, has no headers and no caller trace.
-      const program = whenTracing((tracing) =>
-        Effect.gen(function*() {
-          const traceparent = tracing
-            ? yield* (yield* RequestContext).headers.pipe(
-              Effect.map((headers) => headers.get("traceparent")),
-              Effect.catchCause(() => Effect.succeed(null)),
-            )
-            : null
-          // Guards run before the input decodes, so an anonymous caller never sees InvalidInput.
-          const result = Effect.catchCause(Effect.map(guards(body), ActionResult.success), toResult)
-          return yield* observe("action", { key, span: () => ({ name: "seam.action", parent: parentFrom(traceparent) }) })(result)
-        })
-      )
-      const exit = await runExit(key, snap, program, "action")
-      return Exit.isSuccess(exit) ? dropped(args, exit.value) : throwFailure(exit.cause)
-    }
-  }
-
-  const route = (
-    optionsOrHandler: RouteOptions | Effect.Effect<Response, unknown, unknown> | RouteFn,
-    maybeHandler?: Effect.Effect<Response, unknown, unknown> | RouteFn,
-  ) => {
-    const [options, handler] = split<RouteOptions, Effect.Effect<Response, unknown, unknown> | RouteFn>(optionsOrHandler, maybeHandler)
-    const decodeParams = Decode.paramsDecoder(options.params, "params")
-    const decodeSearch = options.searchParams === undefined ? undefined : Decode.queryDecoder(options.searchParams)
-    const decodeBody = options.body === undefined ? undefined : Decode.inputDecoder(options.body)
-    const maxBodySize = options.maxBodySize ?? Body.DEFAULT_MAX_BODY_SIZE
-    // NaN passes every size check, so a cap read from an unset env var would turn the cap off.
-    if (typeof maxBodySize !== "number" || !Number.isFinite(maxBodySize) || maxBodySize < 0) {
-      throw new Error(`seam: maxBodySize must be a finite number of bytes, zero or more. Got ${String(maxBodySize)}.`)
-    }
-    const readBody = (request: Request): Effect.Effect<unknown, RouteInputFailure> =>
-      Effect.flatMap(Effect.promise(() => Body.readBody(request, maxBodySize)), (read) => {
-        switch (read._tag) {
-          case "Parsed":
-            return Effect.mapError(decodeBody!(read.value), refuse)
-          case "TooLarge":
-            return Effect.fail(new RouteInputFailure(new Response("Payload Too Large", { status: 413 })))
-          case "Unsupported":
-            return Effect.fail(new RouteInputFailure(new Response("Unsupported Media Type", { status: 415 })))
-          case "CrossSite":
-            return Effect.fail(new RouteInputFailure(new Response("Forbidden", { status: 403 })))
-          case "Malformed":
-            return Effect.fail(new RouteInputFailure(invalidInputResponse([{ message: read.message, path: [] }])))
-        }
-      })
-    return async (request: Request, context?: NextRouteContext): Promise<Response> => {
-      const snap = snapshot()
-      const rawParams = await context?.params
-      // False when the program never ran, such as when the app layer fails to build.
-      let ran = false
-      let ending: AbortSignal | undefined
-      const decodeAndHandle = Effect.gen(function*() {
-        const params = yield* decodeParams(rawParams ?? {})
-        const searchParams = decodeSearch === undefined
-          ? undefined
-          : yield* Effect.mapError(decodeSearch(Body.searchRecord(request.url)), refuse)
-        const body = decodeBody === undefined ? undefined : yield* readBody(request)
-        const response = yield* (Effect.isEffect(handler)
-          ? handler
-          : Effect.suspend(() => handler(request, { params, searchParams, body })))
-        // Checked here, inside the span, so a response seam cannot send is logged and reported.
-        const unsendable = Runtime.unsendableResponse(response)
-        return unsendable === undefined ? response : yield* Effect.die(new Error(unsendable))
-      })
-      // Guards run before the query and body are read, so an anonymous caller gets the guard's answer.
-      const program = Effect.suspend(() => {
-        ran = true
-        return guards(decodeAndHandle)
-      }).pipe(
-        Effect.catchIf((error): error is RouteInputFailure => error instanceof RouteInputFailure, (refused) =>
-          Effect.succeed(refused.response)),
-        observe("route", { key,
-          span: () => {
-            const path = pathOf(request)
-            const pattern = routeKey(path, rawParams)
-            return {
-              name: `${request.method} ${pattern}`,
-              kind: "server",
-              attributes: { "http.request.method": request.method, "url.path": path, "http.route": pattern },
-              // A prerender has no caller to continue a trace from. Next.js's
-              // store for it is only reachable in the call's own context.
-              parent: snap(prerendering) ? undefined : parentFrom(request.headers.get("traceparent")),
-            }
-          },
-          annotations: { "seam.entry": "route", "http.request.method": request.method },
-          mayInterrupt: () => request.signal.aborted || ending?.aborted === true,
-          log: true,
-        }),
-      )
-      const served = Runtime.withSlot(key, async (slot, runtime) => {
-        ending = Runtime.ending(slot)
-        const exit = await runtime.runPromiseExit(
-          withRequestServices(program, "route", snap, slot),
-          { signal: request.signal },
-        )
-        return Exit.isSuccess(exit)
-          ? Runtime.holdForBody(slot, exit.value, undefined, request)
-          : failureResponse(exit.cause, request, slot, ran)
-      })
-      // After App.dispose a route answers 503, where a page throws.
-      return served.catch(Runtime.unavailable)
-    }
-  }
-
   const component = (handler: Handler<unknown, ReactNode, unknown, unknown>) => (props: unknown): Promise<ReactNode> =>
     renderComponent(snapshot(), toEffect(handler, props))
 
@@ -965,8 +651,8 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
     with: withGuard,
     page,
     layout,
-    action,
-    route,
+    action: makeAction(key, guards),
+    route: makeRoute(key, guards),
     component,
     api: <E, RA>(routes: Layer.Layer<never, E, RA>) => mountApi(key, routes),
     run,
@@ -984,5 +670,3 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
     },
   } as unknown as App<R>
 }
-
-type RouteFn = (request: Request, context: RouteContext<unknown, unknown, unknown>) => Effect.Effect<Response, unknown, unknown>

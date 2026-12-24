@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { vi } from "vitest"
 import { Cause, Context, Effect, Layer, PubSub, Schema, Stream } from "effect"
+import { cancelGrace } from "../src/internal/heldBody.ts"
 import * as Runtime from "../src/internal/runtime.ts"
 import { Seam } from "../src/index.ts"
 import { inRequest } from "./helpers.ts"
@@ -175,9 +176,9 @@ describe("a HEAD request whose stream cleanup takes a while", () => {
 
 describe("a body whose source never finishes cancelling", () => {
   // A source's cancel that never settles must not hold the slot forever.
-  const grace = Runtime.cancelGrace.ms
+  const grace = cancelGrace.ms
   afterEach(() => {
-    Runtime.cancelGrace.ms = grace
+    cancelGrace.ms = grace
   })
 
   const setup = (key: string) => {
@@ -195,7 +196,7 @@ describe("a body whose source never finishes cancelling", () => {
 
   it("lets App.dispose finish after the grace when the client leaves", async () => {
     vi.stubEnv("NODE_ENV", "production")
-    Runtime.cancelGrace.ms = 20
+    cancelGrace.ms = 20
     const { App, GET } = setup("cancel-never-abort")
     const controller = new AbortController()
     const response = await inRequest({}, () => GET(new Request("http://x/", { signal: controller.signal }), context))
@@ -207,7 +208,7 @@ describe("a body whose source never finishes cancelling", () => {
 
   it("does the same when the body is cancelled", async () => {
     vi.stubEnv("NODE_ENV", "production")
-    Runtime.cancelGrace.ms = 20
+    cancelGrace.ms = 20
     const { App, GET } = setup("cancel-never-body")
     const response = await inRequest({}, () => GET(new Request("http://x/"), context))
     const reader = response.body!.getReader()
@@ -219,7 +220,7 @@ describe("a body whose source never finishes cancelling", () => {
 
   it("does the same for a HEAD request", async () => {
     vi.stubEnv("NODE_ENV", "production")
-    Runtime.cancelGrace.ms = 20
+    cancelGrace.ms = 20
     const { App, GET } = setup("cancel-never-head")
     await inRequest({}, () => GET(new Request("http://x/", { method: "HEAD" }), context))
     const finished = await Promise.race([App.dispose().then(() => "disposed"), settle(300).then(() => "waiting")])

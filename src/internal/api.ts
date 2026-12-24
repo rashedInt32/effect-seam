@@ -20,6 +20,7 @@ import { HttpIncomingMessage, HttpRouter, HttpServer, HttpServerResponse } from 
 import { DEFAULT_MAX_BODY_SIZE } from "./body.ts"
 import { decodeSegment } from "./decode.ts"
 import { hintMissingService } from "./exit.ts"
+import { holdForBody } from "./heldBody.ts"
 import { isQuiet, report } from "./observe.ts"
 import type { Method, NextRouteContext, RouteExport } from "./exports.ts"
 import * as Runtime from "./runtime.ts"
@@ -172,7 +173,7 @@ export const mountApi = <E, RA>(
       const mounted = Runtime.derive(slot, runtime, mount, () => build(slot, runtime))
       // Production never replaces a mount, so only the slot holds the body, for App.dispose.
       if (Runtime.currentMode() === "production") {
-        return Runtime.holdForBody(slot, await (await mounted.web)(request), undefined, request)
+        return holdForBody(slot, await (await mounted.web)(request), request)
       }
 
       // Plain JS callers may leave the context out.
@@ -185,7 +186,7 @@ export const mountApi = <E, RA>(
         release()
         throw error
       }
-      return Runtime.holdForBody(slot, response, release, request)
+      return holdForBody(slot, response, request, release)
     })
 
   // After App.dispose the mount answers 503, as an App.route does.
