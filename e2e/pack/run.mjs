@@ -26,7 +26,8 @@ const work = mkdtempSync(join(tmpdir(), "seam-pack-"))
 const app = join(work, "app")
 const port = 4790 + Math.floor(Math.random() * 100)
 const base = `http://127.0.0.1:${port}`
-const env = { ...process.env, NEXT_TELEMETRY_DISABLED: "1" }
+// NO_COLOR: the checks read what vitest and Next print, and a color code splits the text they look for.
+const env = { ...process.env, NEXT_TELEMETRY_DISABLED: "1", NO_COLOR: "1" }
 
 const results = []
 const check = (criterion, name, pass, detail = "") => {
