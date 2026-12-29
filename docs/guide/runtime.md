@@ -102,7 +102,7 @@ Set it in the script itself. Next.js reads it before it loads your env files.
 `App.dispose()`:
 
 - refuses calls that start after it. A page or an action fails, and a route answers 503.
-- ends open `Seam.sse` streams, which never end on their own. Browsers reconnect.
+- ends open `Seam.sse` streams, which never end on their own. `Sse.listen` [connects again](/guide/routes#streaming-and-server-sent-events), to another instance once this one is out of rotation.
 - waits for open calls, streaming bodies and `Seam.after` tasks. In dev it also waits for runtimes that earlier edits left draining.
 - runs the layer's finalizers, then resolves.
 

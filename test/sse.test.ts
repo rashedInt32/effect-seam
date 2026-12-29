@@ -1,6 +1,6 @@
 // Audit B9: server-sent events from a Stream and a schema, decoded in the
 // browser with the same schema.
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest"
 import { vi } from "vitest"
 import { Effect, Layer, Option, PubSub, Schema, type Scope, Stream } from "effect"
 import * as Runtime from "../src/internal/runtime.ts"
@@ -248,11 +248,20 @@ describe("Sse.decoder", () => {
 describe("Sse.listen", () => {
   class FakeEventSource {
     static last: FakeEventSource | undefined
+    static opened = 0
+    readyState = 0
+    onopen: (() => void) | null = null
     onmessage: ((event: { data: string }) => void) | null = null
     onerror: ((event: unknown) => void) | null = null
     closed = false
     constructor(readonly url: string, readonly init?: { withCredentials?: boolean }) {
       FakeEventSource.last = this
+      FakeEventSource.opened++
+    }
+    /** What a browser does on an answer other than 200: it closes the source for good. */
+    refuse() {
+      this.readyState = 2
+      this.onerror!({ type: "error" })
     }
     close() {
       this.closed = true
@@ -289,5 +298,86 @@ describe("Sse.listen", () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+
+  describe("after the browser gives up, as it does on a 503", () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+      // The longest wait each step can have.
+      vi.spyOn(Math, "random").mockReturnValue(1)
+      vi.stubGlobal("EventSource", FakeEventSource)
+      FakeEventSource.opened = 0
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    })
+
+    it("opens a new source, and passes its values on", () => {
+      const seen: Array<typeof Job.Type> = []
+      const errors: Array<unknown> = []
+      const stop = Sse.listen("/api/jobs/stream", Job, (value) => seen.push(value), {
+        withCredentials: true,
+        onError: (event) => errors.push(event),
+      })
+      FakeEventSource.last!.refuse()
+      expect(errors).toHaveLength(1)
+      expect(FakeEventSource.opened).toBe(1)
+      vi.advanceTimersByTime(1_000)
+      expect(FakeEventSource.opened).toBe(2)
+      expect(FakeEventSource.last).toMatchObject({ url: "/api/jobs/stream", init: { withCredentials: true } })
+      FakeEventSource.last!.onmessage!({ data: `{"id":"j1","createdAt":"2026-12-09T00:00:00.000Z"}` })
+      expect(seen).toEqual([job])
+      stop()
+      expect(FakeEventSource.last!.closed).toBe(true)
+    })
+
+    it("waits twice as long after each failed try, up to 30 seconds, and starts over once connected", () => {
+      const stop = Sse.listen("/api/jobs/stream", Job, () => {})
+      const waitAfterRefusal = () => {
+        const before = FakeEventSource.opened
+        FakeEventSource.last!.refuse()
+        let seconds = 0
+        while (FakeEventSource.opened === before && seconds < 100) {
+          vi.advanceTimersByTime(1_000)
+          seconds++
+        }
+        return seconds
+      }
+      expect(Array.from({ length: 7 }, waitAfterRefusal)).toEqual([1, 2, 4, 8, 16, 30, 30])
+      FakeEventSource.last!.onopen!()
+      expect(waitAfterRefusal()).toBe(1)
+      stop()
+    })
+
+    it("spreads the tries of many clients over half of each wait", () => {
+      vi.mocked(Math.random).mockReturnValue(0)
+      const stop = Sse.listen("/api/jobs/stream", Job, () => {})
+      FakeEventSource.last!.refuse()
+      vi.advanceTimersByTime(499)
+      expect(FakeEventSource.opened).toBe(1)
+      vi.advanceTimersByTime(1)
+      expect(FakeEventSource.opened).toBe(2)
+      stop()
+    })
+
+    it("leaves a dropped connection to the browser, which reconnects it", () => {
+      const stop = Sse.listen("/api/jobs/stream", Job, () => {})
+      FakeEventSource.last!.onerror!({ type: "error" })
+      vi.advanceTimersByTime(60_000)
+      expect(FakeEventSource.opened).toBe(1)
+      stop()
+    })
+
+    it("stays closed once stopped, from outside or inside onError", () => {
+      const outside = Sse.listen("/api/jobs/stream", Job, () => {})
+      FakeEventSource.last!.refuse()
+      outside()
+      const inside: () => void = Sse.listen("/api/jobs/stream", Job, () => {}, { onError: () => inside() })
+      FakeEventSource.last!.refuse()
+      vi.advanceTimersByTime(60_000)
+      expect(FakeEventSource.opened).toBe(2)
+    })
   })
 })

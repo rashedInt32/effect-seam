@@ -93,6 +93,10 @@ In the browser, `Sse.listen` from `effect-seam/client` decodes each event with t
 
 <<< @/snippets/routes/JobFeed.tsx
 
-It returns a function that closes the connection, so it fits a `useEffect` cleanup. An event that doesn't match the schema is skipped. Pass `onInvalid` to see it, and `onError` to know when the connection drops. For your own `EventSource`, `Sse.decoder(Job)` turns one event's `data` into an `Option<Job>`.
+It returns a function that closes the connection, so it fits a `useEffect` cleanup. An event that doesn't match the schema is skipped. Pass `onInvalid` to see it, and `onError` to know when the connection drops.
+
+`Sse.listen` stays connected until you close it. The browser reconnects a dropped connection, but gives up when the server answers anything but 200, such as the 503 an instance answers after `App.dispose()`. `Sse.listen` then opens a new one, after 1 second at most, and waits longer after each failed try, up to 30 seconds. The browser hides the status code, so it also keeps trying after a 401. To stop, call the function it returned.
+
+For your own `EventSource`, `Sse.decoder(Job)` turns one event's `data` into an `Option<Job>`.
 
 To build the Stream yourself, write your own body with `Stream.toReadableStreamEffect`. `Seam.sse` adds the framing, the headers and the cleanup.

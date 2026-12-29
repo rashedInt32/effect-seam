@@ -466,6 +466,13 @@ often 60 seconds, and `EventSource` misses what was published before it
 reconnects. `Seam.sse` sends `: keep-alive` every 15 seconds by default.
 `keepAlive` takes an Effect duration, never a bare number, or `false` for
 none. The beats end with the data stream. `Sse.listen` takes `onError`.
+`EventSource` reconnects after a drop, but gives up on any answer other than
+200. `App.dispose` ends each stream, so a browser that came back to the same
+instance got a 503 and stayed closed, and a deploy silently ended live updates.
+Since the 2026-12-29 audit `Sse.listen` opens a new source then. The wait
+starts at 1 second, doubles with each failed try up to 30, and is half random,
+so clients do not return at once. The browser hides the status, so it retries
+a 401 too. The function `listen` returns stops it.
 
 **D28. A page and a layout get decoded params.** Added after the 2026-12-24
 audit. Next.js passes a page and a layout each param percent-encoded, and

@@ -12,7 +12,7 @@
 - A page-only edit keeps the existing runtime.
 - An edit that touches only the `App.api` routes module keeps the runtime and builds a fresh API handler. The old handler is disposed when the new one first serves any path of the same route, once its own requests finish.
 - A layer build that fails, say because the database is briefly down, fails that request. The next request builds the layer again, in production too.
-- A streaming response holds its runtime until the body ends, so neither a reload nor `App.dispose()` cuts a live stream. An event stream is the exception: a reload or `App.dispose()` closes it, and `EventSource` reconnects. In dev, any other body still open 30 seconds after a reload ends with an error. So does one still open when a dispose timeout passes.
+- A streaming response holds its runtime until the body ends, so neither a reload nor `App.dispose()` cuts a live stream. An event stream is the exception: a reload or `App.dispose()` closes it, and the client reconnects. Use `Sse.listen` for that: a bare `EventSource` gives up for good when it reaches a 503. In dev, any other body still open 30 seconds after a reload ends with an error. So does one still open when a dispose timeout passes.
 
 ## Build-time construction
 
