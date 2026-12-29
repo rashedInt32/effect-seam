@@ -15,7 +15,7 @@
  * `/v1/jobs/1` and `/v1/jobs/2` share the key `/v1/[...path]`. Production
  * never re-evaluates a module, so it skips this.
  */
-import { ByteSize, Cause, Effect, Layer } from "effect"
+import { ByteSize, Cause, Effect, Exit, Fiber, Layer, Scope } from "effect"
 import { HttpIncomingMessage, HttpRouter, HttpServer, HttpServerResponse } from "effect/http"
 import { DEFAULT_MAX_BODY_SIZE } from "./body.ts"
 import { decodeSegment } from "./decode.ts"
@@ -124,9 +124,14 @@ export const mountApi = <E, RA>(
   const mount: Mount = { created: performance.now() }
 
   const build = (slot: Runtime.Slot, runtime: Runtime.AnyRuntime): Mounted => {
+    // The requests in flight. They are not fibers of the app runtime, so its
+    // disposal would leave them running on closed services. Closing this
+    // interrupts them and waits for their cleanup, and one that starts later
+    // is interrupted at once. An interrupted request answers 503.
+    const requests = Scope.makeUnsafe("parallel")
     // The routes layer builds here, on the mount's first request. Like the app
     // layer, it builds outside that request, so a fiber it forks keeps no request's stores.
-    const built = runtime.context().then((context) => Runtime.outside(slot, () => {
+    const created = runtime.context().then((context) => Runtime.outside(slot, () => {
       // The App.api signature limits RA to app services plus what these layers provide.
       // provideMerge, not provide: the server's own fibers must see the app's
       // tracer and logger, or the request span and access log go elsewhere.
@@ -136,33 +141,36 @@ export const mountApi = <E, RA>(
         // The same cap as App.route. A routes layer that provides its own MaxBodySize wins.
         Layer.provideMerge(Layer.succeed(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(DEFAULT_MAX_BODY_SIZE))),
       )
-      const handler = HttpRouter.toWebHandler(app, {
+      return HttpRouter.toWebHandler(app, {
         // A fork of the runtime's MemoMap: a routes layer that provides an app
         // layer again reuses the one the runtime built, while the router and
         // whatever else this mount builds stay its own.
         memoMap: Layer.forkMemoMapUnsafe(runtime.memoMap),
-        middleware: (effect) => Effect.onError(effect, (cause) => reportFault(cause, key)),
+        middleware: (effect) =>
+          Effect.withFiber((fiber) => {
+            Fiber.runIn(fiber, requests)
+            return Effect.onError(effect, (cause) => reportFault(cause, key))
+          }),
       })
-      // A layer that fails to build must not stay cached: dispose it and
-      // reject, so this mount is forgotten and the next request rebuilds.
-      return handler.ready().then(
-        () => {
-          cancelCleanup = Runtime.onDispose(slot, dispose)
-          return handler
-        },
-        (error: unknown) => handler.dispose().catch(() => undefined).then(() => Promise.reject(error)),
-      )
     }))
-    let cancelCleanup = () => {}
     let disposing: Promise<void> | undefined
-    // Runs once, from retirement or from the slot's own disposal, whichever comes
-    // first. A finalizer that fails is logged, never an unhandled rejection.
+    // Runs once, from retirement, a failed build or the slot's own disposal,
+    // whichever comes first. It does not wait for the routes layer to build:
+    // what that acquires after this is released at once. A finalizer that
+    // fails is logged, never an unhandled rejection.
     const dispose = (): Promise<void> =>
-      (disposing ??= built.then((handler) => {
+      (disposing ??= created.then(async (handler) => {
         cancelCleanup()
-        return handler.dispose().catch((error: unknown) => console.error("seam: disposing an App.api mount failed", error))
-      }, () => undefined))
-    const web = built.then((handler): WebHandler => (request) => handler.handler(request))
+        await Effect.runPromise(Scope.close(requests, Exit.void))
+        await handler.dispose().catch((error: unknown) => console.error("seam: disposing an App.api mount failed", error))
+      }, () => cancelCleanup()))
+    const cancelCleanup = Runtime.onDispose(slot, dispose)
+    // A layer that fails to build must not stay cached: dispose it and reject,
+    // so this mount is forgotten and the next request rebuilds.
+    const web = created.then(async (handler): Promise<WebHandler> => {
+      await handler.ready()
+      return (request) => handler.handler(request)
+    }).catch((error: unknown) => dispose().then(() => Promise.reject(error)))
     const mounted: Mounted = { web, drain: Runtime.makeDrain(() => void dispose()) }
     web.catch(() => Runtime.forget(slot, mount, mounted))
     return mounted
@@ -176,11 +184,12 @@ export const mountApi = <E, RA>(
         return holdForBody(slot, await (await mounted.web)(request), request)
       }
 
-      // Plain JS callers may leave the context out.
-      claim(slot, runtime, mount, routeKey(new URL(request.url).pathname, await context?.params))
+      // Held before the first await, or a newer mount could dispose this one meanwhile.
       const release = mounted.drain.hold()
       let response: Response
       try {
+        // Plain JS callers may leave the context out.
+        claim(slot, runtime, mount, routeKey(new URL(request.url).pathname, await context?.params))
         response = await (await mounted.web)(request)
       } catch (error) {
         release()

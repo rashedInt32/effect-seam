@@ -429,7 +429,9 @@ duration: work still open when it passes is interrupted and the finalizers run.
 That covers what is not a fiber of the runtime too: a body still open ends
 with an error and its source is cancelled, and `Seam.after` work is
 interrupted through a signal the slot aborts. A route cut off this way
-answers 503.
+answers 503. Since the 2026-12-29 audit an `App.api` request is interrupted
+too, before its routes layer closes, and answers 503. It had resumed on closed
+services. A routes layer still building then is closed as well.
 Without one, a call that never ends keeps it waiting. In dev it also waits for
 runtimes that earlier reloads left draining. A body the client cancels holds
 the slot while its source's cleanup runs, for at most one second, so a source

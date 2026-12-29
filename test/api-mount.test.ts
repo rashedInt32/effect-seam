@@ -222,3 +222,83 @@ describe("the async context an App.api mount builds its routes layer in", () => 
     expect(new Set(seen)).toEqual(new Set([undefined]))
   })
 })
+
+// Audit 2026-12-29, SPEC D24: an App.api request is not a fiber of the app runtime,
+// so the runtime's own disposal never stopped one.
+describe("an App.api mount still busy when App.dispose's timeout passes", () => {
+  const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+  const slowRelease = (events: Array<string>, label: string) =>
+    Layer.effectDiscard(Effect.acquireRelease(
+      Effect.sync(() => void events.push(`open ${label}`)),
+      () => Effect.sync(() => void events.push(`close ${label}`)),
+    ))
+  const get = (handler: (request: Request, context: { params: Promise<unknown> }) => Promise<Response>) =>
+    inRequest({}, () => handler(new Request("http://x/api/slow"), { params: Promise.resolve({ path: ["slow"] }) }))
+
+  afterEach(() => vi.unstubAllEnvs())
+
+  it.each(["development", "production"])("%s: interrupts the request, and closes the layers after its cleanup", async (mode) => {
+    vi.stubEnv("NODE_ENV", mode)
+    const events: Array<string> = []
+    const handler = Effect.sleep(200).pipe(
+      Effect.andThen(Effect.sync(() => void events.push("resumed"))),
+      Effect.as(HttpServerResponse.text("late")),
+      Effect.onInterrupt(() => Effect.andThen(Effect.sleep(10), Effect.sync(() => void events.push("cleaned up")))),
+    )
+    const App = Seam.make(slowRelease(events, "app"), { key: `api-deadline-${mode}` })
+    const { GET } = App.api(Layer.merge(HttpRouter.add("GET", "/api/slow", handler), slowRelease(events, "routes")))
+    const pending = get(GET)
+    await settle(30)
+    await App.dispose({ timeout: "10 millis" })
+    expect(events).toEqual(["open app", "open routes", "cleaned up", "close routes", "close app"])
+    expect((await pending).status).toBe(503)
+    await settle(200)
+    expect(events).not.toContain("resumed")
+  })
+
+  it.each(["development", "production"])("%s: closes a routes layer that is still building", async (mode) => {
+    vi.stubEnv("NODE_ENV", mode)
+    const events: Array<string> = []
+    let handled = false
+    const App = Seam.make(slowRelease(events, "app"), { key: `api-building-${mode}` })
+    const Building = Layer.provideMerge(Layer.effectDiscard(Effect.sleep(80)), slowRelease(events, "routes"))
+    const { GET } = App.api(Layer.merge(
+      HttpRouter.add("GET", "/api/slow", Effect.sync(() => {
+        handled = true
+        return HttpServerResponse.text("late")
+      })),
+      Building,
+    ))
+    const pending = get(GET)
+    await settle(30)
+    await App.dispose({ timeout: "10 millis" })
+    expect(events).toEqual(["open app", "open routes", "close routes", "close app"])
+    expect((await pending).status).toBe(503)
+    expect(handled).toBe(false)
+  })
+})
+
+describe("an App.api request whose mount is replaced before its params resolve, in dev", () => {
+  it("keeps the older routes layer open until it is answered", async () => {
+    const closed: Array<string> = []
+    const routes = (label: string) =>
+      Layer.merge(
+        HttpRouter.add("GET", "/*", Effect.sync(() => HttpServerResponse.text(`${label} closed=${closed.includes(label)}`))),
+        Layer.effectDiscard(Effect.addFinalizer(() => Effect.sync(() => void closed.push(label)))),
+      )
+    const App = Seam.make(Layer.empty, { key: "api-replaced" })
+    const older = App.api(routes("a")).GET
+    const newer = App.api(routes("b")).GET
+    const get = (handler: typeof older, params: Promise<unknown>) =>
+      inRequest({}, async () => (await handler(new Request("http://x/v1/hello"), { params })).text())
+    const params = { path: ["hello"] }
+    expect(await get(older, Promise.resolve(params))).toBe("a closed=false")
+    let resolveParams = (_: unknown) => {}
+    const pending = get(older, new Promise((resolve) => (resolveParams = resolve)))
+    expect(await get(newer, Promise.resolve(params))).toBe("b closed=false")
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    resolveParams(params)
+    expect(await pending).toBe("a closed=false")
+    await vi.waitFor(() => expect(closed).toEqual(["a"]))
+  })
+})
