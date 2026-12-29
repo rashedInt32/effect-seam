@@ -266,11 +266,11 @@ describe("hostile input (audit 2026-12-13)", () => {
     const record = Body.searchRecord("http://x/?a=1&b=2&a=3&__proto__=p")
     expect(record).toEqual(Object.fromEntries([["a", ["1", "3"]], ["b", "2"], ["__proto__", "p"]]))
     expect(Object.getPrototypeOf(record)).toBe(Object.prototype)
-    const url = `http://x/?${Array.from({ length: 20_000 }, (_, i) => `k${i}=`).join("&")}`
+    const url = `http://x/?${Array.from({ length: 60_000 }, (_, i) => `k${i}=`).join("&")}`
     const started = performance.now()
-    expect(Object.keys(Body.searchRecord(url))).toHaveLength(20_000)
-    // Quadratic took over a second for this; linear takes a few milliseconds.
-    expect(performance.now() - started).toBeLessThan(250)
+    expect(Object.keys(Body.searchRecord(url))).toHaveLength(60_000)
+    // Linear takes tens of milliseconds for this, and quadratic many seconds, so a slow machine fits between.
+    expect(performance.now() - started).toBeLessThan(2_000)
   })
 })
 

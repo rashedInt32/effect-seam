@@ -10,6 +10,8 @@
 //
 //   node e2e/pack/run.mjs          clean up the temp app afterwards
 //   node e2e/pack/run.mjs --keep   keep it and print its path
+//   node e2e/pack/run.mjs --online install from the registry, for a machine
+//                                  with a cold npm cache, such as a CI runner
 import { execFileSync, spawn } from "node:child_process"
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -19,6 +21,7 @@ import { setTimeout as wait } from "node:timers/promises"
 const repo = new URL("../..", import.meta.url).pathname
 const pkg = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"))
 const keep = process.argv.includes("--keep")
+const online = process.argv.includes("--online")
 const work = mkdtempSync(join(tmpdir(), "seam-pack-"))
 const app = join(work, "app")
 const port = 4790 + Math.floor(Math.random() * 100)
@@ -74,7 +77,7 @@ try {
       vitest: dev.vitest,
     },
   }, null, 2)}\n`)
-  sh("npm", ["install", "--offline", "--no-audit", "--no-fund", "--loglevel=error"], app)
+  sh("npm", ["install", ...(online ? [] : ["--offline"]), "--no-audit", "--no-fund", "--loglevel=error"], app)
 
   // 3. Plain Node and vitest load both entries. Users unit-test their
   //    Effects with Seam.testLayer, so this must work without a bundler.
