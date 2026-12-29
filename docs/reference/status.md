@@ -2,7 +2,15 @@
 
 ## Version
 
-seam 0.4.0, released 2026-12-24.
+seam 0.4.1, released 2026-12-29.
+
+## In 0.4.1
+
+These come from an audit on 2026-12-29.
+
+- **`App.dispose({ timeout })` stops `App.api` requests.** At the timeout a request still running is interrupted, cleans up, and answers 503. Before, it resumed on closed services and could answer 200. A routes layer still building then runs its finalizers too.
+- **`Sse.listen` connects again after a 503.** The browser gives up when a server answers anything but 200, so a deploy could end live updates for good. `Sse.listen` now opens a new connection, and waits longer after each failed try, up to 30 seconds. It also keeps trying after a 401, so call the function it returned to stop.
+- **Dev edits to `App.api` routes wait for every request.** A request that had just arrived could run on a routes layer the edit had closed.
 
 ## In 0.4.0
 
@@ -94,7 +102,7 @@ These changed during development, before 0.2.0 reached npm.
 
 ## How it is tested
 
-- **417 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
+- **427 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
 - **Type tests** run `tsc` on code that must fail to compile, and check the `seam:` message it gives.
 - **66 end-to-end checks** drive a real app through `next dev` with Turbopack and with webpack, and through `next build` plus `next start`. They cover every entry point, dev reloads, draining, streaming, `Seam.after`, `Seam.cached`, the job queue, guards, a cold-start burst and a `SIGTERM` shutdown. A second app builds with Cache Components on. It checks which pages and routes prerender, with a tracer and without, and that `Seam.connection`, `Seam.prerenderClock` and `Seam.cached` work there.
 - **11 pack checks** install the packed tarball into a clean app outside the repo, then build it, serve it and measure the overhead. seam adds 0.01 to 0.03 ms per request over a hand-wired `runtime.runPromise`.
