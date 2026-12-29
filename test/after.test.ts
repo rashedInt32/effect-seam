@@ -105,7 +105,7 @@ describe("Seam.after work still running when App.dispose's timeout passes", () =
     const App = Seam.make(Closing, { key: "after-deadline" })
     const GET = App.route(Effect.gen(function*() {
       yield* Seam.after(
-        Effect.sleep(80).pipe(
+        Effect.sleep(300).pipe(
           Effect.andThen(Effect.sync(() => events.push("resumed"))),
           Effect.onInterrupt(() => Effect.sync(() => events.push("interrupted"))),
         ),
@@ -118,7 +118,7 @@ describe("Seam.after work still running when App.dispose's timeout passes", () =
     await App.dispose({ timeout: "20 millis" })
     // Next.js awaits the task: it settles, and does not reject.
     await expect(task).resolves.toBeUndefined()
-    await new Promise((resolve) => setTimeout(resolve, 120))
+    await new Promise((resolve) => setTimeout(resolve, 320))
     expect(events).toEqual(["interrupted", "finalizer"])
     vi.unstubAllEnvs()
   })

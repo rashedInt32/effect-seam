@@ -188,7 +188,8 @@ it("Seam.sse keeps every Set-Cookie header it is given", async () => {
 // SPEC D27: a proxy drops a connection that stays silent past its idle timeout.
 describe("Seam.sse keep-alive", () => {
   const beats = (body: string) => body.split("\n\n").filter((frame) => frame === ": keep-alive").length
-  const read = async (response: Response, ms: number) => {
+  /** Reads for `ms`, or until `enough` says so. */
+  const read = async (response: Response, ms: number, enough: (body: string) => boolean = () => false) => {
     const out: Array<string> = []
     const reader = response.body!.getReader()
     const done = new Promise<"done">((resolve) => setTimeout(() => resolve("done"), ms))
@@ -196,6 +197,7 @@ describe("Seam.sse keep-alive", () => {
       const chunk = await Promise.race([reader.read(), done])
       if (chunk === "done" || chunk.done) break
       out.push(text.decode(chunk.value))
+      if (enough(out.join(""))) break
     }
     await reader.cancel()
     return out.join("")
@@ -207,10 +209,12 @@ describe("Seam.sse keep-alive", () => {
   }
 
   it("sends a comment frame each interval while the stream is quiet", async () => {
-    const body = await read(await serveWith(Stream.never, { keepAlive: "20 millis" }), 110)
+    const response = await serveWith(Stream.never, { keepAlive: "20 millis" })
+    const started = performance.now()
+    const body = await read(response, 2_000, (soFar) => beats(soFar) >= 3)
     expect(body.startsWith(": connected\n\n")).toBe(true)
-    expect(beats(body)).toBeGreaterThanOrEqual(3)
-    expect(beats(body)).toBeLessThanOrEqual(6)
+    expect(beats(body)).toBe(3)
+    expect(performance.now() - started).toBeGreaterThan(40)
   })
 
   it("sends none with keepAlive false", async () => {

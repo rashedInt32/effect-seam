@@ -217,8 +217,7 @@ describe("the async context an App.api mount builds its routes layer in", () => 
     const response = await inRequest({ headers: { "x-id": "first" } }, () =>
       GET(new Request("http://x/api/a"), { params: Promise.resolve({ path: ["a"] }) }))
     expect(await response.text()).toBe("ok")
-    await new Promise((resolve) => setTimeout(resolve, 30))
-    expect(seen.length).toBeGreaterThan(2)
+    await vi.waitFor(() => expect(seen.length).toBeGreaterThan(2))
     expect(new Set(seen)).toEqual(new Set([undefined]))
   })
 })
@@ -261,7 +260,7 @@ describe("an App.api mount still busy when App.dispose's timeout passes", () => 
     const events: Array<string> = []
     let handled = false
     const App = Seam.make(slowRelease(events, "app"), { key: `api-building-${mode}` })
-    const Building = Layer.provideMerge(Layer.effectDiscard(Effect.sleep(80)), slowRelease(events, "routes"))
+    const Building = Layer.provideMerge(Layer.effectDiscard(Effect.sleep(200)), slowRelease(events, "routes"))
     const { GET } = App.api(Layer.merge(
       HttpRouter.add("GET", "/api/slow", Effect.sync(() => {
         handled = true

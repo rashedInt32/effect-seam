@@ -124,8 +124,7 @@ describe("the async context the layer builds in", () => {
     const first = await inRequest({ headers: { "x-id": "first" } }, () => GET(new Request("http://x/"), context))
     // The request still reads its own store.
     expect(await first.text()).toBe("first")
-    await settle(30)
-    expect(seen.length).toBeGreaterThan(2)
+    await vi.waitFor(() => expect(seen.length).toBeGreaterThan(2))
     expect(new Set(seen)).toEqual(new Set([undefined]))
   })
 })

@@ -108,7 +108,10 @@ describe("Seam.cached", () => {
   })
 
   it("reruns for a waiter when the first caller is interrupted", async () => {
-    const { runs, load } = counted()
+    const runs: Array<number> = []
+    // The first run ends only when it is interrupted.
+    const load = Seam.cached((id: number) =>
+      Effect.suspend(() => runs.push(id) === 1 ? Effect.never : Effect.succeed({ id, title: `Item ${id}` })))
     const App = Seam.make(Layer.empty)
     const item = await inRequest({}, () =>
       App.run(Effect.gen(function*() {
