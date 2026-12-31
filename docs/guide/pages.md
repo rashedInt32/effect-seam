@@ -95,9 +95,9 @@ A read of a header or a cookie waits for a request too, so it needs no `Seam.con
 
 Without Cache Components, put `yield* Seam.connection` before it, or a static page keeps the time of the build.
 
-Spans, logs, metrics and schedules read the clock too, but not for your page, so they never make it wait. A page that only logs stays static.
+Spans, logs, log spans, metrics and schedules read the clock too, but not for your page, so they never make it wait. A page that only logs stays static.
 
-One exception: `Effect.withLogSpan` reads the time as `DateTime.now` does. A static page that uses it fails `next build` with "uncached or runtime data". Move it inside `<Suspense>`, or merge `Seam.prerenderClock` into the app layer. That clock never waits, so with it `DateTime.now` on a static page is the time of the build.
+A few parts of Effect read the time as your own code does, such as `CircuitBreaker`. A page that uses one waits too, so do it inside `<Suspense>`. To keep such a page static, merge `Seam.prerenderClock` into the app layer. That clock never waits, so with it `DateTime.now` on a static page is the time of the build.
 
 ### Without Cache Components
 

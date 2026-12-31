@@ -766,6 +766,7 @@ const newAppScenario = async () => {
   if (failure !== "") return
   const kinds = (...paths) => paths.map((path) => `${path} ${routeKind(buildOut, path)}`).join(", ")
   check(scenario, "30", "a page that only logs is static", routeKind(buildOut, "/log") === "○", kinds("/log"))
+  check(scenario, "30", "a page that only times its logs is static", routeKind(buildOut, "/spans") === "○", kinds("/spans"))
   check(scenario, "30", "a page that reads the time is a partial prerender", routeKind(buildOut, "/time") === "◐", kinds("/time"))
   const exported = prod.events().filter((e) => e.ev === "span" && /^[0-9a-f]{32}$/.test(e.traceId)).map((e) => e.name)
   check(scenario, "30", "a page whose tracer exports spans is static, and its spans are exported",

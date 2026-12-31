@@ -181,7 +181,6 @@ The full port is in [`e2e/fixture`](https://github.com/rashedInt32/effect-seam/t
 ## Things to know
 
 - **Static pages build the layer during `next build`.** A page that reads no request data is prerendered, which runs its Effect. If it needs something that exists only at runtime, such as a database, read it in an `App.component` that starts with `yield* Seam.connection`, inside `<Suspense>`.
-- **`Effect.withLogSpan` on a static page** fails `next build` under Cache Components, because Effect reads its time as it would for `DateTime.now`. Move it inside `<Suspense>`, or merge `Seam.prerenderClock` into your layer.
 - **`Nav.forbidden` and `Nav.unauthorized`** need `experimental: { authInterrupts: true }` in `next.config`.
 - **Recover with `catchTag`.** A catch-all `Effect.catch` also catches navigation. Re-fail values where `Nav.isNavigation(error)` holds.
 - **`"use server"` files export only actions.** Next.js registers every export there as an action, so keep schemas and programs in `lib/`.

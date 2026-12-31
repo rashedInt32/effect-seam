@@ -5,6 +5,7 @@
 import { Clock, Context, Effect, Layer, Tracer } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { forRequest, unwatched, watched } from "./host.ts"
+import { isLogSpan } from "./logSpan.ts"
 
 const live = Clock.Clock.defaultValue()
 
@@ -15,8 +16,8 @@ const nowNanos = () => unwatched(liveNanos)
 
 /** A read of the time for the program. It waits for a request first, or `next build` would freeze the answer. */
 const perRequest = <A>(read: () => A): Effect.Effect<A> =>
-  Effect.suspend(() => {
-    const request = forRequest()
+  Effect.withFiber((fiber) => {
+    const request = watched() && !isLogSpan(fiber) ? forRequest() : undefined
     return request === undefined ? Effect.succeed(read()) : Effect.map(Effect.promise(() => request), read)
   })
 
@@ -24,8 +25,8 @@ const perRequest = <A>(read: () => A): Effect.Effect<A> =>
  * Effect's clock, with two kinds of read. Spans, log lines, metrics and
  * schedules read the time for themselves, through the unsafe methods, so
  * Next.js never sees those. `DateTime.now` and the `Clock` effects read it for
- * the program. `Effect.withLogSpan` reads it as the program would, and seam
- * can't tell the two apart, so it makes a page wait too.
+ * the program. `Effect.withLogSpan` reads it as the program would, and
+ * `logSpan.ts` tells the two apart.
  */
 const clock: Clock.Clock = {
   currentTimeMillisUnsafe: nowMillis,

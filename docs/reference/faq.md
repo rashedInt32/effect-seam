@@ -18,7 +18,7 @@ Before seam 0.5, a page that logged, traced or used Effect's `HttpClient` hit th
 
 ### Next.js encountered uncached or runtime data during prerendering
 
-Something in the page waits for a request outside `<Suspense>`: `Seam.connection`, a header or a cookie, `DateTime.now`, or `Effect.withLogSpan`. Move it into an `App.component` inside `<Suspense>`.
+Something in the page waits for a request outside `<Suspense>`: `Seam.connection`, a header or a cookie, or `DateTime.now`. Before 0.5.1, `Effect.withLogSpan` did too. Move it into an `App.component` inside `<Suspense>`.
 
 ### My redirect turned into "Something went wrong"
 

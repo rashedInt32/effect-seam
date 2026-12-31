@@ -151,8 +151,7 @@ export default App.page(Effect.sync(() => <Suspense fallback={<p>Loading</p>}><J
 - Put the read in an `App.component`, start it with `yield* Seam.connection`, and render it inside `<Suspense>`. The rest of the page still prerenders.
 - This works with Cache Components on or off. New apps turn them on, and there `export const dynamic = "force-dynamic"` fails the build.
 - A header or a cookie waits for a request by itself. So do `DateTime.now` and `Clock.currentTimeMillis` with Cache Components on. They need the `<Suspense>` too.
-- Logs, spans, metrics, schedules and `HttpClient`'s trace headers never make a page wait. A page or a GET route that reads no request data stays static, with a tracer or without.
-- `Effect.withLogSpan` does make it wait. On a static page, merge `Seam.prerenderClock` into the app layer. `DateTime.now` is then the time of the build.
+- Logs, spans, log spans, metrics, schedules and `HttpClient`'s trace headers never make a page wait. `CircuitBreaker` does, since it reads the time as a program would. Leave `Seam.prerenderClock` out unless a static page needs such a part of Effect: with it, `DateTime.now` on a static page is the time of the build. A page or a GET route that reads no request data stays static, with a tracer or without.
 - `next build` fails with "uncached or runtime data" when one of these sits outside `<Suspense>`.
 
 ## Metadata and other server exports

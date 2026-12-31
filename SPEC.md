@@ -497,11 +497,21 @@ store lookup. `DateTime.now` and the `Clock` effects read the time for the
 program, so they wait on Next's `io()` first. A clock in the app layer wins, and
 the program's own `Date.now()` stays flagged. A service may keep the context it
 was built in, so each layer builds on a wrapped tracer, through the memo map.
-Not covered: `Effect.withLogSpan`, which reads the clock exactly as
-`DateTime.now` does and needs a change in Effect; a tracer a service installs
-itself, or one under `Layer.fresh`; and a method run as a root fiber on a
-captured context that holds no tracer. `Seam.prerenderClock` from D19 stays for
-the first.
+Not covered: a tracer a service installs itself, or one under `Layer.fresh`; and
+a method run as a root fiber on a captured context that holds no tracer.
+
+`Effect.withLogSpan` reads the clock through the same effect as `DateTime.now`.
+Since 0.5.1 seam tells them apart by who gets the answer. For a log span it is
+always one function inside Effect, which the fiber holds when the clock is read.
+`Seam.make` runs a log span on a clock of its own to learn that function's
+source text, once per module copy, as bundlers minify each copy apart. The
+fiber's field is private to Effect, so this fails safe: seam learns the other
+readers of the time too, and when it can't read the field, or a log span looks
+like any of those, it waits as for the program. A static page then fails to
+build, and does not keep the time of the build. One page can: a static one that
+shows where its own log span began, by reading `References.CurrentLogSpans`.
+Parts of Effect that read the time as a program does, such as `CircuitBreaker`,
+still wait. `Seam.prerenderClock` from D19 stays for a static page that uses one.
 
 **D30. `HttpClient` reads Next's fetch cache.** Added in 0.5.0. Effect's client
 sends its span as `b3` and as `traceparent`. Next keys its fetch cache on the
@@ -807,7 +817,8 @@ V1.3:
 0.5.0:
 
 30. A new app, with `cacheComponents` and `partialPrefetching` on, no clock
-    layer and an exporting tracer, builds. A page that reads nothing is static.
+    layer and an exporting tracer, builds. A page that reads nothing is static,
+    also with a log span around it.
     A page that reads `DateTime.now` inside `<Suspense>` shows the time of each
     request. `next build`, `next start` and `next dev` log no errors, prefetches
     included. Tested by e2e.

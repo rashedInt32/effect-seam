@@ -12,8 +12,9 @@ const Visitor = App.component(Effect.fn("Visitor")(function*() {
   const name = (yield* Seam.cookie("name")) ?? "nobody"
   const response = yield* HttpClient.get(`${UPSTREAM}/visitor`)
   const body = yield* response.text
+  yield* Effect.log("greeted")
   return <p id="visitor">{`${name} ${body}`}</p>
-}))
+}, Effect.withLogSpan("visitor")))
 
 export default function VisitorPage() {
   return (

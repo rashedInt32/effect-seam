@@ -18,6 +18,7 @@ import { Effect, Layer, ManagedRuntime } from "effect"
 import { withDefaults } from "./defaults.ts"
 import { type Drain, makeDrain } from "./drain.ts"
 import { instrument } from "./instrument.ts"
+import { learnLogSpans } from "./logSpan.ts"
 
 export type Mode = "development" | "production"
 
@@ -170,6 +171,7 @@ const interruptChildren = (): void => Effect.runSync(Effect.asVoid(Effect.forkCh
 export const install = <R, ER>(key: string, layer: Layer.Layer<R, ER, never>, mode: Mode = currentMode()): Slot => {
   // First, since every module copy gets here, and in production only the first one goes on.
   interruptChildren()
+  learnLogSpans()
   const reg = registry()
   const previous = reg.get(key)
   if (previous !== undefined && mode === "production") return opaqueSlot(previous)

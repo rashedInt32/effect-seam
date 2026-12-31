@@ -23,14 +23,14 @@ const clock: Clock.Clock = {
 }
 
 /**
- * A clock that never waits for a request, not even for `DateTime.now`. Since
- * 0.5.0 you rarely need it: the clock seam puts under every app layer already
- * works under Cache Components.
+ * A clock that never waits for a request, not even for `DateTime.now`, so a
+ * static page keeps the time of the build.
  *
- * Merge it into the app layer for one case. `Effect.withLogSpan` reads the time
- * as `DateTime.now` does, so on a static page it fails `next build`. With this
- * clock it does not. `DateTime.now` on a static page is then the time of the
- * build, unless `yield* Seam.connection` comes before it.
+ * You rarely need it. The clock seam puts under every app layer works under
+ * Cache Components, for logs, spans and log spans too. It is for a static page
+ * that uses a part of Effect which reads the time as a program does, such as
+ * `CircuitBreaker`. That page fails `next build` without this clock, unless it
+ * does so inside `<Suspense>`.
  *
  * @example
  * export const App = Seam.make(Layer.mergeAll(AppLive, Seam.prerenderClock))

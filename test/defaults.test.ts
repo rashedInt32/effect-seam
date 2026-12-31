@@ -4,9 +4,10 @@
 // visible at each read.
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { vi } from "vitest"
-import { Clock, Context, DateTime, Effect, FiberSet, Layer, Tracer } from "effect"
+import { Clock, Context, DateTime, Effect, Fiber, FiberSet, Layer, Logger, References, Tracer } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
+import { receivers } from "../src/internal/logSpan.ts"
 import * as Runtime from "../src/internal/runtime.ts"
 import { Seam } from "../src/index.ts"
 import { inRequest, nextIo } from "./helpers.ts"
@@ -125,6 +126,91 @@ describe("the clock seam provides", () => {
   it("gives way to a clock in the app layer", async () => {
     const now = Effect.map(DateTime.now, DateTime.toEpochMillis)
     expect(await workUnits.run({ type: "prerender" }, () => inRequest({}, () => page("test-clock", now, TestClock.layer())))).toBe(0)
+  })
+})
+
+/** Runs `body` in each kind of render Next.js watches, where a request never comes. True once it ends. */
+const endsWithoutARequest = async (unit: WorkUnit, body: Effect.Effect<unknown>): Promise<boolean> => {
+  nextIo.answer = () => new Promise(() => {})
+  const rendered = workUnits.run(unit, () => inRequest({}, () => page("log-spans", Effect.as(body, true))))
+  return Promise.race([rendered, new Promise<false>((resolve) => setTimeout(() => resolve(false), 40))])
+}
+
+// Effect.withLogSpan reads the clock through the same effect as DateTime.now.
+describe("a log span", () => {
+  const spans = () => {
+    const seen: Array<ReadonlyArray<readonly [string, number]>> = []
+    const layer = Logger.layer([Logger.make(({ fiber }) => void seen.push(fiber.getRef(References.CurrentLogSpans)))])
+    return { seen, layer }
+  }
+
+  for (const unit of watching) {
+    const name = unit.stagedRendering === undefined ? unit.type : `${unit.type}, in stages`
+    it.each<readonly [string, Effect.Effect<unknown>]>([
+      ["one", Effect.void.pipe(Effect.withLogSpan("a"))],
+      ["one in another", Effect.void.pipe(Effect.withLogSpan("a"), Effect.withLogSpan("b"))],
+      ["one inside a generator", Effect.gen(function*() {
+        yield* Effect.withLogSpan(Effect.void, "a")
+      })],
+      ["one around an Effect.fn", Effect.fn("Load")(function*() {}, Effect.withLogSpan("a"))()],
+      ["one in a forked fiber", Effect.flatMap(Effect.forkChild(Effect.withLogSpan(Effect.void, "a")), Fiber.join)],
+    ])(`does not make a ${name} wait: %s`, async (_which, body) => {
+      const reads = dateReads()
+      expect(await endsWithoutARequest(unit, body)).toBe(true)
+      expect(reads.every((store) => store === undefined)).toBe(true)
+    })
+
+    it.each<readonly [string, Effect.Effect<unknown>]>([
+      ["DateTime.now", DateTime.now],
+      ["DateTime.nowAsDate", DateTime.nowAsDate],
+      ["Clock.currentTimeMillis", Clock.currentTimeMillis],
+      ["Clock.currentTimeMillis in a generator", Effect.gen(function*() {
+        return yield* Clock.currentTimeMillis
+      })],
+      ["a flatMap on the time", Effect.flatMap(Clock.currentTimeMillis, (now) => Effect.succeed([["a", now], ...[]]))],
+      ["DateTime.now inside a log span", Effect.withLogSpan(DateTime.now, "a")],
+    ])(`leaves the program's own read waiting in a ${name}: %s`, async (_which, body) => {
+      expect(await endsWithoutARequest(unit, body)).toBe(false)
+    })
+  }
+
+  // An Effect release could change what seam looks at. It must then wait, never freeze a time.
+  it.each<readonly [string, (known: ReturnType<typeof receivers>) => () => void]>([
+    ["looks like another read of the time", ({ logSpans, program }) => {
+      const [span = ""] = logSpans
+      program.add(span)
+      return () => void program.delete(span)
+    }],
+    ["looks like nothing seam has learned", ({ logSpans }) => {
+      const spans = [...logSpans]
+      logSpans.clear()
+      return () => spans.forEach((span) => logSpans.add(span))
+    }],
+  ])("waits like any other read when it %s", async (_when, change) => {
+    const restore = change(receivers())
+    try {
+      expect(await endsWithoutARequest({ type: "prerender" }, Effect.withLogSpan(Effect.void, "a"))).toBe(false)
+    } finally {
+      restore()
+    }
+    expect(await endsWithoutARequest({ type: "prerender" }, Effect.withLogSpan(Effect.void, "a"))).toBe(true)
+  })
+
+  it("is told from every other read of the time in this version of Effect", () => {
+    const { logSpans, program } = receivers()
+    expect(logSpans.size).toBe(1)
+    expect(program.size).toBeGreaterThan(2)
+    expect([...logSpans].filter((span) => program.has(span))).toEqual([])
+  })
+
+  it("still holds the real time", async () => {
+    const { seen, layer } = spans()
+    const before = Date.now()
+    nextIo.answer = () => new Promise(() => {})
+    await workUnits.run({ type: "prerender" }, () =>
+      inRequest({}, () => page("log-span-time", Effect.log("x").pipe(Effect.withLogSpan("a"), Effect.withLogSpan("b")), layer)))
+    expect(seen[0]?.map(([label]) => label)).toEqual(["a", "b"])
+    for (const [, start] of seen[0] ?? []) expect(Math.abs(start - before)).toBeLessThan(1000)
   })
 })
 
