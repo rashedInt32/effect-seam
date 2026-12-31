@@ -1,8 +1,10 @@
 // Audit B2: a span and log annotations per entry point, traceparent for routes
 // and actions, and an ErrorReporter for failures nobody handled.
 import { afterEach, describe, expect, it, vi } from "@effect/vitest"
-import { Cause, Effect, Exit, Fiber, Layer, Logger, Option, References, Schema, SchemaGetter, Tracer } from "effect"
+import { Cause, Effect, ErrorReporter as Core, Exit, Fiber, Layer, Logger, Option, References, Schema, SchemaGetter, Tracer } from "effect"
+import { HttpRouter } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
+import { redirect } from "next/navigation"
 import { reportGrace } from "../src/internal/observe.ts"
 import * as Runtime from "../src/internal/runtime.ts"
 import { ActionResult, Nav, Seam } from "../src/index.ts"
@@ -330,5 +332,70 @@ describe("App.api failures (review B9)", () => {
     expect((await call("/missing")).status).toBe(404)
     expect(reports.map((r) => r.entry)).toEqual(["api"])
     expect(reports[0]!.cause).toContain("db down")
+  })
+})
+
+// SPEC D33. Sentry's Effect layer, among others, listens here.
+describe("Effect's own ErrorReporter", () => {
+  const props = { params: Promise.resolve({}), searchParams: Promise.resolve({}) }
+  const call = (App: Seam.App<never>, effect: Effect.Effect<never>) => ({
+    page: () => inRequest({}, () => thrown(() => App.page(effect)(props) as Promise<unknown>)),
+    action: () => inRequest({}, () => thrown(() => App.action(effect)() as Promise<unknown>)),
+    route: () => inRequest({}, () => App.route(effect)(new Request("http://x/a"), { params: Promise.resolve({}) })),
+  })
+  /** An app with both kinds of reporter. */
+  const heard = (extra: Layer.Layer<never> = Layer.empty) => {
+    const core: Array<readonly [entry: unknown, message: string]> = []
+    const own: Array<string> = []
+    const reporter = Core.make(({ error, fiber }) =>
+      void core.push([fiber.getRef(References.CurrentLogAnnotations)["seam.entry"], error.message]))
+    const App = Seam.make(Layer.mergeAll(
+      Core.layer([reporter]),
+      Logger.layer([]),
+      Layer.succeed(Seam.ErrorReporter, { report: ({ entry }) => Effect.sync(() => own.push(entry)) }),
+      extra,
+    ))
+    return { core, own, App }
+  }
+
+  it("hears a page, an action and a route failure once each, with the entry on the fiber", async () => {
+    const { core, own, App } = heard()
+    const { page, action, route } = call(App, Effect.suspend(() => Effect.die(new Error("db down"))))
+    await page()
+    await action()
+    await route()
+    expect(core).toEqual([["page", "db down"], ["action", "db down"], ["route", "db down"]])
+    expect(own).toEqual(["page", "action", "route"])
+  })
+
+  it("hears an App.api failure once, from Effect's server", async () => {
+    const { core, own, App } = heard()
+    // Effect skips an Error it has already reported, so only a plain value shows a second report.
+    const { GET } = App.api(HttpRouter.add("GET", "/*", Effect.die("db down")))
+    const response = await inRequest({}, () => GET(new Request("http://x/a"), { params: Promise.resolve({}) }))
+    expect(response.status).toBe(500)
+    expect(core.map(([, message]) => message)).toEqual(["db down"])
+    expect(own).toEqual(["api"])
+  })
+
+  it("never hears a navigation, even beside a real failure", async () => {
+    const { core, App } = heard()
+    await call(App, Effect.withErrorReporting(Nav.notFound) as Effect.Effect<never>).page()
+    expect(core).toEqual([])
+    const broken = Effect.suspend(() => Effect.die(new Error("cleanup failed")))
+    await call(App, Effect.ensuring(Nav.redirect("/a"), broken) as Effect.Effect<never>).page()
+    // Next.js's own redirect(), thrown inside the Effect.
+    await call(App, Effect.ensuring(Effect.sync(() => redirect("/b")), broken)).page()
+    expect(core.map(([, message]) => message)).toEqual(["cleanup failed", "cleanup failed"])
+  })
+
+  it("can throw without changing the answer or silencing Seam.ErrorReporter", async () => {
+    const throws = Core.make(() => {
+      throw new Error("reporter is broken")
+    })
+    const { own, App } = heard(Core.layer([throws]))
+    const response = await call(App, Effect.die(new Error("db down"))).route()
+    expect(response.status).toBe(500)
+    expect(own).toEqual(["route"])
   })
 })

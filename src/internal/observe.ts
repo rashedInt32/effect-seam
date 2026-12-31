@@ -2,7 +2,7 @@
  * Spans, log annotations and failure reporting for each entry point. See
  * SPEC D14.
  */
-import { Cause, Effect, Exit, References, Tracer } from "effect"
+import { Cause, Effect, ErrorReporter as Core, Exit, References, Tracer } from "effect"
 import { type Entry, ErrorReporter } from "../ErrorReporter.ts"
 import { isBuiltIn } from "./defaults.ts"
 import { hintMissingService, isControlFlow } from "./exit.ts"
@@ -30,11 +30,11 @@ export const parentFrom = (header: string | null | undefined): Tracer.ExternalSp
  * interruption. A defect beside a redirect, such as a cleanup step that died,
  * is still a fault and is reported.
  */
-export const isQuiet = (cause: Cause.Cause<unknown>): boolean =>
-  cause.reasons.length > 0 && cause.reasons.every((reason) =>
-    Cause.isInterruptReason(reason) ||
-    (Cause.isFailReason(reason) ? isControlFlow(reason.error) : isControlFlow(reason.defect))
-  )
+export const isQuiet = (cause: Cause.Cause<unknown>): boolean => cause.reasons.length > 0 && cause.reasons.every(isQuietReason)
+
+const isQuietReason = (reason: Cause.Reason<unknown>): boolean =>
+  Cause.isInterruptReason(reason) ||
+  (Cause.isFailReason(reason) ? isControlFlow(reason.error) : isControlFlow(reason.defect))
 
 export interface SpanSpec {
   readonly name: string
@@ -89,11 +89,22 @@ const callReporter = (run: Effect.Effect<void>): Effect.Effect<void> =>
     if (!ended) yield* Effect.logWarning(`seam: Seam.ErrorReporter took over ${reportGrace.ms} ms, so seam stopped waiting for it.`)
   })
 
-/** Logs a failure when `log` is set, then hands it to `Seam.ErrorReporter`. Never fails. */
+/**
+ * Hands the faults in a cause to Effect's own `ErrorReporter`, where Sentry's
+ * Effect layer and others listen. It takes one error at a time, so what is not
+ * a fault, such as a redirect beside one, is left out here. It calls reporters
+ * in place, so one that throws is ignored here too.
+ */
+const reportToEffect = (cause: Cause.Cause<unknown>): Effect.Effect<void> =>
+  Effect.ignoreCause(Core.report(Cause.fromReasons(cause.reasons.filter((reason) => !isQuietReason(reason)))))
+
+/** Logs a failure when `log` is set, then hands it to both kinds of reporter. Never fails. See SPEC D33. */
 export const report = (entry: Entry, cause: Cause.Cause<unknown>, log: boolean): Effect.Effect<void> =>
   Effect.gen(function*() {
     // stderr for the default logger, as console.error was, since hosts grade stderr as errors.
     if (log) yield* Effect.provideService(Effect.logError(`seam: ${entry} failed`, cause), References.LogToStderr, true)
+    // Effect's HTTP server has already told Effect's reporters what App.api answered.
+    if (entry !== "api") yield* reportToEffect(cause)
     const reporter = yield* ErrorReporter
     yield* callReporter(Effect.suspend(() => reporter.report({ entry, cause })))
   })

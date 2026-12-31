@@ -8,7 +8,7 @@
  *
  * @since 0.1.0
  */
-import { Effect, Predicate, Schema } from "effect"
+import { Effect, ErrorReporter, Predicate, Schema } from "effect"
 
 /**
  * The kind of navigation requested.
@@ -33,7 +33,12 @@ export class Navigation extends Schema.TaggedError<Navigation>()("Navigation", {
   kind: NavigationKind,
   url: Schema.optional(Schema.String),
   replace: Schema.optional(Schema.Boolean),
-}) {}
+}) {
+  /** Tells Effect's own `ErrorReporter` that a navigation is not an error. */
+  override get [ErrorReporter.ignore]() {
+    return true as const
+  }
+}
 
 /**
  * Checks whether a value is a seam `Navigation` failure. Matches by `_tag`, so
