@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { Context, Deferred, Effect, Layer } from "effect"
+import { makeDrain } from "../src/internal/drain.ts"
 import * as Runtime from "../src/internal/runtime.ts"
 
 class Probe extends Context.Service<Probe, { readonly id: number }>()("test/Probe") {}
@@ -96,7 +97,7 @@ describe("runtime slot", () => {
 describe("drain (review R7)", () => {
   it("disposes once, at retirement when nothing holds it", () => {
     let disposed = 0
-    const drain = Runtime.makeDrain(() => disposed++)
+    const drain = makeDrain(() => disposed++)
     drain.retire()
     drain.retire()
     expect(disposed).toBe(1)
@@ -104,7 +105,7 @@ describe("drain (review R7)", () => {
 
   it("waits for the last holder, and a release counts once", () => {
     let disposed = 0
-    const drain = Runtime.makeDrain(() => disposed++)
+    const drain = makeDrain(() => disposed++)
     const first = drain.hold()
     const second = drain.hold()
     drain.retire()
@@ -117,7 +118,7 @@ describe("drain (review R7)", () => {
 
   it("never disposes while not retired", () => {
     let disposed = 0
-    const drain = Runtime.makeDrain(() => disposed++)
+    const drain = makeDrain(() => disposed++)
     drain.hold()()
     expect(disposed).toBe(0)
   })

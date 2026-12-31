@@ -4,7 +4,7 @@
 // The model holds up to three holders. Each may release more than once, since
 // seam's release functions run from several paths, and the drain may be
 // retired at any point. TLA-ts calls every action from every state it reaches.
-import { makeDrain } from "../src/internal/runtime.ts"
+import { makeDrain } from "../src/internal/drain.ts"
 
 let disposals = 0
 /** How many holders were live when dispose ran. */

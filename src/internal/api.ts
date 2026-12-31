@@ -19,6 +19,7 @@ import { ByteSize, Cause, Effect, Exit, Fiber, Layer, Scope } from "effect"
 import { HttpIncomingMessage, HttpRouter, HttpServer, HttpServerResponse } from "effect/http"
 import { DEFAULT_MAX_BODY_SIZE } from "./body.ts"
 import { decodeSegment } from "./decode.ts"
+import { type Drain, makeDrain } from "./drain.ts"
 import { hintMissingService } from "./exit.ts"
 import { holdForBody } from "./heldBody.ts"
 import { isQuiet, report } from "./observe.ts"
@@ -37,7 +38,7 @@ interface Mount {
 interface Mounted {
   readonly web: Promise<WebHandler>
   /** Retired when a newer mount takes one of its routes. It then disposes once its requests and bodies end. */
-  readonly drain: Runtime.Drain
+  readonly drain: Drain
 }
 
 /** Per slot: which mount last served each route. Dev only. Shared by every copy of seam. */
@@ -171,7 +172,7 @@ export const mountApi = <E, RA>(
       await handler.ready()
       return (request) => handler.handler(request)
     }).catch((error: unknown) => dispose().then(() => Promise.reject(error)))
-    const mounted: Mounted = { web, drain: Runtime.makeDrain(() => void dispose()) }
+    const mounted: Mounted = { web, drain: makeDrain(() => void dispose()) }
     web.catch(() => Runtime.forget(slot, mount, mounted))
     return mounted
   }
