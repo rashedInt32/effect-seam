@@ -2,7 +2,13 @@
 
 ## Version
 
-seam 0.6.0, released 2026-12-31.
+seam 0.6.1, released 2026-12-31.
+
+## In 0.6.1
+
+- **The log says which route failed.** A line now reads `seam: route failed: POST /api/jobs/[id]`. Before, it was `seam: route failed` for all of them. What a route streams, its `Seam.after` work and `App.api` are named too. If you search your logs for that line, match its beginning.
+- **Every log line in a route carries `http.route`,** the pattern, beside the method.
+- **Advice on [failures nobody expects](../guide/moving#failures-nobody-expects)** for apps moving to seam.
 
 ## In 0.6.0
 
@@ -144,7 +150,7 @@ These changed during development, before 0.2.0 reached npm.
 
 ## How it is tested
 
-- **705 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
+- **710 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
 - **Type tests** run `tsc` on code that must fail to compile, and check the `seam:` message it gives.
 - **101 end-to-end checks** drive a real app through `next dev` with Turbopack and with webpack, and through `next build` plus `next start`. They cover every entry point, dev reloads, draining, streaming, `Seam.after`, `Seam.cached`, the job queue, guards, a cold-start burst and a `SIGTERM` shutdown. A second app builds with Cache Components on. It checks which pages and routes prerender, with a tracer and without, and that `Seam.connection`, `Seam.prerenderClock` and `Seam.cached` work there. A third is set up as `create-next-app` does it, and runs in production and in dev. A last check copies the files from [Getting started](../guide/getting-started) into a new app, opens the page and posts the form.
 - **11 pack checks** install the packed tarball into a clean app outside the repo, then build it, serve it and measure the overhead. seam adds 0.01 to 0.03 ms per request over a hand-wired `runtime.runPromise`.
