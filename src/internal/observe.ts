@@ -102,7 +102,8 @@ const reportToEffect = (cause: Cause.Cause<unknown>): Effect.Effect<void> =>
 export const report = (entry: Entry, cause: Cause.Cause<unknown>, log: boolean): Effect.Effect<void> =>
   Effect.gen(function*() {
     // stderr for the default logger, as console.error was, since hosts grade stderr as errors.
-    if (log) yield* Effect.provideService(Effect.logError(`seam: ${entry} failed`, cause), References.LogToStderr, true)
+    const what = entry === "background" ? "a background fiber" : entry
+    if (log) yield* Effect.provideService(Effect.logError(`seam: ${what} failed`, cause), References.LogToStderr, true)
     // Effect's HTTP server has already told Effect's reporters what App.api answered.
     if (entry !== "api") yield* reportToEffect(cause)
     const reporter = yield* ErrorReporter

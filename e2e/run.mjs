@@ -627,6 +627,16 @@ const prodScenario = async () => {
     check(scenario, "31", "HttpClient still sends the upstream a traceparent", /^00-[0-9a-f]{32}-/.test(sent("client")[0]?.headers.traceparent ?? ""),
       sent("client")[0]?.headers.traceparent)
 
+    // [33] A layer's worker that dies is logged and reported, while requests go on
+    const beforeDeath = await server.get("/api/worker")
+    const reportsOf = () => server.events().filter((e) => e.ev === "worker-report").map((e) => e.entry)
+    await waitFor(() => reportsOf().length > 0, 2000)
+    const afterDeath = await server.get("/api/worker")
+    const death = server.serverOutput().split("\n").filter((line) => line.includes("seam: a background fiber failed")).length
+    check(scenario, "33", "a worker that dies in a layer is logged and reported once",
+      beforeDeath.status === 200 && afterDeath.status === 200 && reportsOf().join() === "background" && death === 1,
+      `statuses ${beforeDeath.status} ${afterDeath.status}, reports ${reportsOf().join() || "none"}, log lines ${death}`)
+
     // [25] SIGTERM: instrumentation.ts calls App.dispose, the layer's finalizer runs, then the process exits.
     // An open event stream must end cleanly first, not be cut by the exit.
     const live = await openSse(server.base + "/api/jobs/stream")

@@ -7,11 +7,12 @@
 import { type Cause, Context, Effect } from "effect"
 
 /**
- * The seam entry point a failure escaped from.
+ * The seam entry point a failure escaped from. `"background"`, since 0.5.0, is
+ * a fiber the app layer forked, such as a queue worker.
  *
  * @since 0.2.0
  */
-export type Entry = "page" | "layout" | "component" | "action" | "route" | "api" | "fn" | "run" | "after"
+export type Entry = "page" | "layout" | "component" | "action" | "route" | "api" | "fn" | "run" | "after" | "background"
 
 /**
  * One unexpected failure. Navigation, Next.js control flow, declared action
