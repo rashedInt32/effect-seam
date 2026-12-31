@@ -6,6 +6,7 @@
 // `#next/...` is mapped in package.json. Next's server bundles match the
 // `react-server` condition and get the bare specifier, which Next aliases per
 // layer. Node and vitest get the `.js` file, which plain ESM can resolve.
+import type { AsyncLocalStorage } from "node:async_hooks"
 import * as NextCache from "#next/cache"
 import { cookies as nextCookies, headers as nextHeaders } from "#next/headers"
 import * as NextNavigation from "#next/navigation"
@@ -127,27 +128,70 @@ export const host = (): Host => {
   return request === undefined ? next : test(request)
 }
 
-/** Next.js's work-unit store, once found. See `prerendering`. */
-let workUnits: { readonly getStore: () => unknown } | undefined
+/** What seam reads of a Next.js work unit. */
+interface WorkUnit {
+  readonly type?: unknown
+  /** Set while a request renders in stages, the way `next dev` checks what a prerender would do. */
+  readonly stagedRendering?: unknown
+}
+
+/** Next.js's work-unit store, once found. */
+let workUnits: Pick<AsyncLocalStorage<WorkUnit>, "getStore" | "exit"> | undefined
 
 /**
- * True while Next.js prerenders: during `next build`, or when `next start`
- * regenerates a static route. A read of request data there makes the route
- * dynamic, or fails the regeneration. Next.js has no public signal for it, so
- * this reads its work-unit store, which it keeps on `globalThis` under
- * `Symbol.for("@next/work-unit-async-storage@<version>")`. If a Next.js release
- * moves it, this is false outside `next build`, and callers read the request
- * as before.
+ * What Next.js is rendering now, from the store it keeps on `globalThis` under
+ * `Symbol.for("@next/work-unit-async-storage@<version>")`. Next.js has no
+ * public signal for this. If a release moves the store, this is `undefined`.
  */
-export const prerendering = (): boolean => {
-  if (process.env.NEXT_PHASE === "phase-production-build") return true
+const workUnit = (): WorkUnit | undefined => {
   if (workUnits === undefined) {
     const g = globalThis as Record<symbol, unknown>
     const key = Object.getOwnPropertySymbols(g).find((s) => s.description?.startsWith("@next/work-unit-async-storage@"))
     workUnits = key === undefined ? undefined : g[key] as typeof workUnits
   }
-  const store = workUnits?.getStore() as { readonly type?: unknown } | undefined
-  return typeof store?.type === "string" && store.type.startsWith("prerender")
+  return workUnits?.getStore()
+}
+
+const isPrerender = (unit: WorkUnit | undefined): boolean =>
+  typeof unit?.type === "string" && unit.type.startsWith("prerender")
+
+/**
+ * True while Next.js prerenders: during `next build`, or when `next start`
+ * regenerates a static route. A read of request data there makes the route
+ * dynamic, or fails the regeneration. If Next.js moves its store, this is
+ * false outside `next build`, and callers read the request as before.
+ */
+export const prerendering = (): boolean =>
+  process.env.NEXT_PHASE === "phase-production-build" || isPrerender(workUnit())
+
+/**
+ * True while Next.js takes a read of the clock or of random numbers for page
+ * output. Under Cache Components it fails a prerender for one. See SPEC D29.
+ */
+const watched = (): boolean => {
+  const unit = workUnit()
+  return isPrerender(unit) || (unit?.type === "request" && unit.stagedRendering !== undefined)
+}
+
+/**
+ * Runs `f` where Next.js does not take its clock and random reads for page
+ * output, by leaving the work-unit store while `f` runs. Next.js does the same
+ * for its own spans. Only for reads that never reach the page.
+ */
+export const unwatched = <A>(f: () => A): A => watched() ? workUnits!.exit(f) : f()
+
+/**
+ * Waits for a request, when the render must not go on without one. Else
+ * `undefined`, so a request pays nothing. Next.js refuses `io()` inside
+ * `after()`, where there is no output to keep fresh.
+ */
+export const forRequest = (): Promise<void> | undefined => {
+  if (!watched()) return undefined
+  try {
+    return NextCache.io()
+  } catch {
+    return undefined
+  }
 }
 
 /** Rethrows a Next.js control-flow error, such as a redirect or a dynamic-usage bailout. Else does nothing. */

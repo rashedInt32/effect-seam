@@ -1,5 +1,5 @@
 import { vi } from "vitest"
-import { afterCallbacks, cacheCalls, connections, cookieDeletes, requestStore } from "./helpers.ts"
+import { afterCallbacks, cacheCalls, connections, cookieDeletes, nextIo, requestStore } from "./helpers.ts"
 
 process.env.__NEXT_EXPERIMENTAL_AUTH_INTERRUPTS = "true"
 
@@ -40,6 +40,7 @@ vi.mock("next/cache", () => {
     revalidateTag: call("revalidateTag"),
     updateTag: call("updateTag"),
     refresh: call("refresh"),
+    io: () => nextIo.answer(),
   }
 })
 

@@ -5,9 +5,10 @@ An Effect v4 adapter for the Next.js App Router. `SPEC.md` is the contract: deci
 ## Checks
 
 - `npm run typecheck` and `npm test` run in seconds. Run both after every change.
-- `npm run test:e2e` takes about 10 minutes. It drives a real `next dev` (Turbopack and webpack) and a `next build` plus `next start` against `e2e/fixture`. Then it builds and serves `e2e/cache-components`, which sets `cacheComponents: true`. `node e2e/run.mjs cache-components` runs that part alone in about a minute. Run it after any change to `src/`.
+- `npm run test:e2e` takes about 10 minutes. It drives a real `next dev` (Turbopack and webpack) and a `next build` plus `next start` against `e2e/fixture`. Then it builds and serves `e2e/cache-components`, which sets `cacheComponents: true`. `node e2e/run.mjs cache-components` runs that part alone in about a minute. Last, it runs `e2e/new-app`, set up as `create-next-app` sets up a new app, in production and in dev. Run it all after any change to `src/`.
+  - Keep `e2e/new-app` free of anything a new user would not write.
 - `npm run test:pack` takes about 3 minutes. It packs seam, installs it offline into a temp app outside the repo, then builds, serves and benchmarks it. If the offline install fails with `ERESOLVE` or `ENOTCACHED`, the npm cache is cold: run `npm run test:pack -- --online`.
-- `npm run verify` takes about 15 seconds. It model checks the files in `models/` with TLA-ts, which calls every action from every state it reaches and tests each exported invariant. It is not a type checker. `models/drain.tla.ts` covers `makeDrain`. Run it after a change to `makeDrain`, and break the code once to see a new model fail.
+- `npm run verify` takes about 15 seconds. It model checks the files in `models/` with TLA-ts, which calls every action from every state it reaches and tests each exported invariant. It is not a type checker. `models/drain.tla.ts` covers `makeDrain` in `src/internal/drain.ts`, which imports nothing: the checker loads every import, and Effect's HTTP modules are too big for it. Run it after a change to `makeDrain`, and break the code once to see a new model fail.
   - It runs through `npx` at a pinned version, on purpose. Installed, `tla` brings TypeScript 6 under an alias, and npm points `node_modules/.bin/tsc` at that copy, so `npm run typecheck` stops using TypeScript 7.
 - `test/docs.test.ts` compiles copies of README and skill snippets, and checks that every `App.x`, `Seam.x` or similar name in the README, the skill and the docs pages exists. When you change a copied snippet, change its copy there too.
 - The docs site lives in `docs/`, a separate VitePress package. Its code samples are files in `docs/snippets/`. `npm run typecheck` compiles them and `npm test` runs their tests. Inline code blocks in pages are not checked, so keep them to a few lines. `docs/README.md` has the commands.
@@ -28,7 +29,7 @@ An Effect v4 adapter for the Next.js App Router. `SPEC.md` is the contract: deci
   - Node and vitest get the `.js` file.
   - A bare `next/navigation` import breaks vitest for users. A `.js` import breaks Turbopack route handlers.
 - Route exports take a required context argument. Next's generated route types reject one that is optional or admits `undefined`.
-- `e2e/fixture` and `e2e/cache-components` compile seam from `../../src` through tsconfig `paths`, and share the repo's `node_modules`.
+- `e2e/fixture`, `e2e/cache-components` and `e2e/new-app` compile seam from `../../src` through tsconfig `paths`, and share the repo's `node_modules`.
 - The e2e harness edits `lib/version.ts`, `lib/api.ts` and `app/probe/page.tsx` in the fixture, then restores them. Edit fixture files only while no e2e run is going.
-- `next dev` regenerates `e2e/fixture/AGENTS.md`. It is committed on purpose.
+- `next dev` regenerates `e2e/fixture/AGENTS.md` and `e2e/new-app/AGENTS.md`. They are committed on purpose.
 - The fixture's notes feature (`lib/notes.ts`, `app/notes/`, `app/api/notes/`) was written by a fresh agent from the skill alone, for criterion 22. Leave it as written.

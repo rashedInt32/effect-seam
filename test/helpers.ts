@@ -39,3 +39,6 @@ export const afterCallbacks: Array<() => unknown> = []
 
 /** The x-request header of each request that called the mocked next/server connection(). */
 export const connections: Array<string> = []
+
+/** What the mocked next/cache io() answers. A test sets it to play a prerender, where the real one never resolves. */
+export const nextIo: { answer: () => Promise<void> } = { answer: () => Promise.resolve() }

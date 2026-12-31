@@ -2,9 +2,10 @@
 // `next dev --webpack` and `next build && next start`, with fetch only.
 //
 // A second fixture, e2e/cache-components, runs `next build && next start`
-// with `cacheComponents: true`.
+// with `cacheComponents: true`. A third, e2e/new-app, is set up as
+// create-next-app sets up a new app, and runs in production and in dev.
 //
-// Usage: node e2e/run.mjs <all|dev|drain|webpack|prod|cache-components> [...more]
+// Usage: node e2e/run.mjs <all|dev|drain|webpack|prod|cache-components|new-app> [...more]
 // Exit code 1 if any check fails. Numbers in [brackets] are SPEC criteria.
 import { spawn } from "node:child_process"
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -15,6 +16,7 @@ import { setTimeout as wait } from "node:timers/promises"
 const repo = new URL("..", import.meta.url).pathname
 const fixture = join(repo, "e2e/fixture")
 const ccFixture = join(repo, "e2e/cache-components")
+const newAppFixture = join(repo, "e2e/new-app")
 const outDir = join(repo, "e2e/out")
 const nextBin = join(repo, "node_modules/.bin/next")
 const require = createRequire(import.meta.url)
@@ -690,6 +692,53 @@ const cacheComponentsScenario = async () => {
   }
 }
 
+// The mark `next build` puts beside a route: ○ static, ◐ partial prerender or ƒ dynamic.
+const routeKind = (buildOut, path) =>
+  new RegExp(`([○◐ƒ]) ${path.replaceAll("/", "\\/")}(\\s|$)`, "m").exec(buildOut)?.[1] ?? "missing"
+
+const errorLines = (server) => server.serverOutput().split("\n").filter((line) => /error|unstable value/i.test(line))
+
+// [30] A new app: create-next-app's defaults, and no layer that knows about them.
+const newAppScenario = async () => {
+  const scenario = "new-app"
+  const prod = new Server(scenario, "prod", "turbopack", newAppFixture)
+  let buildOut = ""
+  let failure = ""
+  try {
+    buildOut = await prod.build()
+  } catch (error) {
+    failure = /Error: .*/.exec(error.message)?.[0] ?? error.message.slice(-300)
+  }
+  check(scenario, "30", "next build prerenders pages that log and read the time", failure === "", failure)
+  if (failure !== "") return
+  const kinds = (...paths) => paths.map((path) => `${path} ${routeKind(buildOut, path)}`).join(", ")
+  check(scenario, "30", "a page that only logs is static", routeKind(buildOut, "/log") === "○", kinds("/log"))
+  check(scenario, "30", "a page that reads the time is a partial prerender", routeKind(buildOut, "/time") === "◐", kinds("/time"))
+
+  // The same pages, served by next start and then by next dev.
+  const serve = async (server, mode) => {
+    await server.start()
+    try {
+      const log = await server.get("/log")
+      check(scenario, "30", `${mode}: the page that only logs renders`, log.status === 200 && (await log.text()).includes("logged"), String(log.status))
+      const nowIn = async () => Number(/<p id="now">(\d+)/.exec(await (await server.get("/time")).text())?.[1])
+      const before = Date.now()
+      const first = await nowIn()
+      await wait(20)
+      const second = await nowIn()
+      check(scenario, "30", `${mode}: DateTime.now is the time of each request`,
+        first >= before - 5 && second > first && second <= Date.now() + 5, `${first - before} ms then ${second - before} ms after the first request`)
+      await wait(300)
+      const errors = errorLines(server)
+      check(scenario, "30", `${mode}: the server logs no errors`, errors.length === 0, errors.slice(0, 2).join(" | "))
+    } finally {
+      await server.stopAndWait()
+    }
+  }
+  await serve(prod, "next start")
+  await serve(new Server(`${scenario}-dev`, "dev", "turbopack", newAppFixture), "next dev")
+}
+
 // ---- main ----
 const wanted = process.argv.slice(2)
 const all = wanted.length === 0 || wanted.includes("all")
@@ -699,6 +748,7 @@ try {
   if (all || wanted.includes("webpack")) await devScenario("webpack", "webpack")
   if (all || wanted.includes("prod")) await prodScenario()
   if (all || wanted.includes("cache-components")) await cacheComponentsScenario()
+  if (all || wanted.includes("new-app")) await newAppScenario()
 } finally {
   setVersion("v1")
   writeFileSync(pageFile, pageSource)

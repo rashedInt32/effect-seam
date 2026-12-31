@@ -2,14 +2,13 @@
 // request data. Next hands the handler a proxied request and counts
 // `request.url` and `request.headers` as request data, so a read there makes
 // the route dynamic. seam's own span must not make one.
-import { AsyncLocalStorage } from "node:async_hooks"
-import { createRequire } from "node:module"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { vi } from "vitest"
 import { Effect, Layer, Option, Tracer } from "effect"
 import * as Runtime from "../src/internal/runtime.ts"
 import { Seam } from "../src/index.ts"
 import { inRequest } from "./helpers.ts"
+import { registeredByNext, workUnits } from "./work-units.ts"
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -18,14 +17,6 @@ afterEach(() => {
 
 const context = { params: Promise.resolve({}) }
 
-// Next keeps its work-unit store on globalThis under this key. Outside its
-// server it holds a stub, so put a real store there, as Next's server does.
-const nextVersion = (createRequire(import.meta.url)("next/package.json") as { readonly version: string }).version
-const workUnitKey = Symbol.for(`@next/work-unit-async-storage@${nextVersion}`)
-const workUnits = new AsyncLocalStorage<{ readonly type: string }>()
-// Imports load first, and seam's imports load Next's store, so this checks Next's own key.
-const registeredByNext = Object.getOwnPropertySymbols(globalThis).includes(workUnitKey)
-;(globalThis as Record<symbol, unknown>)[workUnitKey] = workUnits
 const TRACE = "0af7651916cd43dd8448eb211c80319c"
 const PARENT = "b7ad6b7169203331"
 
