@@ -14,7 +14,7 @@ import { type Guards, runExit, split, toEffect, unguarded } from "./internal/cal
 import * as Decode from "./internal/decode.ts"
 import { type DurationOption, readDuration } from "./internal/duration.ts"
 import { throwFailure } from "./internal/exit.ts"
-import type { Method, NextFnProps, NextLayoutProps, NextPageProps, RouteExport } from "./internal/exports.ts"
+import type { Method, NextFnProps, NextLayoutProps, NextPageProps, ParamsRouteExport, RouteExport } from "./internal/exports.ts"
 import { observe } from "./internal/observe.ts"
 import { makeRoute } from "./internal/route.ts"
 import * as Runtime from "./internal/runtime.ts"
@@ -138,9 +138,21 @@ export interface RouteOptions {
   /**
    * The body size cap in bytes, checked while reading. Over it answers 413.
    * Default 1 MiB. Anything but a finite number, zero or more, throws when the
-   * route is defined.
+   * route is defined. So does a cap without `body`, since seam doesn't read
+   * the body then and could not check its size.
    */
   readonly maxBodySize?: number | undefined
+  /**
+   * What happens to the handler when the client disconnects before it answers.
+   * `"interrupt"` stops it at its next step. `"finish"` lets it run to its end,
+   * as Next.js does. By default a `GET` and a `HEAD` stop, and every other
+   * method finishes, so that a client that leaves never stops a route between
+   * two writes. Use `"interrupt"` on a costly `POST` that writes nothing, such
+   * as a call to an AI model.
+   *
+   * @since 0.5.2
+   */
+  readonly onDisconnect?: "interrupt" | "finish" | undefined
 }
 
 /**
@@ -325,7 +337,7 @@ export interface App<R> {
    *
    * @example
    * // lib/app.ts
-   * export const SignedIn = App.with(CurrentUser, Sessions.use((sessions) => sessions.current).pipe(
+   * export const SignedIn = App.with(CurrentUser, Effect.flatMap(Sessions, (sessions) => sessions.current).pipe(
    *   Effect.catchTag("Unauthenticated", () => Nav.redirect("/login")),
    * ))
    * // app/(signed-in)/jobs/page.tsx
@@ -407,14 +419,16 @@ export interface App<R> {
 
   /**
    * A route handler. Export it as `GET`, `POST` and so on from `route.ts`.
-   * The request's abort signal interrupts the Effect.
+   * A client that disconnects stops a `GET` or a `HEAD`. Any other method runs
+   * to its end, unless `onDisconnect` says otherwise.
    */
   readonly route: {
     <E, R2>(handler: RouteHandler<RouteContext<RawParams>, E, R2, InRoute<R>>): RouteExport
     <const O extends RouteOptions, E, R2>(
       options: O,
       handler: RouteHandler<RouteContext<ParamsOf<O>, SearchOf<O>, BodyOf<O>>, E, R2, InRoute<R>>,
-    ): RouteExport
+      // By key, so options typed wider than their value count as having `params`.
+    ): O extends { readonly params?: undefined } ? RouteExport : "params" extends keyof O ? ParamsRouteExport : RouteExport
   }
 
   /**

@@ -104,6 +104,15 @@ describe("App.route body", () => {
     expect(() => setup(max)).toThrow("seam: maxBodySize must be a finite number of bytes, zero or more")
   })
 
+  it("refuses maxBodySize without body, which would cap nothing", () => {
+    const App = Seam.make(Layer.empty)
+    const handler = Effect.succeed(new Response())
+    expect(() => App.route({ maxBodySize: 1024 }, handler)).toThrow("seam: maxBodySize needs a body schema")
+    // An unset env var asks for no cap, so it stays allowed.
+    expect(() => App.route({ maxBodySize: undefined }, handler)).not.toThrow()
+    expect(() => App.route({ maxBodySize: 1024, body: Schema.String }, handler)).not.toThrow()
+  })
+
   it("leaves the body alone when no body schema is declared", async () => {
     const App = Seam.make(Layer.empty)
     const handler = App.route((request: Request) => Effect.promise(() => request.text()).pipe(Effect.map((text) => new Response(text))))

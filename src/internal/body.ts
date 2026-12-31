@@ -7,6 +7,7 @@
  * a CORS preflight. So a body with no content type is refused, and a form from
  * another origin is refused before it is read, as Next.js does for actions.
  */
+import { isErrored } from "node:stream"
 
 /** The default `maxBodySize`: 1 MiB, the same as Next's server action limit. */
 export const DEFAULT_MAX_BODY_SIZE = 1024 * 1024
@@ -17,6 +18,7 @@ export type BodyRead =
   | { readonly _tag: "Unsupported" }
   | { readonly _tag: "CrossSite" }
   | { readonly _tag: "Malformed"; readonly message: string }
+  | { readonly _tag: "CutShort" }
 
 /**
  * Reads at most `max` bytes. A declared length over the cap is refused before
@@ -55,6 +57,18 @@ const readCapped = async (request: Request, max: number): Promise<Uint8Array<Arr
   }
   return bytes
 }
+
+/** True when the client left while its body was being read. Another stream's failure looks the same, so this asks the body. */
+export const brokeOff = (request: Request): boolean =>
+  request.signal.aborted && request.body !== null && isErrored(request.body as unknown as NodeJS.ReadableStream)
+
+/**
+ * True when the client sent a body and left before Next.js built the request.
+ * Next.js then passes none, and a handler would take it for an empty one.
+ */
+export const dropped = (request: Request): boolean =>
+  request.signal.aborted && request.method !== "GET" && request.method !== "HEAD" && request.body === null &&
+  (Number(request.headers.get("content-length")) > 0 || request.headers.has("transfer-encoding"))
 
 const mediaType = (request: Request): string =>
   (request.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase()
@@ -100,8 +114,7 @@ export const readBody = async (request: Request, max: number): Promise<BodyRead>
   if (isForm(type) && !isSameOrigin(request)) return { _tag: "CrossSite" }
   const bytes = await readCapped(request, max)
   if (bytes === undefined) return { _tag: "TooLarge" }
-  // The client's doing, not a server fault, so it is a 400 and is not reported.
-  if (bytes === "failed") return { _tag: "Malformed", message: "The request body ended early" }
+  if (bytes === "failed") return { _tag: "CutShort" }
   if (bytes.byteLength === 0) return { _tag: "Parsed", value: undefined }
   if (type === "") return { _tag: "Unsupported" }
   if (isForm(type)) {

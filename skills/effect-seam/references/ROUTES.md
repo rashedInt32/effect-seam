@@ -19,9 +19,9 @@ export const POST = App.route({ body: NewJob }, (_request, { body }) =>
   }))
 ```
 
-- Options, all optional: `params`, `searchParams`, `body`, `maxBodySize`. The handler gets `(request, { params, searchParams, body })`. An undeclared one is `undefined`.
+- Options, all optional: `params`, `searchParams`, `body`, `maxBodySize`, `onDisconnect`. The handler gets `(request, { params, searchParams, body })`. An undeclared one is `undefined`.
 - `body` decodes JSON as written, or a form from strings like an action input. A mismatch or malformed body answers 400 with `{ _tag: "InvalidInput", issues }`. A non-empty body with no content type, or another type, answers 415. An empty body decodes as `undefined`. A form whose `Origin` is another site answers 403, as Next checks for actions. Declaring `body` consumes the raw request body.
-- `maxBodySize` caps the body in bytes, default 1 MiB. A bigger body answers 413 before seam reads past the cap. Raise it for uploads. It must be a finite number, zero or more, or the route throws when defined.
+- `maxBodySize` caps the body in bytes, default 1 MiB. A bigger body answers 413 before seam reads past the cap. Raise it for uploads. The route throws when defined if it isn't a finite number, zero or more, or if there is no `body` schema, since a handler that reads the body itself gets no cap.
 - `searchParams` decodes the query from strings. A mismatch answers 400 with `InvalidInput`, not 404.
 - The handler is an Effect, or `(request, context) => Effect`. A handler that needs no request is a plain Effect:
 
@@ -55,7 +55,7 @@ export const GET = App.route(
 - `Nav.redirect` gives 307, `Nav.permanentRedirect` 308, `Nav.notFound` 404, `Nav.forbidden` 403, `Nav.unauthorized` 401.
 - A redirect answers a form post with 303 instead, as Next does, so the browser does not post the form again.
 - Any other failure or defect: 500 with no detail. seam logs the full cause on the server.
-- A client that disconnects interrupts the Effect, and the status is 499.
+- A client that disconnects interrupts a `GET` or a `HEAD`. Any other method runs to its end, so a write never stops halfway. Set `onDisconnect: "interrupt"` on a costly `POST` that writes nothing, such as an AI call. A streamed body ends with its client in any method, so wrap writes inside one of its items in `Effect.uninterruptible`. `App.api` is different: Effect's server interrupts every method, so wrap several writes there in `Effect.uninterruptible`.
 
 For a `Cache-Control` header, use `Seam.cacheControl` instead of a hand-written string. `visibility` is required, and ages are durations such as `"1 minute"`. A bare number doesn't compile, because Effect reads it as milliseconds:
 

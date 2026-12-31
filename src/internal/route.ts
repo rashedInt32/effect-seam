@@ -9,8 +9,8 @@ import { routeKey } from "./api.ts"
 import * as Body from "./body.ts"
 import { type Guards, split, withRequestServices } from "./call.ts"
 import * as Decode from "./decode.ts"
-import { findNavigation, navigationResponse, rethrowNextErrors } from "./exit.ts"
-import type { NextRouteContext } from "./exports.ts"
+import { causeValues, findNavigation, isBrokenUpload, navigationResponse, rethrowNextErrors } from "./exit.ts"
+import { type NextRouteContext, noRequest } from "./exports.ts"
 import { holdForBody, unsendableResponse } from "./heldBody.ts"
 import { prerendering } from "./host.ts"
 import { observe, parentFrom } from "./observe.ts"
@@ -27,12 +27,15 @@ class RouteInputFailure {
 const invalidInputResponse = (issues: ReadonlyArray<ActionResult.Issue>): Response =>
   Response.json({ _tag: "InvalidInput", issues }, { status: 400 })
 
+/** What a client that left would get. Nobody reads it. */
+const clientLeft = (): Response => new Response(null, { status: 499 })
+
 const refuse = (failure: Decode.InvalidInputFailure): RouteInputFailure =>
   new RouteInputFailure(invalidInputResponse(failure.issues))
 
 /**
  * The answer to a route that failed: the navigation's response, Next's
- * control flow rethrown, 499 when the client left, else 500. The program
+ * control flow rethrown, 499 when the client left and that stopped it, else 500. The program
  * logged its own failure through the app logger. One that never ran, such as
  * when the app layer fails to build, has no app logger, so it goes to stderr.
  */
@@ -41,16 +44,17 @@ const failureResponse = (
   request: Request,
   slot: Runtime.Slot,
   ran: boolean,
+  left: boolean,
 ): Response => {
   const nav = findNavigation(cause)
   if (nav) return navigationResponse(nav, request)
   rethrowNextErrors(cause)
   // App.dispose's timeout cut the call off, so it answers like a call that came after.
-  if (Runtime.ending(slot).aborted && !request.signal.aborted && Cause.hasInterruptsOnly(cause)) {
+  if (Runtime.ending(slot).aborted && !left && Cause.hasInterruptsOnly(cause)) {
     return Runtime.serviceUnavailable()
   }
   if (!ran) console.error(Cause.pretty(cause))
-  if (request.signal.aborted) return new Response(null, { status: 499 })
+  if (left) return clientLeft()
   return new Response("Internal Server Error", { status: 500 })
 }
 
@@ -73,6 +77,10 @@ export const makeRoute = (key: string, guards: Guards) => (
   const decodeSearch = options.searchParams === undefined ? undefined : Decode.queryDecoder(options.searchParams)
   const decodeBody = options.body === undefined ? undefined : Decode.inputDecoder(options.body)
   const maxBodySize = options.maxBodySize ?? Body.DEFAULT_MAX_BODY_SIZE
+  // The handler reads the body itself then, so the cap would protect nothing.
+  if (options.maxBodySize !== undefined && options.body === undefined) {
+    throw new Error("seam: maxBodySize needs a body schema. Without one, seam doesn't read the body, so nothing would check the size.")
+  }
   // NaN passes every size check, so a cap read from an unset env var would turn the cap off.
   if (typeof maxBodySize !== "number" || !Number.isFinite(maxBodySize) || maxBodySize < 0) {
     throw new Error(`seam: maxBodySize must be a finite number of bytes, zero or more. Got ${String(maxBodySize)}.`)
@@ -88,17 +96,30 @@ export const makeRoute = (key: string, guards: Guards) => (
           return Effect.fail(new RouteInputFailure(new Response("Unsupported Media Type", { status: 415 })))
         case "CrossSite":
           return Effect.fail(new RouteInputFailure(new Response("Forbidden", { status: 403 })))
+        // The client's doing, not a server fault, so it is not reported. The handler has not run, so nothing is half done.
+        case "CutShort":
+          return Effect.fail(new RouteInputFailure(
+            request.signal.aborted
+              ? clientLeft()
+              : invalidInputResponse([{ message: "The request body ended early", path: [] }]),
+          ))
         case "Malformed":
           return Effect.fail(new RouteInputFailure(invalidInputResponse([{ message: read.message, path: [] }])))
       }
     })
-  return async (request: Request, context?: NextRouteContext): Promise<Response> => {
+  return async (request: Request = noRequest(), context?: NextRouteContext): Promise<Response> => {
+    // A read stops when nobody waits for it. A write does not, or it could stop halfway. See SPEC D35.
+    const stops = options.onDisconnect === undefined
+      ? request.method === "GET" || request.method === "HEAD"
+      : options.onDisconnect === "interrupt"
+    const left = () => stops && request.signal.aborted
     const snap = snapshot()
     const rawParams = await context?.params
     // False when the program never ran, such as when the app layer fails to build.
     let ran = false
     let ending: AbortSignal | undefined
     const decodeAndHandle = Effect.gen(function*() {
+      if (Body.dropped(request)) return clientLeft()
       const params = yield* decodeParams(rawParams ?? {})
       const searchParams = decodeSearch === undefined
         ? undefined
@@ -116,8 +137,12 @@ export const makeRoute = (key: string, guards: Guards) => (
       ran = true
       return guards(decodeAndHandle)
     }).pipe(
-      Effect.catchIf((error): error is RouteInputFailure => error instanceof RouteInputFailure, (refused) =>
-        Effect.succeed(refused.response)),
+      Effect.catchCause((cause) => {
+        const refused = causeValues(cause).find((value) => value instanceof RouteInputFailure)
+        if (refused !== undefined) return Effect.succeed(refused.response)
+        // A handler that read the body itself fails when the client breaks its upload off. That is no server fault.
+        return Body.brokeOff(request) && isBrokenUpload(cause) ? Effect.succeed(clientLeft()) : Effect.failCause(cause)
+      }),
       observe("route", { key,
         span: () => {
           const path = pathOf(request)
@@ -132,19 +157,20 @@ export const makeRoute = (key: string, guards: Guards) => (
           }
         },
         annotations: { "seam.entry": "route", "http.request.method": request.method },
-        mayInterrupt: () => request.signal.aborted || ending?.aborted === true,
+        mayInterrupt: () => left() || ending?.aborted === true,
         log: true,
       }),
     )
     const served = Runtime.withSlot(key, async (slot, runtime) => {
       ending = Runtime.ending(slot)
       const exit = await runtime.runPromiseExit(
-        withRequestServices(program, "route", snap, slot),
-        { signal: request.signal },
+        withRequestServices(program, "route", snap, slot, () => request.signal.aborted),
+        // The runtime's own disposal still interrupts a write, at the timeout App.dispose was given.
+        stops ? { signal: request.signal } : undefined,
       )
       return Exit.isSuccess(exit)
         ? holdForBody(slot, exit.value, request)
-        : failureResponse(exit.cause, request, slot, ran)
+        : failureResponse(exit.cause, request, slot, ran, left())
     })
     // After App.dispose a route answers 503, where a page throws.
     return served.catch(Runtime.unavailable)

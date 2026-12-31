@@ -10,7 +10,7 @@
 // Exit code 1 if any check fails. Numbers in [brackets] are SPEC criteria.
 import { spawn } from "node:child_process"
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { createServer } from "node:http"
+import { createServer, request as httpRequest } from "node:http"
 import { createRequire } from "node:module"
 import { join } from "node:path"
 import { setTimeout as wait } from "node:timers/promises"
@@ -627,6 +627,36 @@ const prodScenario = async () => {
       sent("fetch").length === 1 && sent("client").length === 1, `fetch ${sent("fetch").length}, HttpClient ${sent("client").length}`)
     check(scenario, "31", "HttpClient still sends the upstream a traceparent", /^00-[0-9a-f]{32}-/.test(sent("client")[0]?.headers.traceparent ?? ""),
       sent("client")[0]?.headers.traceparent)
+
+    // [37] A client that leaves stops a read, and never a write
+    const leave = async (method, query = "") => {
+      const client = new AbortController()
+      const pending = nativeFetch(server.base + "/api/two-writes" + query, { method, signal: client.signal }).catch(() => undefined)
+      const name = query === "" ? method : `${method} cookie`
+      const writes = () => server.events().filter((e) => e.ev === "write" && e.method === name).length
+      await waitFor(() => writes() === 1, 2000)
+      client.abort()
+      await pending
+      await wait(700)
+      return writes()
+    }
+    const [left, kept, cookie] = await Promise.all([leave("GET"), leave("POST"), leave("POST", "?cookie")])
+    check(scenario, "37", "a client that leaves stops a GET, and a POST still makes its second write", left === 1 && kept === 2, `GET ${left} of 2, POST ${kept} of 2`)
+    check(scenario, "37", "nor does a cookie between the two writes stop the POST", cookie === 2, `${cookie} of 2`)
+
+    // [37] An upload broken off while the handler reads the body is the client's doing, not a fault
+    const faults = () => server.serverOutput().split("seam: route failed").length
+    const uploads = (state) => server.events().filter((e) => e.ev === "upload" && e.state === state).length
+    const faultsBefore = faults()
+    const half = httpRequest(server.base + "/api/two-writes", { method: "PUT", headers: { "content-type": "application/json", "content-length": "1000" } })
+    half.on("error", () => {})
+    half.write("{\"type\":")
+    await waitFor(() => uploads("reading") === 1, 2000)
+    half.destroy()
+    await waitFor(() => uploads("broken") === 1, 2000)
+    await wait(200)
+    check(scenario, "37", "an upload that breaks off while the handler reads it is not logged as a fault",
+      uploads("broken") === 1 && faults() === faultsBefore, `broken ${uploads("broken")}, faults ${faults() - faultsBefore}`)
 
     // [33] A layer's worker that dies is logged and reported, while requests go on
     const beforeDeath = await server.get("/api/worker")

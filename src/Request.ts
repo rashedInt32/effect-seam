@@ -190,12 +190,23 @@ export const liveRequestContext = (
     after,
   } as WithSnapshot)
 
-/** The live CookieWriter for one call. Inside `SeamTest`, it writes the fake jar. */
-export const liveCookieWriter = (snap: Snapshot): CookieWriter["Service"] =>
-  CookieWriter.of({
-    set: (name, value, options) => Effect.promise(() => snap(() => host().setCookie(name, value, options))),
-    delete: (name, options) => Effect.promise(() => snap(() => host().deleteCookie(name, options))),
+/**
+ * The live CookieWriter for one call. Inside `SeamTest`, it writes the fake jar.
+ * Once the client has left and `after` work waits, Next.js refuses a cookie.
+ * Nobody would get it, so it must not stop a route between two writes. See SPEC D35.
+ */
+export const liveCookieWriter = (snap: Snapshot, gone?: () => boolean): CookieWriter["Service"] => {
+  const write = (f: () => Promise<void>) =>
+    Effect.promise(() =>
+      snap(f).catch((error) => {
+        if (gone?.() !== true) throw error
+      })
+    )
+  return CookieWriter.of({
+    set: (name, value, options) => write(() => host().setCookie(name, value, options)),
+    delete: (name, options) => write(() => host().deleteCookie(name, options)),
   })
+}
 
 /**
  * Request services built from plain values, for unit tests without Next.js.

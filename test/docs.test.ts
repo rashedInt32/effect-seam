@@ -149,6 +149,17 @@ describe("docs", () => {
     expect(files.filter((file) => /^export const dynamic\b/m.test(readFileSync(root + file, "utf8")))).toEqual([])
   })
 
+  // React has a function called `use`, so the lint rules in create-next-app take `Jobs.use(...)` for a misplaced hook.
+  it("no sample calls a service with .use, which a new Next.js app's linter rejects", () => {
+    const root = fileURLToPath(new URL("../", import.meta.url))
+    const files = ["README.md", ...["docs/guide", "docs/reference", "docs/snippets", "skills"].flatMap((dir) =>
+      readdirSync(root + dir, { recursive: true, encoding: "utf8" }).filter((file) => /\.(md|tsx?)$/.test(file)).map((file) => `${dir}/${file}`))]
+    const comments = readFileSync(`${root}src/App.ts`, "utf8").split("\n").filter((line) => /^\s*\*/.test(line)).join("\n")
+    const samples = [["src/App.ts", comments] as const, ...files.map((file) => [file, readFileSync(root + file, "utf8")] as const)]
+    expect(samples.length).toBeGreaterThan(40)
+    expect(samples.filter(([, text]) => /\b[A-Z]\w*\.use\(/.test(text)).map(([file]) => file)).toEqual([])
+  })
+
   it("snippets compile", () => {
     expect(typeof snippets).toBe("function")
   })

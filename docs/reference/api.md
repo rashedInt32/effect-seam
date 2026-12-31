@@ -157,7 +157,8 @@ The action resolves to `ActionResult<A, E>`. Undeclared failures throw.
 | `params` | decodes route segments. A failure answers 404 |
 | `searchParams` | decodes the query from strings. A failure answers 400 |
 | `body` | decodes a JSON or form body. A failure answers 400, a missing or other content type 415, a form from another site 403. An empty body decodes as `undefined` |
-| `maxBodySize` | caps the body in bytes, default 1 MiB. Over it answers 413. Must be a finite number, zero or more |
+| `maxBodySize` | caps the body in bytes, default 1 MiB. Over it answers 413. Must be a finite number, zero or more. Needs `body`, else the route throws when defined |
+| `onDisconnect` | what a client that leaves does to the handler: `"interrupt"` stops it, `"finish"` lets it end. By default a `GET` and a `HEAD` stop, and every other method finishes |
 
 The handler is an Effect, or `(request, { params, searchParams, body }) => Effect`, and it returns a `Response`. A 400 body is `{ _tag: "InvalidInput", issues }`.
 

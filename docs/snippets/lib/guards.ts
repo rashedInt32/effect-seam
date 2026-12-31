@@ -10,7 +10,7 @@ export class CurrentUser
 {}
 
 // The session's user, or Unauthenticated when nobody is signed in.
-const sessionUser = Sessions.use((sessions) => sessions.current)
+const sessionUser = Effect.flatMap(Sessions, (sessions) => sessions.current)
 
 // Pages, layouts and actions: signed-out visitors go to the login page.
 export const SignedIn = App.with(

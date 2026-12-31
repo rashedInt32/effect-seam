@@ -14,16 +14,17 @@
 
 ## Options
 
-Pass options first. All four are optional. The handler then takes `(request, { params, searchParams, body })`. Anything you don't declare is `undefined`.
+Pass options first. All of them are optional. The handler then takes `(request, { params, searchParams, body })`. Anything you don't declare is `undefined`.
 
 - **`params`** decodes the route segments. A segment that fails its schema answers 404.
 - **`searchParams`** decodes the query from strings. A single value fills an array field. A mismatch answers 400.
 - **`body`** decodes the request body. JSON decodes as written. A form decodes from strings, like an action input. A mismatch or malformed body answers 400. A body with no content type, or any other type, answers 415. An empty body decodes as `undefined`, so the schema decides whether it may be missing.
+- **`maxBodySize`** caps the body in bytes. The default is 1 MiB. A bigger body answers 413, and seam stops reading at the cap. A value that isn't a finite number, such as `NaN` from an unset env var, throws when the route is defined. So does a cap without `body`, since seam doesn't read the body then and couldn't check its size.
+- **`onDisconnect`** says what happens [when the client leaves](#when-the-client-leaves).
 
 ::: warning Forms from another site answer 403
 A browser lets any site post a form to your route without asking you first. So a form body whose `Origin` is another site answers 403, before seam reads it. This is the same check Next.js runs for server actions. JSON is safe, because a browser asks your server before it sends JSON across sites.
 :::
-- **`maxBodySize`** caps the body in bytes. The default is 1 MiB. A bigger body answers 413, and seam stops reading at the cap. A value that isn't a finite number, such as `NaN` from an unset env var, throws when the route is defined.
 
 <<< @/snippets/routes/job-route.ts
 
@@ -55,7 +56,22 @@ seam reads the request body to decode it. Use the decoded `body`, not `request.j
 | returns something that is not a `Response`, or one whose body was already read | 500. The logged error says which |
 | is called after `App.dispose()` | 503 |
 
-A client that disconnects interrupts the Effect. The status is then 499.
+### When the client leaves
+
+A visitor can close the tab before the answer is ready. What happens then depends on the method:
+
+- **`GET` and `HEAD` stop.** The Effect is interrupted at its next step and its finalizers run, since nobody waits for the result.
+- **Every other method runs to its end,** as a Next.js handler does. A route that saves a vote and then updates a count always does both.
+
+Change it for one route with `onDisconnect`. A `POST` that writes nothing but costs money, such as a call to an AI model, is worth stopping:
+
+```ts
+export const POST = App.route({ body: Question, onDisconnect: "interrupt" }, handler)
+```
+
+`onDisconnect: "finish"` keeps a `GET` running. A client that leaves while seam reads a declared `body` stops any route, since its handler hasn't started. If your handler reads the body itself, that read fails, and seam doesn't log or report it. A streamed response body ends when its client leaves, whatever the method, and can stop in the middle of an item. When an item makes writes that belong together, wrap them in `Effect.uninterruptible`.
+
+A write that never ends holds its runtime, even after its client has left. Give slow calls an `Effect.timeout`, and give `App.dispose` a `timeout`, or a shutdown can wait for good.
 
 ::: tip Give every expected failure a status
 Anything you don't catch becomes a plain 500. Catch the errors you expect with `catchTag` and pick a status for each.

@@ -167,7 +167,7 @@ The full port is in [`e2e/fixture`](https://github.com/rashedInt32/effect-seam/t
 - **Typed action results.** Declared errors reach the browser as typed values. An undeclared error doesn't compile: list it, or hide it with `Effect.orDie`. Defects stay hidden behind Next's digest.
 - **Type errors that name the mistake.** A missing service, a cookie write in a page or an unlisted action error ends in one line that says so, such as `seam: the app layer does not provide`.
 - **Navigation as values.** `yield* Nav.redirect(url)`, `Nav.notFound`, `Nav.forbidden`, `Nav.unauthorized`. Finalizers run before Next.js navigates, and Next's own `redirect()` still works inside `Effect.tryPromise`.
-- **Route failures.** Navigation becomes 307, 308, 404, 403 or 401. Other failures become a 500, logged with the full cause through your app's logger. A client that disconnects interrupts the Effect.
+- **Route failures.** Navigation becomes 307, 308, 404, 403 or 401. Other failures become a 500, logged with the full cause through your app's logger. A client that leaves stops a `GET`. A `POST` and the other writes run to their end, so none stops halfway.
 - **Tracing and error reports.** With a tracer in your layer, each entry point runs in a span, and routes and actions join the caller's `traceparent`. Logs carry `seam.entry`. `Seam.ErrorReporter` gets each failure nobody handled, and so does Effect's own `ErrorReporter`.
 - **Workers that die.** A queue worker you start in the layer with `Effect.forkScoped` is logged and reported when it dies.
 - **New Next.js apps.** `create-next-app` turns Cache Components on. Effect's logs, spans and `HttpClient` work there with no setup, and `DateTime.now` is the time of the request.

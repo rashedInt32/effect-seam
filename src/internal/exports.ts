@@ -31,6 +31,20 @@ export type PageExport = (props: NextPageProps) => Promise<ReactNode>
 
 export type LayoutExport = (props: NextLayoutProps) => Promise<ReactNode>
 
-export type RouteExport = (request: Request, context: NextRouteContext) => Promise<Response>
+/** The export of a route that decodes `params`, so a call needs both arguments. */
+export type ParamsRouteExport = (request: Request, context: NextRouteContext) => Promise<Response>
+
+/**
+ * The export of any other route. Next.js lets a handler leave out what it does
+ * not use, and an app's tests then call `GET()`. Next's validator reads the
+ * last overload, so that one stays as D10 needs it.
+ */
+export interface RouteExport {
+  (request?: Request): Promise<Response>
+  (request: Request, context: NextRouteContext): Promise<Response>
+}
+
+/** Stands in for the request when a route is called without one, which Next.js never does. */
+export const noRequest = (): Request => new Request("http://localhost/")
 
 export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS"

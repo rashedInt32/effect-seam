@@ -24,7 +24,7 @@ import { hintMissingService } from "./exit.ts"
 import { holdForBody } from "./heldBody.ts"
 import { instrument } from "./instrument.ts"
 import { isQuiet, report } from "./observe.ts"
-import type { Method, NextRouteContext, RouteExport } from "./exports.ts"
+import { type Method, type NextRouteContext, noRequest, type RouteExport } from "./exports.ts"
 import * as Runtime from "./runtime.ts"
 
 const METHODS: ReadonlyArray<Method> = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
@@ -179,7 +179,7 @@ export const mountApi = <E, RA>(
     return mounted
   }
 
-  const serve = (request: Request, context: NextRouteContext): Promise<Response> =>
+  const serve = (request: Request, context: NextRouteContext | undefined): Promise<Response> =>
     Runtime.withSlot(key, async (slot, runtime) => {
       const mounted = Runtime.derive(slot, runtime, mount, () => build(slot, runtime))
       // Production never replaces a mount, so only the slot holds the body, for App.dispose.
@@ -202,7 +202,7 @@ export const mountApi = <E, RA>(
     })
 
   // After App.dispose the mount answers 503, as an App.route does.
-  const handle = (request: Request, context: NextRouteContext): Promise<Response> =>
+  const handle = (request: Request = noRequest(), context?: NextRouteContext): Promise<Response> =>
     serve(request, context).catch(Runtime.unavailable)
 
   return Object.fromEntries(METHODS.map((method) => [method, handle])) as Record<Method, RouteExport>

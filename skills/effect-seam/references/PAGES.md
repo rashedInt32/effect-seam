@@ -73,7 +73,7 @@ A sign-in check in a layout doesn't protect its pages: Next.js doesn't re-run a 
 ```tsx
 // lib/guards.ts
 export class CurrentUser extends Context.Service<CurrentUser, User>()("app/CurrentUser") {}
-export const SignedIn = App.with(CurrentUser, Sessions.use((sessions) => sessions.current).pipe(
+export const SignedIn = App.with(CurrentUser, Effect.flatMap(Sessions, (sessions) => sessions.current).pipe(
   Effect.catchTag("Unauthenticated", () => Nav.redirect("/login")),
 ))
 

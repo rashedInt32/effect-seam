@@ -122,6 +122,24 @@ export const rethrowNextErrors = (cause: Cause.Cause<unknown>): void => {
   for (const value of causeValues(cause)) rethrowNextError(value)
 }
 
+/**
+ * True when nothing failed but the reading of a request body whose client is
+ * gone: every fault is the error Node gives the reader then, itself or inside
+ * the `cause` chain of a wrapper. The message counts too, since a database's
+ * lost connection has the same code. Ask only about a body that broke off.
+ */
+export const isBrokenUpload = (cause: Cause.Cause<unknown>): boolean => {
+  const values = causeValues(cause)
+  return values.length > 0 && values.every((value) => {
+    let current: unknown = value
+    for (let depth = 0; depth < MAX_CAUSE_DEPTH && current instanceof Error; depth++) {
+      if (current.message === "aborted" && (current as { readonly code?: unknown }).code === "ECONNRESET") return true
+      current = current.cause
+    }
+    return false
+  })
+}
+
 /** True for a seam navigation or a Next.js control-flow error: how a request ends, never a fault. */
 export const isControlFlow = (value: unknown): boolean => {
   if (isNavigation(value)) return true

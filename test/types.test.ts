@@ -2,6 +2,7 @@
  * Type-level guarantees. `npm run typecheck` compiles this file; the runtime
  * test only proves it was loaded. Each `@ts-expect-error` must stay an error.
  */
+import type { NextRequest } from "next/server"
 import { describe, expect, expectTypeOf, it } from "@effect/vitest"
 import { Context, Effect, Layer, Schema, type Scope, Stream } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
@@ -137,6 +138,28 @@ const typeChecks = () => {
   const segment: { params: Promise<{ id: string }> } = null as unknown as SecondArg<typeof ItemGET>
   void plain
   void segment
+  // What Next's generated validator asks of `GET` in app/items/[id]/route.ts.
+  type Expected = (request: NextRequest, context: { params: Promise<{ id: string }> }) => Promise<Response | void> | Response | void
+  const valid: ReadonlyArray<Expected> = [GET, ItemGET]
+  void valid
+
+  // A handler that ignores them may leave them out, as in Next.js, so a test can call `GET()`.
+  void (() => GET())
+  void (() => GET(new Request("http://x/")))
+  void (() => ItemGET(new Request("http://x/"), { params: Promise.resolve({ id: "1" }) }))
+  // @ts-expect-error a route that decodes params needs them
+  void (() => ItemGET(new Request("http://x/")))
+  // Options typed wider than their value may hold a params schema, so a call needs both arguments too.
+  const wide = App.route(null as unknown as Seam.RouteOptions, () => Effect.succeed(new Response()))
+  // @ts-expect-error the options may decode params
+  void (() => wide())
+  const maybe = App.route({ params: Schema.Struct({ id: Schema.Int }) as Schema.Struct<{ readonly id: typeof Schema.Int }> | undefined }, () => Effect.succeed(new Response()))
+  // @ts-expect-error the options may decode params
+  void (() => maybe(new Request("http://x/")))
+  const none = App.route({ params: undefined, body: undefined }, () => Effect.succeed(new Response()))
+  void (() => none())
+  const never = App.route({} as { readonly params?: undefined }, () => Effect.succeed(new Response()))
+  void (() => never())
 
   // App.api handlers take Next's route context too, required like App.route's.
   const api = App.api(HttpRouter.add("GET", "/*", Effect.succeed(HttpServerResponse.text("ok"))))

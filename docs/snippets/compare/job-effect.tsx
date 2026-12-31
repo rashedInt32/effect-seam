@@ -44,7 +44,7 @@ export default async function JobPage(props: {
 }) {
   const { id } = await props.params
   const result = await runtime.runPromise(
-    Jobs.use((jobs) => jobs.find(id)).pipe(Effect.result),
+    Effect.flatMap(Jobs, (jobs) => jobs.find(id)).pipe(Effect.result),
   )
   // notFound() works by throwing, so it runs here, after the Effect.
   if (Result.isFailure(result)) notFound()

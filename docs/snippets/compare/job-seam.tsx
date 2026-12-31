@@ -40,7 +40,7 @@ export default App.page(
   { params: Schema.Struct({ id: Schema.String }) },
   Effect.fn("JobPage")(function*({ params }) {
     // JobNotFound becomes the 404 page, inside the Effect.
-    const job = yield* Jobs.use((jobs) => jobs.find(params.id)).pipe(
+    const job = yield* Effect.flatMap(Jobs, (jobs) => jobs.find(params.id)).pipe(
       Effect.catchTag("JobNotFound", () => Nav.notFound),
     )
     return <h1>{job.title} is {job.status}</h1>

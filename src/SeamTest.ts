@@ -16,7 +16,7 @@
 import type { ReactNode } from "react"
 import type * as ActionResult from "./ActionResult.ts"
 import type { Action, RawParams } from "./App.ts"
-import type { LayoutExport, PageExport, RouteExport } from "./internal/exports.ts"
+import type { LayoutExport, PageExport, ParamsRouteExport } from "./internal/exports.ts"
 import { fakeRequest } from "./internal/fakeRequest.ts"
 import { type CacheCall, isTestNavigation, type TestRequest, testRequests } from "./internal/testStore.ts"
 import type { Navigation } from "./Nav.ts"
@@ -221,7 +221,7 @@ export const action = async <In, A, E>(
  * @since 0.2.0
  */
 export const route = async (
-  handler: RouteExport,
+  handler: ParamsRouteExport,
   request: Request | string,
   init: RequestInit & { readonly params?: Params | undefined } = {},
 ): Promise<RouteOutcome> => {

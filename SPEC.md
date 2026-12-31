@@ -206,7 +206,10 @@ vitest.
 **D10. Route exports take a required context.** Added during T9. Next's
 generated route types check the second argument against
 `{ params: Promise<Segments> }`, so it cannot be optional or admit `undefined`.
-The `App.api` handlers take it too, since A6 of the 2026-12-09 audit.
+The `App.api` handlers take it too, since A6 of the 2026-12-09 audit. Since
+0.5.2 an export has a second call shape, with the arguments left out, because an
+app's tests call `GET()`. The two-argument one stays last, where Next reads it. A
+route that decodes `params` has only that one.
 
 **D11. Pages and layouts read only what they declare.** Added in V1.1. Awaiting
 `params` or `searchParams` makes a segment dynamic under Cache Components. So a
@@ -224,7 +227,9 @@ passed, so the handler's props match its type.
 **D13. Routes decode their query and body.** Added in V1.1. `App.route` takes
 `searchParams`, `body` and `maxBodySize`. The body is read with a byte cap: a
 declared length over it answers 413 before any read, and a stream is cancelled
-once it passes it. JSON and form bodies decode like action input. A mismatch
+once it passes it. Since 0.5.2 a cap without a `body` schema throws when the
+route is defined, since the handler reads the body then and nothing would check
+it. JSON and form bodies decode like action input. A mismatch
 answers 400 with the action's `InvalidInput` shape, other content types 415. A
 bad query is a 400 here, not a 404 as on pages, since an API caller sent it.
 Since the 2026-12-09 review, a browser's simple requests are guarded, because
@@ -549,6 +554,25 @@ answered 500. It is now the named error from D20. `Seam.header` is refused there
 too. A layer annotated with `Seam.ApiProvided` hides its needs, so it is not
 checked.
 
+**D35. A client that leaves stops a read, never a write.** Added in 0.5.2. seam
+passed the request's signal to every route's run, so a client that disconnected
+interrupted the handler at its next step. Next.js lets a handler finish. A
+`POST` with two writes could make the first and not the second, which moving a
+real app to seam brought out. Now only a `GET` and a `HEAD` get the signal.
+`onDisconnect` on `App.route` overrides that per route. A write is not made
+uninterruptible, so the timeout of `App.dispose` still cuts it off. An upload
+that breaks off answers 499, since the handler has not run. When the handler
+reads the body itself, that read fails with Node's "aborted" error, and a route
+that failed only with it answers a quiet 499 too. A client that leaves even
+earlier makes Next.js drop the body, so the handler doesn't run, or it would
+take the body for an empty one. A cookie set after the client left does nothing
+if Next.js refuses it, as it does once `after` work waits. An action can't know
+that its client left, so there a refused cookie still throws. `App.api` keeps
+what Effect's server does, which is to interrupt any method. Known limit: a
+write that never ends holds its runtime after its client has left. A reload in
+`next dev` then keeps the old runtime, and `App.dispose()` without a timeout
+waits for good. With a timeout it ends.
+
 ## API
 
 Names below are the V1 contract. The Success Criteria define the behavior. V1.1
@@ -835,6 +859,13 @@ V1.3:
 36. The files the Getting started page shows, copied as written into a new app
     and into one without Cache Components, build, show rows and take a form
     post. Tested by e2e.
+
+0.5.2:
+
+37. Under `next start`, a client that disconnects between the two writes of a
+    `POST` does not stop the second, also with a cookie between them. The same
+    client stops a `GET`. An upload that breaks off while the handler reads it
+    is not logged. Tested by e2e.
 
 ## Out of Scope (Deferred)
 
