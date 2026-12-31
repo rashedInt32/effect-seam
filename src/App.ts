@@ -288,6 +288,21 @@ export type ApiProvided =
   | FileSystem.FileSystem
   | Etag.Generator
 
+/** `never` for `any`, which `ApiProvided` holds in place of a request's needs. */
+type Known<T> = 0 extends 1 & T ? never : T
+
+/**
+ * What a routes layer needs, checked as an entry point's needs are. Effect
+ * keeps the needs of each request apart from those of the layer, so a handler
+ * could ask for a missing service and fail only when called.
+ */
+type ApiNeeds<RA, R> = Needs<
+  | HttpRouter.Request.Without<RA>
+  | Known<HttpRouter.Request.Only<"Requires", RA>>
+  | Known<HttpRouter.Request.Only<"GlobalRequires", RA>>,
+  R | ApiProvided | HttpRouter.Provided
+>
+
 /**
  * One Next.js app on one Effect runtime. Create it once with `Seam.make` and
  * import it from every page, layout, action and route handler.
@@ -404,14 +419,15 @@ export interface App<R> {
 
   /**
    * Serves a core `HttpApi` (or any `HttpRouter` routes layer) from a catch-all
-   * route, on the same services as the rest of the app.
+   * route, on the same services as the rest of the app. Handlers read the
+   * request through Effect's `HttpServerRequest`, not `Seam.header`.
    *
    * @example
    * // app/api/[...path]/route.ts
    * export const { GET, POST, PUT, PATCH, DELETE } = App.api(ApiRoutes)
    */
-  readonly api: <E, RA extends R | ApiProvided>(
-    routes: Layer.Layer<never, E, RA>,
+  readonly api: <E, RA>(
+    routes: Layer.Layer<never, E, RA> & ApiNeeds<RA, R>,
   ) => Record<Method, RouteExport>
 
   /** Runs an Effect on the app runtime with page semantics. For scripts and one-off server code. */
