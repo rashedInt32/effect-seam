@@ -2,7 +2,12 @@
 
 ## Version
 
-seam 0.5.0, released 2026-12-31.
+seam 0.5.1, released 2026-12-31.
+
+## In 0.5.1
+
+- **`Effect.withLogSpan` works on a static page** under Cache Components. It failed `next build`, because Effect reads its time the way it does for `DateTime.now`. seam now tells the two apart.
+- **You can remove `Seam.prerenderClock`** from your layer, unless a static page uses a part of Effect that reads the time itself, such as `CircuitBreaker`. Without it, `DateTime.now` is the time of the request.
 
 ## In 0.5.0
 
@@ -15,7 +20,7 @@ seam now works in a new Next.js app as `create-next-app` sets one up, with Cache
 
 These are fixes.
 
-- **Logs, spans and `HttpClient` no longer fail `next build`** under Cache Components, or log errors on each visit in production. You no longer need `Seam.prerenderClock`, except for `Effect.withLogSpan` on a static page.
+- **Logs, spans and `HttpClient` no longer fail `next build`** under Cache Components, or log errors on each visit in production. You rarely need `Seam.prerenderClock` now.
 - **Effect's `HttpClient` reads Next.js's fetch cache.** It sent a header that changed on every request, so no cached answer was ever found.
 - **A handler's fibers stop when the request ends.** In production, a fiber forked in a route could run on.
 - **A worker that dies is logged and reported.** Its queue used to stop in silence. See [When a worker dies](../guide/runtime#when-a-worker-dies).
@@ -120,9 +125,9 @@ These changed during development, before 0.2.0 reached npm.
 
 ## How it is tested
 
-- **511 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
+- **548 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
 - **Type tests** run `tsc` on code that must fail to compile, and check the `seam:` message it gives.
-- **93 end-to-end checks** drive a real app through `next dev` with Turbopack and with webpack, and through `next build` plus `next start`. They cover every entry point, dev reloads, draining, streaming, `Seam.after`, `Seam.cached`, the job queue, guards, a cold-start burst and a `SIGTERM` shutdown. A second app builds with Cache Components on. It checks which pages and routes prerender, with a tracer and without, and that `Seam.connection`, `Seam.prerenderClock` and `Seam.cached` work there. A third is set up as `create-next-app` does it, and runs in production and in dev. A last check copies the files from [Getting started](../guide/getting-started) into a new app, opens the page and posts the form.
+- **94 end-to-end checks** drive a real app through `next dev` with Turbopack and with webpack, and through `next build` plus `next start`. They cover every entry point, dev reloads, draining, streaming, `Seam.after`, `Seam.cached`, the job queue, guards, a cold-start burst and a `SIGTERM` shutdown. A second app builds with Cache Components on. It checks which pages and routes prerender, with a tracer and without, and that `Seam.connection`, `Seam.prerenderClock` and `Seam.cached` work there. A third is set up as `create-next-app` does it, and runs in production and in dev. A last check copies the files from [Getting started](../guide/getting-started) into a new app, opens the page and posts the form.
 - **11 pack checks** install the packed tarball into a clean app outside the repo, then build it, serve it and measure the overhead. seam adds 0.01 to 0.03 ms per request over a hand-wired `runtime.runPromise`.
 
 GitHub Actions runs all of it on each push to `main` and each pull request. The unit and type tests run on Node.js 22, 24 and 26.
