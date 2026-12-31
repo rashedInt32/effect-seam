@@ -2,7 +2,16 @@
 
 ## Version
 
-seam 0.5.1, released 2026-12-31.
+seam 0.5.2, released 2026-12-31.
+
+## In 0.5.2
+
+These come from moving a large open source app to seam. Update if your routes write data.
+
+- **A client that leaves no longer stops a write halfway.** seam interrupted any route when its client disconnected, so a `POST` with two writes could make the first and not the second. Now only a `GET` and a `HEAD` stop. Every other method runs to its end, as in Next.js. The new `onDisconnect` option changes that for one route. See [When the client leaves](../guide/routes#when-the-client-leaves). `App.api` still follows Effect's server, which interrupts.
+- **`maxBodySize` without `body` throws when the route is defined.** It capped nothing before, and nothing said so. If your build now stops with "maxBodySize needs a body schema", that route had no limit. Add `body`, or check the size where your handler reads the body.
+- **A route can be called without its arguments,** as many tests do. `GET()` threw a `TypeError`, and `GET(request)` didn't typecheck. A route that decodes `params` still needs both.
+- **The samples pass a new app's linter.** They called a service through its `use` method, which React's lint rules take for a misplaced hook. They now use `Effect.flatMap(Jobs, ...)` or `yield* Jobs`.
 
 ## In 0.5.1
 
@@ -125,9 +134,9 @@ These changed during development, before 0.2.0 reached npm.
 
 ## How it is tested
 
-- **548 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
+- **573 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
 - **Type tests** run `tsc` on code that must fail to compile, and check the `seam:` message it gives.
-- **94 end-to-end checks** drive a real app through `next dev` with Turbopack and with webpack, and through `next build` plus `next start`. They cover every entry point, dev reloads, draining, streaming, `Seam.after`, `Seam.cached`, the job queue, guards, a cold-start burst and a `SIGTERM` shutdown. A second app builds with Cache Components on. It checks which pages and routes prerender, with a tracer and without, and that `Seam.connection`, `Seam.prerenderClock` and `Seam.cached` work there. A third is set up as `create-next-app` does it, and runs in production and in dev. A last check copies the files from [Getting started](../guide/getting-started) into a new app, opens the page and posts the form.
+- **97 end-to-end checks** drive a real app through `next dev` with Turbopack and with webpack, and through `next build` plus `next start`. They cover every entry point, dev reloads, draining, streaming, `Seam.after`, `Seam.cached`, the job queue, guards, a cold-start burst and a `SIGTERM` shutdown. A second app builds with Cache Components on. It checks which pages and routes prerender, with a tracer and without, and that `Seam.connection`, `Seam.prerenderClock` and `Seam.cached` work there. A third is set up as `create-next-app` does it, and runs in production and in dev. A last check copies the files from [Getting started](../guide/getting-started) into a new app, opens the page and posts the form.
 - **11 pack checks** install the packed tarball into a clean app outside the repo, then build it, serve it and measure the overhead. seam adds 0.01 to 0.03 ms per request over a hand-wired `runtime.runPromise`.
 
 GitHub Actions runs all of it on each push to `main` and each pull request. The unit and type tests run on Node.js 22, 24 and 26.
