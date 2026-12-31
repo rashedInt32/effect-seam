@@ -3,8 +3,9 @@ import { Context, Effect, Layer } from "effect"
 import { JobsLive } from "./jobs"
 import { NotesLive } from "./notes"
 import { ProbeLive } from "./services"
+import { TickerLive } from "./ticker"
 
-export const App = Seam.make(Layer.mergeAll(ProbeLive, JobsLive, NotesLive))
+export const App = Seam.make(Layer.mergeAll(ProbeLive, JobsLive, NotesLive, TickerLive))
 
 /** The signed-in user. The fixture trusts a plain cookie, which a real app never would. */
 export class CurrentUser extends Context.Service<CurrentUser, { readonly name: string }>()("fixture/CurrentUser") {}

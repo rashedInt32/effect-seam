@@ -643,6 +643,27 @@ const prodScenario = async () => {
   } finally {
     server.stop()
   }
+  await Promise.all([forkCheck("handler", "a handler"), forkCheck("service", "a service, under a timeout")])
+}
+
+// [32] A child fiber stops with its request. Next.js loads Effect once for pages
+// and once for routes, and Effect turns child interruption on per copy, at the
+// first fork. So each case gets a fresh server, where a page that never forks
+// runs first and builds the runtime. It serves the build prodScenario made.
+const forkCheck = async (from, what) => {
+  const server = new Server(`prod-fork-${from}`, "prod")
+  await server.start()
+  try {
+    const page = await server.get("/probe")
+    const route = await server.get(`/api/fork?from=${from}`)
+    const ticks = () => server.events().filter((e) => e.ev === "fork-tick").length
+    const atResponse = ticks()
+    await wait(500)
+    check("prod", "32", `a fiber forked by ${what} stops when the route ends`,
+      page.status === 200 && route.status === 200 && atResponse > 0 && ticks() <= atResponse + 1, `${atResponse} ticks at the response, ${ticks()} half a second later`)
+  } finally {
+    await server.stopAndWait()
+  }
 }
 
 // [27] Cache Components: e2e/cache-components builds with cacheComponents: true.

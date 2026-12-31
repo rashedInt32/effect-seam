@@ -14,7 +14,7 @@
  * bundler layer too.
  */
 import { AsyncLocalStorage } from "node:async_hooks"
-import { type Layer, ManagedRuntime } from "effect"
+import { Effect, type Layer, ManagedRuntime } from "effect"
 import { withDefaults } from "./defaults.ts"
 import { type Drain, makeDrain } from "./drain.ts"
 
@@ -153,8 +153,19 @@ const expire = (slot: State, why: string): void => {
 
 const makeRuntime = (layer: Layer.Layer<unknown, unknown, never>): AnyRuntime => ManagedRuntime.make(withDefaults(layer))
 
+/**
+ * Makes a fiber interrupt its children when it ends, as Effect documents.
+ * Effect turns that on at the first `forkChild`, to keep it out of bundles that
+ * never fork, and it does so for one copy of Effect at a time. Next.js loads a
+ * copy for pages and one for routes, so a fork in one copy could outlive a
+ * fiber the other copy runs. See SPEC D31.
+ */
+const interruptChildren = (): void => Effect.runSync(Effect.asVoid(Effect.forkChild(Effect.void)))
+
 /** Installs a runtime for `key`. Lazy: the layer builds on the first call. */
 export const install = <R, ER>(key: string, layer: Layer.Layer<R, ER, never>, mode: Mode = currentMode()): Slot => {
+  // First, since every module copy gets here, and in production only the first one goes on.
+  interruptChildren()
   const reg = registry()
   const previous = reg.get(key)
   if (previous !== undefined && mode === "production") return opaqueSlot(previous)
