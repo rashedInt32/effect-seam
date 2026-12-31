@@ -1,5 +1,5 @@
 import { Seam } from "effect-seam"
-import { Effect, Layer, Tracer } from "effect"
+import { Context, Effect, Layer, Tracer } from "effect"
 import { log } from "./log"
 
 // Seam.prerenderClock keeps Effect's spans and logs off Date.now().
@@ -27,3 +27,19 @@ const Poller = Layer.effectDiscard(Effect.gen(function*() {
   )
 }))
 export const Polling = Seam.make(Layer.mergeAll(Seam.prerenderClock, Poller), { key: "cc-bg" })
+
+// A tracer that makes its ids when a span ends, as OtlpTracer does, under a
+// service that keeps the context it was built in and runs its method there.
+class ExportedSpan extends Tracer.NativeSpan {
+  override end(...args: Parameters<Tracer.NativeSpan["end"]>) {
+    super.end(...args)
+    log({ ev: "span", name: this.name, spanId: this.spanId })
+  }
+}
+const Exporter = Layer.succeed(Tracer.Tracer, Tracer.make({ span: (options) => new ExportedSpan(options) }))
+export class Repo extends Context.Service<Repo, { readonly title: Effect.Effect<string> }>()("cc/Repo") {}
+const RepoLive = Layer.effect(Repo, Effect.gen(function*() {
+  const context = yield* Effect.context<never>()
+  return Repo.of({ title: Effect.fn("Repo.title")(() => Effect.succeed("captured"))().pipe(Effect.provideContext(context)) })
+}))
+export const Captured = Seam.make(RepoLive.pipe(Layer.provideMerge(Exporter)), { key: "cc-captured" })

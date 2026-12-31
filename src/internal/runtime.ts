@@ -14,9 +14,10 @@
  * bundler layer too.
  */
 import { AsyncLocalStorage } from "node:async_hooks"
-import { Effect, type Layer, ManagedRuntime } from "effect"
+import { Effect, Layer, ManagedRuntime } from "effect"
 import { withDefaults } from "./defaults.ts"
 import { type Drain, makeDrain } from "./drain.ts"
+import { instrument } from "./instrument.ts"
 
 export type Mode = "development" | "production"
 
@@ -151,7 +152,10 @@ const expire = (slot: State, why: string): void => {
   for (const body of [...slot.bodies]) endBody(slot, body, "error", why)
 }
 
-const makeRuntime = (layer: Layer.Layer<unknown, unknown, never>): AnyRuntime => ManagedRuntime.make(withDefaults(layer))
+const makeRuntime = (layer: Layer.Layer<unknown, unknown, never>): AnyRuntime => {
+  const app = instrument(withDefaults(layer), Layer.makeMemoMapUnsafe())
+  return ManagedRuntime.make(app.layer, { memoMap: app.memoMap })
+}
 
 /**
  * Makes a fiber interrupt its children when it ends, as Effect documents.

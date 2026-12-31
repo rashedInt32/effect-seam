@@ -4,7 +4,7 @@
 // visible at each read.
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { vi } from "vitest"
-import { Clock, DateTime, Effect, Layer, Tracer } from "effect"
+import { Clock, Context, DateTime, Effect, FiberSet, Layer, Tracer } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 import * as Runtime from "../src/internal/runtime.ts"
@@ -90,12 +90,14 @@ describe("the clock seam provides", () => {
       expect(Math.abs(nanos - Date.now())).toBeLessThan(1000)
     })
 
-    it(`waits for a request before DateTime.now in a ${name}`, async () => {
+    it.each([
+      ["DateTime.now", Effect.map(DateTime.now, DateTime.toEpochMillis)],
+      ["Clock.currentTimeNanos", Effect.map(Clock.currentTimeNanos, Number)],
+    ] as const)(`waits for a request before %s in a ${name}`, async (_what, now) => {
       let arrive: (() => void) | undefined
       nextIo.answer = () => new Promise((resolve) => (arrive = resolve))
       let read: number | undefined
-      const rendered = workUnits.run(unit, () =>
-        inRequest({}, () => page("wait", Effect.map(DateTime.now, (now) => (read = DateTime.toEpochMillis(now))))))
+      const rendered = workUnits.run(unit, () => inRequest({}, () => page("wait", Effect.map(now, (time) => (read = time)))))
       await vi.waitFor(() => expect(arrive).toBeDefined())
       expect(read).toBeUndefined()
       arrive?.()
@@ -152,6 +154,26 @@ describe("the tracer seam provides", () => {
       expect(seen.every((store) => store === undefined)).toBe(true)
     })
   }
+
+  // A service may keep the context it was built with, and the tracer in it, and run its methods there.
+  it.each([
+    ["Effect.context()", Effect.map(Effect.context<never>(), (context) => (load: Effect.Effect<void>) => Effect.provideContext(load, context))],
+    ["FiberSet.runtime", Effect.flatMap(FiberSet.make<void>(), (fibers) =>
+      Effect.map(FiberSet.runtime(fibers)<never>(), (fork) => (load: Effect.Effect<void>) => Effect.sync(() => void fork(load))))],
+  ] as const)("hides trace ids from a service that runs its methods with %s", async (_how, capture) => {
+    class Repo extends Context.Service<Repo, { readonly load: Effect.Effect<void> }>()("test/Repo") {}
+    const { layer, spans } = recorder()
+    const RepoLive = Layer.effect(Repo, Effect.map(capture, (run) => Repo.of({ load: run(Effect.fn("Repo.load")(() => Effect.void)()) })))
+    const App = Seam.make(RepoLive.pipe(Layer.provideMerge(layer)), { key: "captured" })
+    const seen = randomReads()
+    await workUnits.run({ type: "prerender" }, () =>
+      inRequest({}, async () => {
+        await App.page(Effect.as(Repo.use((repo) => repo.load), "ok"))(props)
+        for (const span of spans) void span.spanId
+      }))
+    expect(spans.map((span) => span.name)).toContain("Repo.load")
+    expect(seen.every((store) => store === undefined)).toBe(true)
+  })
 
   it("still flags the program's own random reads", async () => {
     const seen = randomReads()

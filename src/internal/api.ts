@@ -22,6 +22,7 @@ import { decodeSegment } from "./decode.ts"
 import { type Drain, makeDrain } from "./drain.ts"
 import { hintMissingService } from "./exit.ts"
 import { holdForBody } from "./heldBody.ts"
+import { instrument } from "./instrument.ts"
 import { isQuiet, report } from "./observe.ts"
 import type { Method, NextRouteContext, RouteExport } from "./exports.ts"
 import * as Runtime from "./runtime.ts"
@@ -133,20 +134,21 @@ export const mountApi = <E, RA>(
     // The routes layer builds here, on the mount's first request. Like the app
     // layer, it builds outside that request, so a fiber it forks keeps no request's stores.
     const created = runtime.context().then((context) => Runtime.outside(slot, () => {
+      // A fork of the runtime's MemoMap: a routes layer that provides an app
+      // layer again reuses the one the runtime built, while the router and
+      // whatever else this mount builds stay its own.
+      const own = instrument(routes as Layer.Layer<never, unknown, HttpRouter.HttpRouter>, Layer.forkMemoMapUnsafe(runtime.memoMap))
       // The App.api signature limits RA to app services plus what these layers provide.
       // provideMerge, not provide: the server's own fibers must see the app's
       // tracer and logger, or the request span and access log go elsewhere.
-      const app = (routes as Layer.Layer<never, unknown, HttpRouter.HttpRouter>).pipe(
+      const app = own.layer.pipe(
         Layer.provide(HttpServer.layerServices),
         Layer.provideMerge(Layer.succeedContext(context)),
         // The same cap as App.route. A routes layer that provides its own MaxBodySize wins.
         Layer.provideMerge(Layer.succeed(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(DEFAULT_MAX_BODY_SIZE))),
       )
       return HttpRouter.toWebHandler(app, {
-        // A fork of the runtime's MemoMap: a routes layer that provides an app
-        // layer again reuses the one the runtime built, while the router and
-        // whatever else this mount builds stay its own.
-        memoMap: Layer.forkMemoMapUnsafe(runtime.memoMap),
+        memoMap: own.memoMap,
         middleware: (effect) =>
           Effect.withFiber((fiber) => {
             Fiber.runIn(fiber, requests)

@@ -681,6 +681,8 @@ const cacheComponentsScenario = async () => {
   check(scenario, "27", "a GET route that reads nothing is prerendered, with a tracer and without",
     kind("/api/plain") === "○" && kind("/api/traced") === "○" && prerendered.includes("/api/plain") && prerendered.includes("/api/traced"),
     kinds("/api/plain", "/api/traced"))
+  check(scenario, "30", "a page is static though its service runs on the exporting tracer it was built with",
+    kind("/captured") === "○" && server.events().some((e) => e.ev === "span" && e.name === "Repo.title"), kinds("/captured"))
   check(scenario, "27", "a GET route that reads a header is dynamic", kind("/api/header") === "ƒ", kinds("/api/header"))
   check(scenario, "27", "a page whose component awaits Seam.connection is a partial prerender", kind("/live") === "◐", kinds("/live"))
   await server.start()
