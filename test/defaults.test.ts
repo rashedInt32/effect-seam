@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { vi } from "vitest"
 import { Clock, DateTime, Effect, Layer, Tracer } from "effect"
+import { FetchHttpClient, HttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 import * as Runtime from "../src/internal/runtime.ts"
 import { Seam } from "../src/index.ts"
@@ -168,5 +169,40 @@ describe("the tracer seam provides", () => {
     const seen = randomReads()
     await workUnits.run({ type: "request" }, () => inRequest({}, () => page("lazy", Effect.fn("Load")(() => Effect.void)())))
     expect(seen).toEqual([])
+  })
+})
+
+// SPEC D30: Next.js keys its fetch cache on the request headers, minus the W3C
+// trace headers. Effect also sends `b3`, which holds a new span id each time.
+describe("the fetch seam provides", () => {
+  const call = HttpClient.get("http://upstream/", { headers: { "x-own": "kept" } }).pipe(
+    Effect.flatMap((response) => response.text),
+    Effect.provide(FetchHttpClient.layer),
+    Effect.orDie,
+  )
+  const recorded = () => {
+    const calls: Array<{ readonly headers: Headers; readonly init: RequestInit | undefined }> = []
+    const fetch: typeof globalThis.fetch = async (_input, init) => {
+      calls.push({ headers: new Headers(init?.headers), init })
+      return new Response("ok")
+    }
+    return { calls, fetch }
+  }
+
+  it("sends HttpClient's requests without the b3 header", async () => {
+    const { calls, fetch } = recorded()
+    vi.spyOn(globalThis, "fetch").mockImplementation(fetch)
+    expect(await inRequest({}, () => page("fetch", call))).toBe("ok")
+    expect(calls.length).toBe(1)
+    expect(calls[0]?.headers.has("b3")).toBe(false)
+    expect(calls[0]?.headers.get("traceparent")).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/)
+    expect(calls[0]?.headers.get("x-own")).toBe("kept")
+    expect(calls[0]?.init?.signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it("gives way to a fetch in the app layer", async () => {
+    const { calls, fetch } = recorded()
+    await inRequest({}, () => page("own-fetch", call, Layer.succeed(FetchHttpClient.Fetch, fetch)))
+    expect(calls[0]?.headers.has("b3")).toBe(true)
   })
 })

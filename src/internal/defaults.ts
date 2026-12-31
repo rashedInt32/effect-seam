@@ -1,8 +1,9 @@
 /**
  * What seam adds to every app layer, so Effect works in Next.js as it does
- * elsewhere. See SPEC D29.
+ * elsewhere. See SPEC D29 and D30.
  */
 import { Clock, Effect, Layer, Tracer } from "effect"
+import { FetchHttpClient } from "effect/http"
 import { forRequest, unwatched, watched } from "./host.ts"
 
 const live = Clock.Clock.defaultValue()
@@ -56,8 +57,20 @@ const quietTracer = (tracer: Tracer.Tracer): Tracer.Tracer => ({
       : tracer.span(options),
 })
 
+/**
+ * The global fetch, without the `b3` header. Effect's HttpClient sends its span
+ * as `b3` and as `traceparent`. Next.js keys its fetch cache on the headers and
+ * leaves out only the W3C one, so with `b3` no cached answer is ever found.
+ */
+const fetch: typeof globalThis.fetch = (input, init) => {
+  if (init?.headers === undefined) return globalThis.fetch(input, init)
+  const headers = new Headers(init.headers)
+  headers.delete("b3")
+  return globalThis.fetch(input, { ...init, headers })
+}
+
 /** Under the app layer, so a service there wins. */
-const under = Layer.succeed(Clock.Clock, clock)
+const under = Layer.mergeAll(Layer.succeed(Clock.Clock, clock), Layer.succeed(FetchHttpClient.Fetch, fetch))
 
 /** Over the app layer, since it wraps the tracer the layer provides. */
 const over = Layer.effect(Tracer.Tracer, Effect.map(Tracer.Tracer, quietTracer))

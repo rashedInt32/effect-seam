@@ -619,6 +619,14 @@ const prodScenario = async () => {
     check(scenario, "26", "a route's Seam.cacheControl header survives next start",
       cachedRoute.status === 200 && cacheHeader === "public, max-age=60, stale-while-revalidate=86400", `${cachedRoute.status} ${cacheHeader}`)
 
+    // [31] Effect's HttpClient reads Next's fetch cache, as fetch does
+    for (const by of ["fetch", "client"]) for (let i = 0; i < 5; i++) await server.get(`/api/upstream?by=${by}`)
+    const sent = (by) => upstream.requests.filter((request) => request.path === `/${by}`)
+    check(scenario, "31", "five loads through HttpClient make one upstream request, as with fetch",
+      sent("fetch").length === 1 && sent("client").length === 1, `fetch ${sent("fetch").length}, HttpClient ${sent("client").length}`)
+    check(scenario, "31", "HttpClient still sends the upstream a traceparent", /^00-[0-9a-f]{32}-/.test(sent("client")[0]?.headers.traceparent ?? ""),
+      sent("client")[0]?.headers.traceparent)
+
     // [25] SIGTERM: instrumentation.ts calls App.dispose, the layer's finalizer runs, then the process exits.
     // An open event stream must end cleanly first, not be cut by the exit.
     const live = await openSse(server.base + "/api/jobs/stream")
