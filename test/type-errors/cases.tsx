@@ -131,3 +131,11 @@ export const Both = App.api(Layer.merge(routeProvided, mailProvided))
 // An annotation with Seam.ApiProvided hides what each request needs, so it is not checked.
 const annotated: Layer.Layer<never, never, Jobs | Seam.ApiProvided> = Layer.merge(routeProvided, mailProvided)
 export const Annotated = App.api(annotated)
+
+// Seam.headers fits what takes a Headers, as auth SDKs do.
+declare const getSession: (options: { readonly headers: Headers }) => Promise<{ readonly user: string }>
+export const AuthCall = App.page(Effect.gen(function*() {
+  const headers = yield* Seam.headers
+  const session = yield* Effect.promise(() => getSession({ headers }))
+  return <p>{session.user}{new Headers(headers).get("x-who")}</p>
+}))

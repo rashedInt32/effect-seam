@@ -12,6 +12,7 @@ import { cookies as nextCookies, headers as nextHeaders } from "#next/headers"
 import * as NextNavigation from "#next/navigation"
 import { after as nextAfter, connection as nextConnection } from "#next/server"
 import type { Navigation } from "../Nav.ts"
+import type { ReadonlyHeaders } from "../Request.ts"
 import { type CacheCall, type TestRequest, testNavigation, testRequests } from "./testStore.ts"
 
 type Jar = Awaited<ReturnType<typeof nextCookies>>
@@ -24,7 +25,7 @@ export type DeleteCookieOptions = Omit<Extract<Parameters<Jar["delete"]>, [objec
 
 /** Every call seam makes to Next.js. */
 export interface Host {
-  readonly headers: () => Promise<Omit<Headers, "append" | "delete" | "set">>
+  readonly headers: () => Promise<ReadonlyHeaders>
   readonly cookies: () => Promise<ReadonlyArray<{ readonly name: string; readonly value: string }>>
   readonly setCookie: (name: string, value: string, options?: SetCookieOptions) => Promise<void>
   readonly deleteCookie: (name: string, options?: DeleteCookieOptions) => Promise<void>

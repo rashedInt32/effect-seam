@@ -15,11 +15,19 @@ import { host } from "./internal/host.ts"
 import type { Snapshot } from "./internal/snapshot.ts"
 
 /**
- * Read-only request headers.
+ * The request's headers. The type is a `Headers`, as Next's own is, so it fits
+ * what takes one, such as an auth SDK. Next.js throws if you write to them.
  *
  * @since 0.1.0
  */
-export type ReadonlyHeaders = Omit<Headers, "append" | "delete" | "set">
+export type ReadonlyHeaders = Headers & {
+  /** @deprecated Request headers are read-only, so this throws. */
+  append(...args: ReadonlyArray<unknown>): void
+  /** @deprecated Request headers are read-only, so this throws. */
+  delete(...args: ReadonlyArray<unknown>): void
+  /** @deprecated Request headers are read-only, so this throws. */
+  set(...args: ReadonlyArray<unknown>): void
+}
 
 /**
  * One request cookie.
