@@ -3,7 +3,12 @@ import { Context, Effect, Layer, Tracer } from "effect"
 import { log } from "./log"
 
 // Seam.prerenderClock keeps Effect's spans and logs off Date.now().
-export const App = Seam.make(Seam.prerenderClock, { key: "cc" })
+// errorResponse and a reporter are set, and a GET that reads nothing still prerenders.
+const Reporter = Layer.succeed(Seam.ErrorReporter, { report: ({ route }) => Effect.sync(() => log({ ev: "cc-report", route })) })
+export const App = Seam.make(Layer.mergeAll(Seam.prerenderClock, Reporter), {
+  key: "cc",
+  errorResponse: ({ reason, status }) => Response.json({ error: reason }, { status }),
+})
 
 // The same, with a tracer backend installed, so seam opens a span per entry.
 const Spans = Layer.succeed(Tracer.Tracer, Tracer.make({ span: (options) => new Tracer.NativeSpan(options) }))

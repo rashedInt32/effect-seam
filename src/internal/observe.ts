@@ -2,9 +2,10 @@
  * Spans, log annotations and failure reporting for each entry point. See
  * SPEC D14.
  */
-import { Cause, Effect, ErrorReporter as Core, Exit, References, Tracer } from "effect"
+import { Cause, Effect, ErrorReporter as Core, Exit, Option, References, Tracer } from "effect"
 import { type Entry, ErrorReporter } from "../ErrorReporter.ts"
 import { isBuiltIn } from "./defaults.ts"
+import { type Origin, originOf, RequestContext } from "../Request.ts"
 import { hintMissingService, isControlFlow } from "./exit.ts"
 
 /** W3C trace context, version 00: lowercase hex, fixed lengths. */
@@ -98,8 +99,12 @@ const callReporter = (run: Effect.Effect<void>): Effect.Effect<void> =>
 const reportToEffect = (cause: Cause.Cause<unknown>): Effect.Effect<void> =>
   Effect.ignoreCause(Core.report(Cause.fromReasons(cause.reasons.filter((reason) => !isQuietReason(reason)))))
 
-/** Logs a failure when `log` is set, then hands it to both kinds of reporter. Never fails. See SPEC D33. */
-export const report = (entry: Entry, cause: Cause.Cause<unknown>, log: boolean): Effect.Effect<void> =>
+/**
+ * Logs a failure when `log` is set, then hands it to both kinds of reporter.
+ * Never fails. See SPEC D33. A route's request is on its `RequestContext`,
+ * which what it streams and its `after` work keep. `App.api` passes its own.
+ */
+export const report = (entry: Entry, cause: Cause.Cause<unknown>, log: boolean, origin?: Origin): Effect.Effect<void> =>
   Effect.gen(function*() {
     // stderr for the default logger, as console.error was, since hosts grade stderr as errors.
     const what = entry === "background" ? "a background fiber" : entry
@@ -107,7 +112,11 @@ export const report = (entry: Entry, cause: Cause.Cause<unknown>, log: boolean):
     // Effect's HTTP server has already told Effect's reporters what App.api answered.
     if (entry !== "api") yield* reportToEffect(cause)
     const reporter = yield* ErrorReporter
-    yield* callReporter(Effect.suspend(() => reporter.report({ entry, cause })))
+    const context = yield* Effect.serviceOption(RequestContext)
+    const from = origin ?? (Option.isSome(context) ? originOf(context.value) : undefined)
+    yield* callReporter(Effect.suspend(() =>
+      reporter.report(from === undefined ? { entry, cause } : { entry, cause, request: from.request, route: from.route() })
+    ))
   })
 
 /** True when a tracer backend is installed, so spans have a reader. */

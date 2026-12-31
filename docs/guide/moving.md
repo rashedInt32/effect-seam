@@ -9,12 +9,18 @@ You can move one file at a time. A seam page and a plain page run side by side, 
 3. Move pages behind a sign-in next, with [a guard](./guards).
 4. Leave a page that only translates and renders as it is. seam adds nothing there.
 
+## Keep your API's errors
+
+Clients of an existing API read its errors in one shape. Say that shape once, with [`errorResponse`](./routes#one-error-format-for-the-whole-api) on `Seam.make`, and every failed route uses it: a guard's 401, a typed error, bad input and a crash. In the app I moved, this one option replaced the error code of 43 handlers.
+
+A handler that caught its own crash and answered 500 often only logged it. With `errorResponse` seam logs that 500 and sends it to [`Seam.ErrorReporter`](./observability#send-failures-to-an-error-tracker) too, so expect your tracker to hear of a few more.
+
 ## What behaves differently
 
 - **Page params arrive decoded.** Next.js passes a page `%C3%A9t%C3%A9`, and seam passes `été`. If your page looked the encoded text up, it now finds what it missed. `generateMetadata` got decoded params already.
 - **A repeated query key can be a 404.** `?q=a&q=b` is a list, and `Schema.String` refuses a list. Declare `Schema.Array(Schema.String)`, which takes one value or many, where a key may repeat.
 - **An action returns a result, not the value.** A caller that read `const job = await createJob(input)` reads `result.value` after it checks `result._tag`. Bad input is a `Failure` where it may have thrown before. See [Calling an action](./actions#call-it-three-ways).
-- **`body` decodes before your handler runs.** It answers a mismatch with seam's own 400, and JSON without a content type with a 415. To keep your API's old answers, leave `body` out, read `request.json()` in the handler, and decode with `Schema.decodeUnknownEffect`.
+- **`body` decodes before your handler runs.** It refuses JSON without a content type with a 415, since another site can send that. If your clients leave the content type out, leave `body` out, read `request.json()` in the handler, and decode with `Schema.decodeUnknownEffect`.
 
 ## Queries behind unstable_cache
 

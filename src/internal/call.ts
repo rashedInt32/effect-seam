@@ -6,7 +6,7 @@ import { Context, Effect, type Exit } from "effect"
 import { scheduleAfter } from "../After.ts"
 import type { Handler } from "../App.ts"
 import { ActionResponse, CacheWriter, liveActionResponse, liveCacheWriter } from "../Cache.ts"
-import { CookieWriter, liveCookieWriter, liveRequestContext, RequestContext } from "../Request.ts"
+import { CookieWriter, liveCookieWriter, liveRequestContext, type Origin, RequestContext } from "../Request.ts"
 import * as Runtime from "./runtime.ts"
 import type { Snapshot } from "./snapshot.ts"
 
@@ -25,19 +25,19 @@ type Scope = "render" | "route" | "action"
  * `provideService` is its own update, about 0.4 µs per request, and merging a
  * prebuilt context costs more than adding to the fiber's.
  * `Seam.after` needs the slot, so they are built once the slot is known.
- * `gone` says whether the client has left.
+ * `origin` is the request of a route.
  */
 export const withRequestServices = <A, E, R>(
   effect: Effect.Effect<A, E, R>,
   scope: Scope,
   snap: Snapshot,
   slot: Runtime.Slot,
-  gone?: () => boolean,
+  origin?: Origin,
 ): Effect.Effect<A, E, unknown> =>
   Effect.updateContext(effect as Effect.Effect<A, E, unknown>, (context: Context.Context<unknown>): Context.Context<unknown> => {
-    let services = Context.add(context, RequestContext, liveRequestContext(snap, scheduleAfter(snap, slot)))
+    let services = Context.add(context, RequestContext, liveRequestContext(snap, scheduleAfter(snap, slot), origin))
     if (scope === "render") return services
-    services = Context.add(Context.add(services, CookieWriter, liveCookieWriter(snap, gone)), CacheWriter, liveCacheWriter(snap))
+    services = Context.add(Context.add(services, CookieWriter, liveCookieWriter(snap, origin)), CacheWriter, liveCacheWriter(snap))
     return scope === "action" ? Context.add(services, ActionResponse, liveActionResponse(snap)) : services
   })
 

@@ -12,7 +12,13 @@ export interface WorkUnit {
 
 const nextVersion = (createRequire(import.meta.url)("next/package.json") as { readonly version: string }).version
 const key = Symbol.for(`@next/work-unit-async-storage@${nextVersion}`)
+const routeKey = Symbol.for(`@next/work-async-storage@${nextVersion}`)
 
 export const registeredByNext = Object.getOwnPropertySymbols(globalThis).includes(key)
 export const workUnits = new AsyncLocalStorage<WorkUnit>()
 ;(globalThis as Record<symbol, unknown>)[key] = workUnits
+
+/** The store that knows which route Next.js is serving, such as `/jobs/[id]`. */
+export const routeRegisteredByNext = Object.getOwnPropertySymbols(globalThis).includes(routeKey)
+export const servedRoutes = new AsyncLocalStorage<{ readonly route: string }>()
+;(globalThis as Record<symbol, unknown>)[routeKey] = servedRoutes

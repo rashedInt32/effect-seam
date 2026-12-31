@@ -42,7 +42,7 @@ A failure can have several parts, such as a redirect plus a cleanup step that di
 Everything else is a failure nobody handled. seam then does two things:
 
 1. **Routes log it.** A route answers 500 itself, so Next.js never sees the error. seam logs it through your app's logger at error level, with the full cause. The default logger writes it to stderr.
-2. **Every entry point reports it.** seam calls `Seam.ErrorReporter` inside the request's span, before it answers. The report's `entry` names where it came from: `"page"`, `"layout"`, `"component"`, `"action"`, `"route"`, `"api"`, `"fn"`, `"run"`, `"after"` or `"background"`. The last is [a worker that died](./runtime#when-a-worker-dies).
+2. **Every entry point reports it.** seam calls `Seam.ErrorReporter` inside the request's span, before it answers. The report's `entry` names where it came from: `"page"`, `"layout"`, `"component"`, `"action"`, `"route"`, `"api"`, `"fn"`, `"run"`, `"after"` or `"background"`. The last is [a worker that died](./runtime#when-a-worker-dies). For a route and `App.api` the report also holds the `request` and its `route`, such as `/api/jobs/[id]`. What a route streams and its `Seam.after` work carry them too.
 
 Pages, layouts and actions still throw to Next.js, which logs the error and shows your error boundary.
 
@@ -51,6 +51,7 @@ Pages, layouts and actions still throw to Next.js, which logs the error and show
 <<< @/snippets/observability/reporter.ts
 
 - **It skips pages, layouts and actions on purpose.** Those throw to Next.js, which tells `onRequestError` in `instrumentation.ts`. Sentry's Next.js setup listens there, so sending them here too counts each one twice. If nothing of yours listens there, send every entry.
+- **Pass Sentry the request and route,** or each id becomes a route of its own there. Its `captureRequestError` takes both, as Next.js passes them: `Sentry.captureRequestError(error, { path, method, headers }, { routerKind: "App Router", routePath: route, routeType: "route" })`.
 - The default reporter does nothing.
 - A reporter that fails or dies is ignored. It never changes the response.
 - seam waits for `report` before it answers, for at most 5 seconds. If your tracker is slow, fork inside it with `Effect.forkDetach`.

@@ -24,6 +24,19 @@ export type Entry = "page" | "layout" | "component" | "action" | "route" | "api"
 export interface ErrorReport {
   readonly entry: Entry
   readonly cause: Cause.Cause<unknown>
+  /**
+   * The request that failed, for a route, what it streams, its `Seam.after`
+   * work, and `App.api`.
+   *
+   * @since 0.6.0
+   */
+  readonly request?: Request | undefined
+  /**
+   * The Next.js pattern of that route, such as `/api/jobs/[id]`.
+   *
+   * @since 0.6.0
+   */
+  readonly route?: string | undefined
 }
 
 /**

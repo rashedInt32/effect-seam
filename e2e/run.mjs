@@ -658,6 +658,27 @@ const prodScenario = async () => {
     check(scenario, "37", "an upload that breaks off while the handler reads it is not logged as a fault",
       uploads("broken") === 1 && faults() === faultsBefore, `broken ${uploads("broken")}, faults ${faults() - faultsBefore}`)
 
+    // [38] One errorResponse on the app answers every kind of failure, and the reporter still hears the defect alone
+    const post = (body) => ({ method: "POST", headers: { "content-type": "application/json" }, body })
+    const failures = await Promise.all([
+      ["/typed"], ["/defect"], ["/nope"], ["/typed", { method: "PUT" }], ["/typed", post("{}")], ["/typed", post(JSON.stringify("x".repeat(60)))],
+    ].map(async ([path, init]) => {
+      const response = await nativeFetch(server.base + "/api/errors" + path, init)
+      return `${response.status} ${(await response.json()).error}`
+    }))
+    check(scenario, "38", "errorResponse answers a typed error, a defect, a bad param, a guard, bad input and a big body",
+      failures.join() === "404 No such thing,500 defect,404 notFound,401 unauthorized,400 invalidInput,413 tooLarge", failures.join())
+    const moved = await nativeFetch(server.base + "/api/errors/redirect", { redirect: "manual" })
+    check(scenario, "38", "errorResponse leaves a redirect alone", moved.status === 307 && moved.headers.get("location") === "/login",
+      `${moved.status} ${moved.headers.get("location")}`)
+    const told = server.events().filter((e) => e.ev === "error-report").map((e) => `${e.entry} ${e.route} ${e.path}`)
+    const died = server.serverOutput().split("errors route died").length > 1
+    check(scenario, "41", "the defect alone is logged and reported, with its request and route pattern",
+      died && told.join() === "route /api/errors/[kind] /api/errors/defect", told.join() || "none")
+    await nativeFetch(server.base + "/api/orgs/settings/settings")
+    const org = server.events().filter((e) => e.ev === "error-report").at(-1)
+    check(scenario, "41", "the pattern is Next's own, where the path would mislead", org?.route === "/api/orgs/[org]/settings", org?.route)
+
     // [33] A layer's worker that dies is logged and reported, while requests go on
     const beforeDeath = await server.get("/api/worker")
     const reportsOf = () => server.events().filter((e) => e.ev === "worker-report").map((e) => e.entry)

@@ -29,6 +29,15 @@ describe("App.fn with options", () => {
 
   it("takes plain params, as Next.js passes generateStaticParams the parent's", async () => {
     const App = Seam.make(Layer.empty)
+    const plain = App.fn(Effect.succeed({ title: "Jobs" }))
+    expectTypeOf(plain).toEqualTypeOf<() => Promise<{ title: string }>>()
+    expect(await plain()).toEqual({ title: "Jobs" })
+    // A generic handler with options keeps its type parameter, as before 0.6.
+    const first = App.fn({ params: Schema.Struct({ id: Schema.Int }) }, <T>(_props: unknown, items: ReadonlyArray<T>) => Effect.succeed(items[0]))
+    expectTypeOf(await first({ params: { id: "1" } }, [1])).toEqualTypeOf<number | undefined>()
+    // A handler typed any keeps its arguments, as before 0.6.
+    const loose = App.fn(((a: number, b: number) => Effect.succeed(a + b)) as any)
+    expect(await loose(1, 2)).toBe(3)
     const generateStaticParams = App.fn(
       { params: Schema.Struct({ category: Schema.String }) },
       ({ params }) => Effect.succeed([{ id: `${params.category}-1` }]),

@@ -20,7 +20,8 @@ export interface SseOptions {
   /**
    * How often to send a comment frame, so a proxy does not drop a quiet
    * connection at its idle timeout. An Effect duration. Default
-   * `"15 seconds"`. `false` sends none.
+   * `"15 seconds"`. `false` sends no comment at all, since 0.6.0. The browser
+   * then sees the connection open only with the first event.
    *
    * @since 0.3.0
    */
@@ -86,10 +87,9 @@ export const sse: {
     const beats = interval === undefined
       ? undefined
       : Stream.tick(interval).pipe(Stream.drop(1), Stream.map(() => KEEP_ALIVE))
-    return Stream.concat(
-      Stream.make(OPENED),
-      beats === undefined ? data : Stream.merge(data, beats, { haltStrategy: "left" }),
-    )
+    return beats === undefined
+      ? data
+      : Stream.concat(Stream.make(OPENED), Stream.merge(data, beats, { haltStrategy: "left" }))
   }
   const toBody = (framed: Stream.Stream<string, unknown, unknown>) =>
     Stream.toReadableStreamEffect(Stream.encodeText(Stream.catchCause(

@@ -136,21 +136,34 @@ interface WorkUnit {
   readonly stagedRendering?: unknown
 }
 
-/** Next.js's work-unit store, once found. */
-let workUnits: Pick<AsyncLocalStorage<WorkUnit>, "getStore" | "exit"> | undefined
+type NextStore<A> = Pick<AsyncLocalStorage<A>, "getStore" | "exit">
 
 /**
- * What Next.js is rendering now, from the store it keeps on `globalThis` under
- * `Symbol.for("@next/work-unit-async-storage@<version>")`. Next.js has no
- * public signal for this. If a release moves the store, this is `undefined`.
+ * A store Next.js keeps on `globalThis` under `Symbol.for("@next/<name>@<version>")`.
+ * Next.js has no public way to read it. If a release moves it, this is `undefined`.
  */
-const workUnit = (): WorkUnit | undefined => {
-  if (workUnits === undefined) {
-    const g = globalThis as Record<symbol, unknown>
-    const key = Object.getOwnPropertySymbols(g).find((s) => s.description?.startsWith("@next/work-unit-async-storage@"))
-    workUnits = key === undefined ? undefined : g[key] as typeof workUnits
-  }
-  return workUnits?.getStore()
+const findStore = <A>(name: string): NextStore<A> | undefined => {
+  const g = globalThis as Record<symbol, unknown>
+  const key = Object.getOwnPropertySymbols(g).find((s) => s.description?.startsWith(`@next/${name}@`))
+  return key === undefined ? undefined : g[key] as NextStore<A>
+}
+
+/** Next.js's work-unit store, once found. */
+let workUnits: NextStore<WorkUnit> | undefined
+
+/** What Next.js is rendering now. */
+const workUnit = (): WorkUnit | undefined => (workUnits ??= findStore("work-unit-async-storage"))?.getStore()
+
+let works: NextStore<{ readonly route?: unknown }> | undefined
+
+/**
+ * The pattern of the route Next.js is serving, such as `/jobs/[id]`, which it
+ * does not pass to the handler. `undefined` when its store can't be read. Then
+ * the path and the params give a best guess. See SPEC D37.
+ */
+export const servedRoute = (): string | undefined => {
+  const route = (works ??= findStore("work-async-storage"))?.getStore()?.route
+  return typeof route === "string" ? route : undefined
 }
 
 const isPrerender = (unit: WorkUnit | undefined): boolean =>

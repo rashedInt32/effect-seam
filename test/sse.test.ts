@@ -217,8 +217,8 @@ describe("Seam.sse keep-alive", () => {
     expect(performance.now() - started).toBeGreaterThan(40)
   })
 
-  it("sends none with keepAlive false", async () => {
-    expect(await read(await serveWith(Stream.never, { keepAlive: false }), 60)).toBe(": connected\n\n")
+  it("sends no comment at all with keepAlive false (SPEC D38)", async () => {
+    expect(await read(await serveWith(Stream.never, { keepAlive: false }), 60)).toBe("")
   })
 
   it("defaults to 15 seconds, so a short stream has none", async () => {

@@ -16,12 +16,14 @@
  * never re-evaluates a module, so it skips this.
  */
 import { ByteSize, Cause, Effect, Exit, Fiber, Layer, Scope } from "effect"
-import { HttpIncomingMessage, HttpRouter, HttpServer, HttpServerResponse } from "effect/http"
+import { HttpIncomingMessage, HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http"
+import type { Origin } from "../Request.ts"
 import { DEFAULT_MAX_BODY_SIZE } from "./body.ts"
 import { decodeSegment } from "./decode.ts"
 import { type Drain, makeDrain } from "./drain.ts"
 import { hintMissingService } from "./exit.ts"
 import { holdForBody } from "./heldBody.ts"
+import { servedRoute } from "./host.ts"
 import { instrument } from "./instrument.ts"
 import { isQuiet, report } from "./observe.ts"
 import { type Method, type NextRouteContext, noRequest, type RouteExport } from "./exports.ts"
@@ -106,7 +108,7 @@ const claim = (slot: Runtime.Slot, runtime: Runtime.AnyRuntime, mount: Mount, ro
  * interrupt. None of those is a fault. A 500 is logged at Error, as a route's
  * is, and reported.
  */
-const reportFault = (cause: Cause.Cause<unknown>, key: string): Effect.Effect<void> => {
+const reportFault = (cause: Cause.Cause<unknown>, key: string, origin: Origin | undefined): Effect.Effect<void> => {
   let status = 500
   const reasons = cause.reasons.filter((reason) => {
     if (!Cause.isDieReason(reason) || !HttpServerResponse.isHttpServerResponse(reason.defect)) return true
@@ -116,7 +118,7 @@ const reportFault = (cause: Cause.Cause<unknown>, key: string): Effect.Effect<vo
   const fault = Cause.fromReasons(reasons)
   if (status < 500 || reasons.length === 0 || isQuiet(fault)) return Effect.void
   hintMissingService(fault, key)
-  return report("api", fault, true)
+  return report("api", fault, true, origin)
 }
 
 export const mountApi = <E, RA>(
@@ -124,6 +126,14 @@ export const mountApi = <E, RA>(
   routes: Layer.Layer<never, E, RA>,
 ): Record<Method, RouteExport> => {
   const mount: Mount = { created: performance.now() }
+  /** What Next.js knew of each request, for the route in an error report. */
+  const served = new WeakMap<object, { readonly route: string | undefined; readonly params: Promise<unknown> | undefined }>()
+  const originOf = Effect.gen(function*() {
+    const request = (yield* HttpServerRequest.HttpServerRequest).source as Request
+    const from = served.get(request)
+    const params = yield* Effect.promise(async () => await from?.params).pipe(Effect.catchCause(() => Effect.succeed(undefined)))
+    return { request, route: () => from?.route ?? routeKey(new URL(request.url).pathname, params) } satisfies Origin
+  })
 
   const build = (slot: Runtime.Slot, runtime: Runtime.AnyRuntime): Mounted => {
     // The requests in flight. They are not fibers of the app runtime, so its
@@ -152,7 +162,7 @@ export const mountApi = <E, RA>(
         middleware: (effect) =>
           Effect.withFiber((fiber) => {
             Fiber.runIn(fiber, requests)
-            return Effect.onError(effect, (cause) => reportFault(cause, key))
+            return Effect.onError(effect, (cause) => Effect.flatMap(originOf, (origin) => reportFault(cause, key, origin)))
           }),
       })
     }))
@@ -180,30 +190,44 @@ export const mountApi = <E, RA>(
   }
 
   const serve = (request: Request, context: NextRouteContext | undefined): Promise<Response> =>
-    Runtime.withSlot(key, async (slot, runtime) => {
-      const mounted = Runtime.derive(slot, runtime, mount, () => build(slot, runtime))
-      // Production never replaces a mount, so only the slot holds the body, for App.dispose.
-      if (Runtime.currentMode() === "production") {
-        return holdForBody(slot, await (await mounted.web)(request), request)
-      }
-
-      // Held before the first await, or a newer mount could dispose this one meanwhile.
-      const release = mounted.drain.hold()
-      let response: Response
-      try {
-        // Plain JS callers may leave the context out.
-        claim(slot, runtime, mount, routeKey(new URL(request.url).pathname, await context?.params))
-        response = await (await mounted.web)(request)
-      } catch (error) {
-        release()
+    Runtime.withSlot(key, (slot, runtime) =>
+      answer(slot, runtime, request, context).catch((error: unknown) => {
+        // App.dispose's timeout cut it off while a layer still built, as it does an App.route.
+        if (Runtime.ending(slot).aborted) return Runtime.serviceUnavailable()
         throw error
-      }
-      return holdForBody(slot, response, request, release)
-    })
+      }))
+
+  const answer = async (
+    slot: Runtime.Slot,
+    runtime: Runtime.AnyRuntime,
+    request: Request,
+    context: NextRouteContext | undefined,
+  ): Promise<Response> => {
+    const mounted = Runtime.derive(slot, runtime, mount, () => build(slot, runtime))
+    // Production never replaces a mount, so only the slot holds the body, for App.dispose.
+    if (Runtime.currentMode() === "production") {
+      return holdForBody(slot, await (await mounted.web)(request), request)
+    }
+
+    // Held before the first await, or a newer mount could dispose this one meanwhile.
+    const release = mounted.drain.hold()
+    let response: Response
+    try {
+      // Plain JS callers may leave the context out.
+      claim(slot, runtime, mount, routeKey(new URL(request.url).pathname, await context?.params))
+      response = await (await mounted.web)(request)
+    } catch (error) {
+      release()
+      throw error
+    }
+    return holdForBody(slot, response, request, release)
+  }
 
   // After App.dispose the mount answers 503, as an App.route does.
-  const handle = (request: Request = noRequest(), context?: NextRouteContext): Promise<Response> =>
-    serve(request, context).catch(Runtime.unavailable)
+  const handle = (request: Request = noRequest(), context?: NextRouteContext): Promise<Response> => {
+    served.set(request, { route: servedRoute(), params: context?.params })
+    return serve(request, context).catch(Runtime.unavailable)
+  }
 
   return Object.fromEntries(METHODS.map((method) => [method, handle])) as Record<Method, RouteExport>
 }

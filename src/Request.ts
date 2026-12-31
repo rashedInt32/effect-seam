@@ -169,7 +169,18 @@ export const deleteCookie = (name: string, options?: DeleteCookieOptions): Effec
 // A property on the service, not a WeakMap entry: a WeakMap set costs about 0.4 µs per request.
 const SNAPSHOT = Symbol.for("effect-seam/snapshot")
 
-type WithSnapshot = RequestContext["Service"] & { readonly [SNAPSHOT]?: Snapshot }
+const ORIGIN = Symbol.for("effect-seam/origin")
+
+/** The request a route answers, and its Next.js pattern, such as `/jobs/[id]`. For error reports. See SPEC D37. */
+export interface Origin {
+  readonly request: Request
+  readonly route: () => string
+}
+
+type WithSnapshot = RequestContext["Service"] & { readonly [SNAPSHOT]?: Snapshot; readonly [ORIGIN]?: Origin | undefined }
+
+/** The route request behind this RequestContext, also from a stream or `after` work the route started. */
+export const originOf = (request: RequestContext["Service"]): Origin | undefined => (request as WithSnapshot)[ORIGIN]
 
 /** The async context of the seam call that built this RequestContext, for `Seam.cached`. */
 export const snapshotOf = (request: RequestContext["Service"]): Snapshot | undefined => (request as WithSnapshot)[SNAPSHOT]
@@ -181,9 +192,11 @@ export const snapshotOf = (request: RequestContext["Service"]): Snapshot | undef
 export const liveRequestContext = (
   snap: Snapshot,
   after: (task: (signal?: AbortSignal) => Promise<void>) => Effect.Effect<void>,
+  origin?: Origin,
 ): RequestContext["Service"] =>
   RequestContext.of({
     [SNAPSHOT]: snap,
+    [ORIGIN]: origin,
     headers: Effect.promise(() => snap(() => host().headers())),
     cookies: Effect.promise(() => snap(() => host().cookies())),
     connection: Effect.promise(() => snap(() => host().connection())),
@@ -195,11 +208,11 @@ export const liveRequestContext = (
  * Once the client has left and `after` work waits, Next.js refuses a cookie.
  * Nobody would get it, so it must not stop a route between two writes. See SPEC D35.
  */
-export const liveCookieWriter = (snap: Snapshot, gone?: () => boolean): CookieWriter["Service"] => {
+export const liveCookieWriter = (snap: Snapshot, origin?: Origin): CookieWriter["Service"] => {
   const write = (f: () => Promise<void>) =>
     Effect.promise(() =>
       snap(f).catch((error) => {
-        if (gone?.() !== true) throw error
+        if (origin?.request.signal.aborted !== true) throw error
       })
     )
   return CookieWriter.of({

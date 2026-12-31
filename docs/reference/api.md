@@ -22,6 +22,7 @@ Creates the app from a fully provided layer, `Layer<R, E, never>`. Returns `App`
 | Option | Default | Use |
 | --- | --- | --- |
 | `key` | `"app"` | Only when one process runs more than one seam app |
+| `errorResponse` | seam's own answers | `(error: Seam.RouteError) => Response \| undefined`, for every route that fails. See [One error format](../guide/routes#one-error-format-for-the-whole-api) |
 
 ### Reading the request
 
@@ -74,7 +75,7 @@ Actions provide both services. Routes provide `CacheWriter` only. Pages provide 
 | --- | --- |
 | `Seam.sse(events, schema, options?)` | `Effect<Response, E, R>` |
 
-`events` is a `Stream`, or an `Effect` that subscribes and returns one, such as `jobs.subscribe` with `Scope` in its requirements. `E` is that Effect's error, and `never` for a plain `Stream`. Each value goes out as one JSON `data:` frame. `options.headers` adds response headers. `options.keepAlive` is how often a comment frame keeps a quiet connection open: an Effect duration, `"15 seconds"` by default, or `false` for none. Decode the frames with `Sse` from `effect-seam/client`.
+`events` is a `Stream`, or an `Effect` that subscribes and returns one, such as `jobs.subscribe` with `Scope` in its requirements. `E` is that Effect's error, and `never` for a plain `Stream`. Each value goes out as one JSON `data:` frame. `options.headers` adds response headers. `options.keepAlive` is how often a comment frame keeps a quiet connection open: an Effect duration, `"15 seconds"` by default, or `false` for no comment at all. Decode the frames with `Sse` from `effect-seam/client`.
 
 ### Caching headers
 
@@ -98,7 +99,7 @@ It works in every entry point. The task runs once the response is sent. Its fail
 - `Seam.CookieWriter` writes response cookies.
 - `Seam.CacheWriter` invalidates cached data. Actions and routes provide it.
 - `Seam.ActionResponse` shapes an action's response, for `updateTag` and `refresh`. Only actions provide it.
-- `Seam.ErrorReporter` receives each failure nobody handled, as `{ entry, cause }`. Provide it in the app layer. The default does nothing. Effect's own `ErrorReporter` hears them too.
+- `Seam.ErrorReporter` receives each failure nobody handled, as `{ entry, cause }`, plus `request` and `route` for a route and `App.api`. Provide it in the app layer. The default does nothing. Effect's own `ErrorReporter` hears them too.
 
 Name them in a service method's requirements when that method needs the request.
 
@@ -118,7 +119,7 @@ A `Layer<RequestContext | CookieWriter | CacheWriter | ActionResponse>` built fr
 | `App.route(options?, handler)` | a `GET`, `POST`... export | `R`, `RequestContext`, `CookieWriter`, `CacheWriter` |
 | `App.api(routesLayer)` | `{ GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS }` | `R` |
 | `App.component(handler)` | an async server component | `R`, `RequestContext` |
-| `App.fn(handler)` | an async function with the same arguments | `R`, `RequestContext` |
+| `App.fn(handler)` | an async function with the same arguments. A plain Effect takes none | `R`, `RequestContext` |
 | `App.fn(options, handler)` | the same, with `params` and `searchParams` decoded from the first argument | `R`, `RequestContext` |
 | `App.run(effect)` | `Promise<A>` | `R`, `RequestContext` |
 | `App.ready()` | `Promise<void>`, once the layer is built. Rejects with the layer's error | |
@@ -158,6 +159,7 @@ The action resolves to `ActionResult<A, E>`. Undeclared failures throw.
 | `searchParams` | decodes the query from strings. A failure answers 400 |
 | `body` | decodes a JSON or form body. A failure answers 400, a missing or other content type 415, a form from another site 403. An empty body decodes as `undefined` |
 | `maxBodySize` | caps the body in bytes, default 1 MiB. Over it answers 413. Must be a finite number, zero or more. Needs `body`, else the route throws when defined |
+| `errorResponse` | the `Response` when this route fails, asked before the app's. `undefined` leaves it to that one, then to seam |
 | `onDisconnect` | what a client that leaves does to the handler: `"interrupt"` stops it, `"finish"` lets it end. By default a `GET` and a `HEAD` stop, and every other method finishes |
 
 The handler is an Effect, or `(request, { params, searchParams, body }) => Effect`, and it returns a `Response`. A 400 body is `{ _tag: "InvalidInput", issues }`.

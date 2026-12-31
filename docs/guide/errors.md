@@ -34,6 +34,8 @@ export default { experimental: { authInterrupts: true } }
 
 A route handler that returns something other than a `Response`, or a `Response` whose body was already read, is a defect too: it answers 500, and the logged error says which.
 
+A route's answers are plain text or seam's own JSON. To send them in your API's format, use [`errorResponse`](./routes#one-error-format-for-the-whole-api).
+
 An action's other failures don't compile. List them in `errors`, or hide them with `Effect.orDie`.
 
 In production, Next.js hides the message of anything thrown and shows a digest instead. The full error stays in the server log. Users never see your internals.

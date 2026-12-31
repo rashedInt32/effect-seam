@@ -3,7 +3,7 @@ name: effect-seam
 description: |
   Writing Next.js App Router code as Effect v4 programs with seam (`effect-seam`). Use when code imports `effect-seam`, or when wiring Effect into Next.js pages, layouts, server actions, route handlers or an HttpApi.
 license: MIT
-compatibility: seam 0.5 with Effect 4.2+ (4.x), Next.js 16.5+ (16.x, App Router, Node runtime) and React 19.2+ (19.x).
+compatibility: seam 0.6 with Effect 4.2+ (4.x), Next.js 16.5+ (16.x, App Router, Node runtime) and React 19.2+ (19.x).
 ---
 
 # seam
@@ -72,6 +72,7 @@ A handler is an Effect, or a function from props to an Effect. `Effect.fn("Name"
 - Keep entry points thin: decode, read the request, call a service, return JSX or a `Response`. Business rules live in services.
 - Decode every input where it enters: `params` and `searchParams` options on pages, `input` on actions, `params`, `searchParams` and `body` on routes.
 - Model expected failures as `Schema.TaggedError`. List the ones the browser should see in the action's `errors`, and `Effect.orDie` the rest. An unlisted action error doesn't compile.
+- When an API answers errors in its own shape, set `errorResponse` once on `Seam.make`, not a `catchTag` per route. See ROUTES.md.
 - A type error whose last line starts with `seam:` names the mistake: a service missing from the app layer, a cookie or cache write outside an action or route, or an unlisted action error.
 - Guard signed-in pages, actions and routes with a guarded app from `App.with`, never with a check in a layout. See PAGES.md.
 - Navigate with `yield* Nav.redirect(url)`, `Nav.notFound`, `Nav.forbidden` or `Nav.unauthorized`. They are typed failures that return `never`.
@@ -99,6 +100,6 @@ Read every reference that matches the task before writing code:
 
 Next.js 16 ships its docs in `node_modules/next/dist/docs/`. Read the guide there for file conventions, config and caching.
 
-## Scope of 0.5
+## Scope of 0.6
 
-seam 0.5 targets the App Router on the Node runtime. The Pages Router and the edge runtime are untested. Cache Components (`cacheComponents: true`), which new apps turn on, are tested in production and in dev: see PAGES.md.
+seam 0.6 targets the App Router on the Node runtime. The Pages Router and the edge runtime are untested. Cache Components (`cacheComponents: true`), which new apps turn on, are tested in production and in dev: see PAGES.md.

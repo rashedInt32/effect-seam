@@ -69,7 +69,7 @@ export const holdForBody = (
     reader = response.body.getReader()
   } catch (error) {
     callerRelease?.()
-    throw new Error(USED_BODY, { cause: error })
+    throw new Error(usedBody("the route"), { cause: error })
   }
   const releaseSlot = hold(slot)
   let untrack = () => {}
@@ -135,7 +135,7 @@ export const holdForBody = (
   return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers })
 }
 
-const USED_BODY = "seam: the route returned a Response whose body was already read or locked. A body can be sent once, " +
+const usedBody = (from: string) => `seam: ${from} returned a Response whose body was already read or locked. A body can be sent once, ` +
   "so build the Response inside the Effect on each call, with Effect.sync(() => new Response(...)), not Effect.succeed."
 
 const describe = (value: unknown): string =>
@@ -144,12 +144,13 @@ const describe = (value: unknown): string =>
 /**
  * Why a route's value cannot be sent, or `undefined` when it can: it is not a
  * Response, or its body was already read. Checked inside the route's program,
- * so the failure is logged and reported like any other.
+ * so the failure is logged and reported like any other. `from` names who gave it.
  */
-export const unsendableResponse = (value: unknown): string | undefined => {
+export const unsendableResponse = (value: unknown, from = "the route"): string | undefined => {
   if (typeof value !== "object" || value === null || !("headers" in value) || !("body" in value)) {
-    return `seam: the route returned ${describe(value)}, not a Response. Return one, such as Response.json(value).`
+    return `seam: ${from} returned ${describe(value)}, not a Response. Return one, such as Response.json(value).`
   }
-  const { body, bodyUsed } = value as Response
-  return bodyUsed || body?.locked === true ? USED_BODY : undefined
+  const { body, bodyUsed, status } = value as Response
+  if (status === 0) return `seam: ${from} returned Response.error(), which has no status to send. Return a Response with one.`
+  return bodyUsed || body?.locked === true ? usedBody(from) : undefined
 }

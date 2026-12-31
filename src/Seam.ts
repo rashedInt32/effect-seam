@@ -4,7 +4,7 @@
  * @since 0.1.0
  */
 import type { Layer } from "effect"
-import { type App, makeApp } from "./App.ts"
+import { type App, type ErrorResponse, makeApp } from "./App.ts"
 import * as Runtime from "./internal/runtime.ts"
 
 export type {
@@ -14,6 +14,7 @@ export type {
   Codec,
   DisposeOptions,
   ErrorCodec,
+  ErrorResponse,
   GuardedApp,
   Handler,
   LayoutOptions,
@@ -23,6 +24,7 @@ export type {
   ApiProvided,
   RawParams,
   RouteContext,
+  RouteError,
   RouteOptions,
 } from "./App.ts"
 export { after } from "./After.ts"
@@ -67,6 +69,24 @@ export interface MakeOptions {
    * process runs more than one seam app.
    */
   readonly key?: string | undefined
+  /**
+   * The Response for any `App.route` that fails, so every route answers errors
+   * in your API's own shape. Return `undefined` to leave one to seam. A route's
+   * own `errorResponse` is asked first. It changes what the client sees, never
+   * what is logged and reported: a defect always is, and a typed failure is when
+   * you answer it with 500 or more.
+   *
+   * @example
+   * export const App = Seam.make(AppLive, {
+   *   errorResponse: ({ error, reason, status }) =>
+   *     error instanceof Error && "_tag" in error && error._tag === "JobNotFound"
+   *       ? Response.json({ error: "No such job" }, { status: 404 })
+   *       : Response.json({ error: reason }, { status }),
+   * })
+   *
+   * @since 0.6.0
+   */
+  readonly errorResponse?: ErrorResponse | undefined
 }
 
 /**
@@ -88,5 +108,5 @@ export interface MakeOptions {
 export const make = <R, ER>(layer: Layer.Layer<R, ER, never>, options?: MakeOptions): App<R> => {
   const key = options?.key ?? "app"
   Runtime.install(key, layer)
-  return makeApp<R>(key)
+  return makeApp<R>(key, undefined, options?.errorResponse)
 }

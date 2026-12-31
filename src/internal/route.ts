@@ -4,7 +4,7 @@
  */
 import { Cause, Effect, Exit } from "effect"
 import type * as ActionResult from "../ActionResult.ts"
-import type { RouteContext, RouteOptions } from "../App.ts"
+import type { ErrorResponse, RouteContext, RouteOptions } from "../App.ts"
 import { routeKey } from "./api.ts"
 import * as Body from "./body.ts"
 import { type Guards, split, withRequestServices } from "./call.ts"
@@ -12,8 +12,9 @@ import * as Decode from "./decode.ts"
 import { causeValues, findNavigation, isBrokenUpload, navigationResponse, rethrowNextErrors } from "./exit.ts"
 import { type NextRouteContext, noRequest } from "./exports.ts"
 import { holdForBody, unsendableResponse } from "./heldBody.ts"
-import { prerendering } from "./host.ts"
+import { prerendering, servedRoute } from "./host.ts"
 import { observe, parentFrom } from "./observe.ts"
+import { type Asked, defect, type Failed, makeAsk, routeErrorOf, toldAfter } from "./routeError.ts"
 import * as Runtime from "./runtime.ts"
 import { snapshot } from "./snapshot.ts"
 
@@ -21,41 +22,73 @@ type RouteFn = (request: Request, context: RouteContext<unknown, unknown, unknow
 
 /** A route request whose query or body seam refused before the handler ran. Internal, like InvalidInputFailure. */
 class RouteInputFailure {
-  constructor(readonly response: Response) {}
+  /** `failed` is what `errorResponse` hears of it. Without one, the client has left. */
+  constructor(readonly response: Response, readonly failed?: Failed) {}
 }
 
 const invalidInputResponse = (issues: ReadonlyArray<ActionResult.Issue>): Response =>
   Response.json({ _tag: "InvalidInput", issues }, { status: 400 })
 
+const internalError = (): Response => new Response("Internal Server Error", { status: 500 })
+
 /** What a client that left would get. Nobody reads it. */
 const clientLeft = (): Response => new Response(null, { status: 499 })
 
-const refuse = (failure: Decode.InvalidInputFailure): RouteInputFailure =>
-  new RouteInputFailure(invalidInputResponse(failure.issues))
+const invalidInput = (issues: ReadonlyArray<ActionResult.Issue>): RouteInputFailure =>
+  new RouteInputFailure(invalidInputResponse(issues), { reason: "invalidInput", status: 400, issues, error: undefined })
+
+const refuse = (failure: Decode.InvalidInputFailure): RouteInputFailure => invalidInput(failure.issues)
+
+const refuseBody = (reason: Failed["reason"], status: number, text: string): RouteInputFailure =>
+  new RouteInputFailure(new Response(text, { status }), { reason, status, issues: [], error: undefined })
+
+/** Sends what `errorResponse` gave, unless another request has sent that same Response meanwhile. */
+const sendable = (response: Response): Response => {
+  const unsendable = unsendableResponse(response, "errorResponse")
+  if (unsendable === undefined) return response
+  console.error(new Error(unsendable))
+  return internalError()
+}
+
+interface FailedCall {
+  readonly request: Request
+  readonly slot: Runtime.Slot
+  /** Whether the program ran. When the app layer fails to build, it does not. */
+  readonly ran: boolean
+  /** Whether the client left and that stopped it. */
+  readonly left: boolean
+  /** What `errorResponse` said while the program ran, if it was asked. */
+  readonly asked: Asked | undefined
+  readonly ask: ReturnType<typeof makeAsk>
+}
 
 /**
- * The answer to a route that failed: the navigation's response, Next's
- * control flow rethrown, 499 when the client left and that stopped it, else 500. The program
- * logged its own failure through the app logger. One that never ran, such as
- * when the app layer fails to build, has no app logger, so it goes to stderr.
+ * The answer to a route that failed: what `errorResponse` gave, the navigation's
+ * response, Next's control flow rethrown, 503 when a disposal cut it off, 499
+ * when the client left and that stopped it, else 500. The program logged its own
+ * failure through the app logger. One that never ran has none, so it goes to stderr.
  */
-const failureResponse = (
-  cause: Cause.Cause<unknown>,
-  request: Request,
-  slot: Runtime.Slot,
-  ran: boolean,
-  left: boolean,
-): Response => {
+const failureResponse = (cause: Cause.Cause<unknown>, { request, slot, ran, left, asked, ask }: FailedCall): Response => {
+  const settle = (said: Asked | undefined): Response | undefined => {
+    if (said?._tag === "Answered") return sendable(said.response)
+    if (said?._tag === "Next") rethrowNextErrors(said.thrown)
+    return said?._tag === "Broken" ? internalError() : undefined
+  }
+  const settled = settle(asked)
+  if (settled !== undefined) return settled
   const nav = findNavigation(cause)
   if (nav) return navigationResponse(nav, request)
   rethrowNextErrors(cause)
-  // App.dispose's timeout cut the call off, so it answers like a call that came after.
-  if (Runtime.ending(slot).aborted && !left && Cause.hasInterruptsOnly(cause)) {
+  // App.dispose's timeout cut the call off, also one that still waited for the layer, so it answers like a call that came after.
+  if (Runtime.ending(slot).aborted && !left && (!ran || Cause.hasInterruptsOnly(cause))) {
     return Runtime.serviceUnavailable()
   }
   if (!ran) console.error(Cause.pretty(cause))
   if (left) return clientLeft()
-  return new Response("Internal Server Error", { status: 500 })
+  // Not asked yet: the layer failed to build, or the handler interrupted its own fiber.
+  const late = asked === undefined ? ask?.(defect(Cause.squash(cause)), request) : undefined
+  if (late?._tag === "Broken") console.error(Cause.pretty(late.thrown))
+  return settle(late) ?? internalError()
 }
 
 /**
@@ -68,7 +101,7 @@ const pathOf = (request: Request): string =>
   (request as { readonly nextUrl?: { readonly pathname: string } }).nextUrl?.pathname ?? new URL(request.url).pathname
 
 /** Builds `App.route` for one app key and its guards. The types are in `App.ts`. */
-export const makeRoute = (key: string, guards: Guards) => (
+export const makeRoute = (key: string, guards: Guards, appResponse?: ErrorResponse) => (
   optionsOrHandler: RouteOptions | Effect.Effect<Response, unknown, unknown> | RouteFn,
   maybeHandler?: Effect.Effect<Response, unknown, unknown> | RouteFn,
 ) => {
@@ -76,6 +109,7 @@ export const makeRoute = (key: string, guards: Guards) => (
   const decodeParams = Decode.paramsDecoder(options.params, "params")
   const decodeSearch = options.searchParams === undefined ? undefined : Decode.queryDecoder(options.searchParams)
   const decodeBody = options.body === undefined ? undefined : Decode.inputDecoder(options.body)
+  const ask = makeAsk(options.errorResponse, appResponse)
   const maxBodySize = options.maxBodySize ?? Body.DEFAULT_MAX_BODY_SIZE
   // The handler reads the body itself then, so the cap would protect nothing.
   if (options.maxBodySize !== undefined && options.body === undefined) {
@@ -91,20 +125,20 @@ export const makeRoute = (key: string, guards: Guards) => (
         case "Parsed":
           return Effect.mapError(decodeBody!(read.value), refuse)
         case "TooLarge":
-          return Effect.fail(new RouteInputFailure(new Response("Payload Too Large", { status: 413 })))
+          return Effect.fail(refuseBody("tooLarge", 413, "Payload Too Large"))
         case "Unsupported":
-          return Effect.fail(new RouteInputFailure(new Response("Unsupported Media Type", { status: 415 })))
+          return Effect.fail(refuseBody("unsupportedMediaType", 415, "Unsupported Media Type"))
         case "CrossSite":
-          return Effect.fail(new RouteInputFailure(new Response("Forbidden", { status: 403 })))
+          return Effect.fail(refuseBody("crossSite", 403, "Forbidden"))
         // The client's doing, not a server fault, so it is not reported. The handler has not run, so nothing is half done.
         case "CutShort":
-          return Effect.fail(new RouteInputFailure(
+          return Effect.fail(
             request.signal.aborted
-              ? clientLeft()
-              : invalidInputResponse([{ message: "The request body ended early", path: [] }]),
-          ))
+              ? new RouteInputFailure(clientLeft())
+              : invalidInput([{ message: "The request body ended early", path: [] }]),
+          )
         case "Malformed":
-          return Effect.fail(new RouteInputFailure(invalidInputResponse([{ message: read.message, path: [] }])))
+          return Effect.fail(invalidInput([{ message: read.message, path: [] }]))
       }
     })
   return async (request: Request = noRequest(), context?: NextRouteContext): Promise<Response> => {
@@ -113,11 +147,15 @@ export const makeRoute = (key: string, guards: Guards) => (
       ? request.method === "GET" || request.method === "HEAD"
       : options.onDisconnect === "interrupt"
     const left = () => stops && request.signal.aborted
+    /** Whether something outside the handler may have interrupted it: the client, or a disposal. */
+    const mayInterrupt = () => left() || ending?.aborted === true
     const snap = snapshot()
     const rawParams = await context?.params
     // False when the program never ran, such as when the app layer fails to build.
     let ran = false
     let ending: AbortSignal | undefined
+    let asked: Asked | undefined
+    const origin = { request, route: () => snap(servedRoute) ?? routeKey(pathOf(request), rawParams) }
     const decodeAndHandle = Effect.gen(function*() {
       if (Body.dropped(request)) return clientLeft()
       const params = yield* decodeParams(rawParams ?? {})
@@ -139,14 +177,24 @@ export const makeRoute = (key: string, guards: Guards) => (
     }).pipe(
       Effect.catchCause((cause) => {
         const refused = causeValues(cause).find((value) => value instanceof RouteInputFailure)
-        if (refused !== undefined) return Effect.succeed(refused.response)
         // A handler that read the body itself fails when the client breaks its upload off. That is no server fault.
-        return Body.brokeOff(request) && isBrokenUpload(cause) ? Effect.succeed(clientLeft()) : Effect.failCause(cause)
+        if (refused === undefined && Body.brokeOff(request) && isBrokenUpload(cause)) return Effect.succeed(clientLeft())
+        const failed = refused === undefined ? routeErrorOf(cause, mayInterrupt()) : refused.failed
+        if (ask !== undefined && failed !== undefined && !left()) asked = ask(failed, request)
+        // Bad input is never a fault. Only an errorResponse that failed on it is.
+        if (refused !== undefined) {
+          if (asked === undefined || asked._tag === "Passed") return Effect.succeed(refused.response)
+          return asked._tag === "Answered" ? Effect.succeed(asked.response) : Effect.failCause(asked.thrown)
+        }
+        if (asked === undefined || failed === undefined) return Effect.failCause(cause)
+        const told = toldAfter(cause, failed, asked)
+        // A failure still goes through observe, so it is logged and reported before the answer goes out.
+        return told === undefined && asked._tag === "Answered" ? Effect.succeed(asked.response) : Effect.failCause(told ?? cause)
       }),
       observe("route", { key,
         span: () => {
           const path = pathOf(request)
-          const pattern = routeKey(path, rawParams)
+          const pattern = origin.route()
           return {
             name: `${request.method} ${pattern}`,
             kind: "server",
@@ -157,20 +205,20 @@ export const makeRoute = (key: string, guards: Guards) => (
           }
         },
         annotations: { "seam.entry": "route", "http.request.method": request.method },
-        mayInterrupt: () => left() || ending?.aborted === true,
+        mayInterrupt,
         log: true,
       }),
     )
     const served = Runtime.withSlot(key, async (slot, runtime) => {
       ending = Runtime.ending(slot)
       const exit = await runtime.runPromiseExit(
-        withRequestServices(program, "route", snap, slot, () => request.signal.aborted),
+        withRequestServices(program, "route", snap, slot, origin),
         // The runtime's own disposal still interrupts a write, at the timeout App.dispose was given.
         stops ? { signal: request.signal } : undefined,
       )
       return Exit.isSuccess(exit)
         ? holdForBody(slot, exit.value, request)
-        : failureResponse(exit.cause, request, slot, ran, left())
+        : failureResponse(exit.cause, { request, slot, ran, left: left(), asked, ask })
     })
     // After App.dispose a route answers 503, where a page throws.
     return served.catch(Runtime.unavailable)

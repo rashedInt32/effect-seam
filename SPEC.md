@@ -573,6 +573,45 @@ write that never ends holds its runtime after its client has left. A reload in
 `next dev` then keeps the old runtime, and `App.dispose()` without a timeout
 waits for good. With a timeout it ends.
 
+**D36. `errorResponse` turns a failed route into a Response.** Added in 0.6.0.
+An API answers errors in one shape, and seam's own answers are text, so a real
+app of 78 routes had caught every failure by hand in 100 places. `Seam.make`
+and `App.route` take `errorResponse`. It gets `{ reason, status, issues, error,
+request }` and returns a Response, or `undefined` to pass. The route's own is
+asked first, then the app's, then seam answers as D7 says. A derived app keeps
+its parent's.
+
+- `Nav.unauthorized`, `forbidden` and `notFound` go through it, so a guard can
+  answer in the app's shape and D23 stays as it is. So does what seam refuses
+  (D13), and an app layer that fails to build.
+- Not asked: a redirect, Next's control flow, a client that left, and the 503 of
+  a disposed app, also for a request that still waited for the layer. `App.api`
+  does not use it, since an `HttpApi` declares its errors.
+- It may call Next's `redirect()` or `notFound()`, or read the request while Next
+  prerenders. Those errors go to Next.js, as they do from a handler.
+- It changes what the client sees, never what is heard. A defect is always
+  logged and reported. A typed failure is when its answer is 500 or more, which
+  is the line `App.api` draws. A function that throws, or gives no Response that
+  can be sent, is a defect itself, and the client gets seam's 500.
+
+**D37. An error report says which request failed.** Added in 0.6.0, extends D14.
+`Seam.ErrorReporter` gets `request` and `route`, Next's pattern, for entries
+`route` and `api`. Next does not pass the pattern to a handler, so seam reads it
+from Next's work store on `globalThis`, as D14 reads the work-unit store. If a
+release moves it, seam goes back to matching the params against the path, which
+is wrong for `/[org]/settings` with an org named `settings`, and for optional
+catch-alls. Route spans use the same pattern. The request sits on the call's `RequestContext`, so a stream
+that fails later and `after` work carry it too. seam hands the object on and
+reads nothing from it, so a prerendered GET stays static.
+
+**D38. `Seam.sse` with `keepAlive: false` sends no comment.** Added in 0.6.0,
+changes D18. It still opened with `: connected`, which flushes the headers. Some
+clients of a hand-written stream read every line. Without it the headers go out
+with the first event.
+
+**D39. `App.fn` takes a plain Effect.** Added in 0.6.0, as every other entry
+does.
+
 ## API
 
 Names below are the V1 contract. The Success Criteria define the behavior. V1.1
@@ -866,6 +905,25 @@ V1.3:
     `POST` does not stop the second, also with a cookie between them. The same
     client stops a `GET`. An upload that breaks off while the handler reads it
     is not logged. Tested by e2e.
+
+0.6.0:
+
+38. Under `next start`, one `errorResponse` on the app answers a guard's 401, a
+    typed error, a bad param, bad input, a body over the cap and a defect, each
+    in the app's shape. A redirect is untouched. Tested by e2e.
+39. A defect behind `errorResponse` is logged and reported once. A typed failure
+    answered with 404 is neither, and one answered with 500 or more is both. A
+    test runs ten kinds of failure against nine kinds of `errorResponse`.
+40. A route's own `errorResponse` wins over the app's, and `undefined` falls back
+    to it, then to seam. One that throws, or gives no Response that can be sent,
+    gives seam's 500, logged and reported.
+41. The report of a failed route holds its request and pattern. A GET that reads
+    nothing stays static with a reporter and `errorResponse` set. Tested by e2e.
+42. An app without `errorResponse` gives every answer it gave in 0.5.2, but for
+    one: a route or an `App.api` request that `App.dispose` cuts off while the
+    layer builds answers 503.
+43. `App.fn(effect)` compiles and runs. `Seam.sse` with `keepAlive: false` sends
+    only `data:` frames.
 
 ## Out of Scope (Deferred)
 

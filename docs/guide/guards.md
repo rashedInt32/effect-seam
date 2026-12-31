@@ -22,7 +22,7 @@ Export each signed-in page from `SignedIn` instead of `App`:
 
 <<< @/snippets/guards/account-page.tsx
 
-Actions work the same way. A signed-out visitor goes to `/login`, and the action body never runs. Route handlers use `SignedInApi`, so a caller without a session gets 401:
+Actions work the same way. A signed-out visitor goes to `/login`, and the action body never runs. Route handlers use `SignedInApi`, so a caller without a session gets 401, in [your API's error format](./routes#one-error-format-for-the-whole-api) if you set one:
 
 <<< @/snippets/guards/me-route.ts
 

@@ -168,7 +168,8 @@ The full port is in [`e2e/fixture`](https://github.com/rashedInt32/effect-seam/t
 - **Type errors that name the mistake.** A missing service, a cookie write in a page or an unlisted action error ends in one line that says so, such as `seam: the app layer does not provide`.
 - **Navigation as values.** `yield* Nav.redirect(url)`, `Nav.notFound`, `Nav.forbidden`, `Nav.unauthorized`. Finalizers run before Next.js navigates, and Next's own `redirect()` still works inside `Effect.tryPromise`.
 - **Route failures.** Navigation becomes 307, 308, 404, 403 or 401. Other failures become a 500, logged with the full cause through your app's logger. A client that leaves stops a `GET`. A `POST` and the other writes run to their end, so none stops halfway.
-- **Tracing and error reports.** With a tracer in your layer, each entry point runs in a span, and routes and actions join the caller's `traceparent`. Logs carry `seam.entry`. `Seam.ErrorReporter` gets each failure nobody handled, and so does Effect's own `ErrorReporter`.
+- **One error format.** `Seam.make(AppLive, { errorResponse })` turns every failed route into your API's own `Response`: a guard's 401, a typed error, bad input, a crash. Faults are still logged and reported.
+- **Tracing and error reports.** With a tracer in your layer, each entry point runs in a span, and routes and actions join the caller's `traceparent`. Logs carry `seam.entry`. `Seam.ErrorReporter` gets each failure nobody handled, with the request and route pattern for a route, and so does Effect's own `ErrorReporter`.
 - **Workers that die.** A queue worker you start in the layer with `Effect.forkScoped` is logged and reported when it dies.
 - **New Next.js apps.** `create-next-app` turns Cache Components on. Effect's logs, spans and `HttpClient` work there with no setup, and `DateTime.now` is the time of the request.
 - **HttpApi.** `App.api` serves an Effect `HttpApi` from a catch-all route, on the same services. Client components call it through Effect's `HttpApiClient`, from the same definition.
@@ -210,7 +211,7 @@ ln -s ../../node_modules/effect-seam/skills/effect-seam .claude/skills/effect-se
 
 ## Status
 
-seam 0.5 targets the App Router on the Node runtime. I test it with Next.js 16.5.1, React 19.3.1, Effect 4.2.1 and TypeScript 7.0.2, under Turbopack and webpack, in dev and production. One test app is set up as `create-next-app` does it, and another check follows the Getting started page word for word. The Pages Router and the edge runtime are untested.
+seam 0.6 targets the App Router on the Node runtime. I test it with Next.js 16.5.1, React 19.3.1, Effect 4.2.1 and TypeScript 7.0.2, under Turbopack and webpack, in dev and production. One test app is set up as `create-next-app` does it, and another check follows the Getting started page word for word. The Pages Router and the edge runtime are untested.
 
 In a production build, seam adds about 0.03 ms per request over a hand-wired `runtime.runPromise`.
 

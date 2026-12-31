@@ -36,6 +36,26 @@ export const POST = App.route({ body: NewJob }, (_request, { body }) =>
 - Give every expected failure a deliberate status with `catchTag`. `Response.json(error)` on a `Schema.TaggedError` sends its fields plus `_tag`, for example `{"_tag":"QueueFull","retryAfterMs":1000}`.
 - GET handlers are dynamic by default in Next.js 16.
 
+## One error format for the whole API
+
+`errorResponse` on `Seam.make` turns every failed route into a `Response`, so no route needs its own `catchTag` for the shape:
+
+```ts
+export const App = Seam.make(AppLive, {
+  errorResponse: ({ error, reason, status }) =>
+    Predicate.isTagged(error, "JobNotFound")
+      ? Response.json({ error: "No such job" }, { status: 404 })
+      : Response.json({ error: reason }, { status }),
+})
+```
+
+- `reason` is `unauthorized`, `forbidden`, `notFound`, `invalidInput`, `tooLarge`, `unsupportedMediaType`, `crossSite`, `failure` for a typed error, or `defect`. `status` is what seam would answer. `issues` is filled for `invalidInput`. `error` is what the handler failed or died with. `request` is the request.
+- `undefined` leaves a failure to seam. `App.route({ errorResponse }, handler)` is asked before the app's.
+- `Nav.unauthorized` in a guard goes through it. Redirects, Next's own errors and `App.api` don't.
+- A defect is always logged and reported. A typed error is when it is answered with 500 or more.
+- Never put `error` or its message in the answer without choosing the words: it can hold a query or a path.
+- Build the `Response` in the function. One shared object can be sent only once.
+
 ```ts
 // app/api/jobs/[id]/route.ts
 export const GET = App.route(

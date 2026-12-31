@@ -376,6 +376,15 @@ describe("a route called after App.dispose", () => {
     expect(ran).toBe(false)
   })
 
+  it("answers 503 from App.api when the disposal cuts off the layer build", async () => {
+    const App = Seam.make(Layer.effectDiscard(Effect.never), { key: "cold-api" })
+    const { GET } = App.api(HttpRouter.add("GET", "/*", Effect.succeed(HttpServerResponse.text("ok"))))
+    const waiting = GET(new Request("http://x/api/a"), { params: Promise.resolve({}) })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await App.dispose({ timeout: "10 millis" })
+    expect((await waiting).status).toBe(503)
+  })
+
   it("answers 503 from App.api too", async () => {
     const App = Seam.make(Layer.empty, { key: "closed-api" })
     const { GET } = App.api(HttpRouter.add("GET", "/*", HttpServerResponse.text("ok")))

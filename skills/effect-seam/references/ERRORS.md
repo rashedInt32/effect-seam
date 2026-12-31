@@ -69,7 +69,7 @@ For new code, prefer `Nav.*`: it stays a typed value until seam hands it over.
 - Routes and actions continue the caller's W3C `traceparent`. An invalid header starts a new trace.
 - Log lines inside an entry point carry `seam.entry`. Route logs also carry `http.request.method`.
 - A route failure nobody handled is logged at error level through the app's logger, with its cause, and answers 500.
-- `Seam.ErrorReporter` receives `{ entry, cause }` for every failure nobody handled, from every entry point including `App.api` (entry `"api"`), and for a worker in the layer that died (entry `"background"`). Effect's own `ErrorReporter` hears the same failures, so wire an error tracker to one of the two, not both. Navigation, Next.js control flow, a client that left, declared action errors and bad input are never reported. Provide it in the app layer:
+- `Seam.ErrorReporter` receives `{ entry, cause }`, plus `request` and `route` (the pattern, such as `/api/jobs/[id]`) for a route and `App.api`, for every failure nobody handled, from every entry point including `App.api` (entry `"api"`), and for a worker in the layer that died (entry `"background"`). Effect's own `ErrorReporter` hears the same failures, so wire an error tracker to one of the two, not both. Navigation, Next.js control flow, a client that left, declared action errors and bad input are never reported. Provide it in the app layer:
 
 ```ts
 // Next.js never sees these fail. It reports the others itself, through onRequestError.

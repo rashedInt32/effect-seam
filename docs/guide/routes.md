@@ -21,6 +21,7 @@ Pass options first. All of them are optional. The handler then takes `(request, 
 - **`body`** decodes the request body. JSON decodes as written. A form decodes from strings, like an action input. A mismatch or malformed body answers 400. A body with no content type, or any other type, answers 415. An empty body decodes as `undefined`, so the schema decides whether it may be missing.
 - **`maxBodySize`** caps the body in bytes. The default is 1 MiB. A bigger body answers 413, and seam stops reading at the cap. A value that isn't a finite number, such as `NaN` from an unset env var, throws when the route is defined. So does a cap without `body`, since seam doesn't read the body then and couldn't check its size.
 - **`onDisconnect`** says what happens [when the client leaves](#when-the-client-leaves).
+- **`errorResponse`** gives this route [its own error format](#one-error-format-for-the-whole-api).
 
 ::: warning Forms from another site answer 403
 A browser lets any site post a form to your route without asking you first. So a form body whose `Origin` is another site answers 403, before seam reads it. This is the same check Next.js runs for server actions. JSON is safe, because a browser asks your server before it sends JSON across sites.
@@ -56,6 +57,30 @@ seam reads the request body to decode it. Use the decoded `body`, not `request.j
 | returns something that is not a `Response`, or one whose body was already read | 500. The logged error says which |
 | is called after `App.dispose()` | 503 |
 
+### One error format for the whole API
+
+If your API answers errors in a shape of its own, say it once, where you make the app. `errorResponse` turns any failed route into a `Response`:
+
+<<< @/snippets/routes/error-response.ts
+
+It gets one object:
+
+| Field | Holds |
+| --- | --- |
+| `reason` | `"unauthorized"`, `"forbidden"`, `"notFound"`, `"invalidInput"`, `"tooLarge"`, `"unsupportedMediaType"`, `"crossSite"`, `"failure"` for a typed error, or `"defect"` |
+| `status` | the status from the table above |
+| `issues` | what is wrong with the input, for `invalidInput` |
+| `error` | what the handler failed or died with |
+| `request` | the request |
+
+- **Return `undefined` to leave a failure to seam.** You then get the answer in the table above.
+- **A route can have its own.** `App.route({ errorResponse }, handler)` is asked first, then the app's.
+- **Guards go through it.** `Nav.unauthorized` in a [guard](./guards) answers in your format, and guarded apps keep the option.
+- **It changes what the client sees, not what you hear.** A defect is always logged and reported. A typed error is too when you answer it with 500 or more. Below that, you expected it.
+- **Don't send `error` as it is.** Its message can hold a query or a file path. Pick the words yourself.
+- If it throws, or returns something that isn't a `Response`, the client gets seam's plain 500, and the log says why.
+- Redirects, Next.js's own errors and `App.api` don't go through it. An `HttpApi` declares its errors itself.
+
 ### When the client leaves
 
 A visitor can close the tab before the answer is ready. What happens then depends on the method:
@@ -74,7 +99,7 @@ export const POST = App.route({ body: Question, onDisconnect: "interrupt" }, han
 A write that never ends holds its runtime, even after its client has left. Give slow calls an `Effect.timeout`, and give `App.dispose` a `timeout`, or a shutdown can wait for good.
 
 ::: tip Give every expected failure a status
-Anything you don't catch becomes a plain 500. Catch the errors you expect with `catchTag` and pick a status for each.
+Anything you don't catch becomes a plain 500. Catch the errors you expect with `catchTag`, or give them a status in `errorResponse`.
 :::
 
 GET handlers are dynamic by default in Next.js 16.
@@ -103,7 +128,7 @@ Each value goes out as one `data:` line with its JSON encoding. The body keeps r
 - **Disconnects clean up.** A client that leaves cancels the body. That interrupts the stream and runs its finalizers, which ends the subscription.
 - **A dev edit ends the stream.** The browser reconnects to the new code.
 - **Later failures end the stream.** The response has already started, so seam logs the failure, reports it as entry `"route"`, and closes the stream. The browser reconnects on its own.
-- **Quiet streams stay open.** A comment goes out every 15 seconds, so a proxy doesn't drop the connection at its idle timeout. Pass `{ keepAlive: "30 seconds" }` to change it, or `{ keepAlive: false }` for none.
+- **Quiet streams stay open.** A comment goes out every 15 seconds, so a proxy doesn't drop the connection at its idle timeout. Pass `{ keepAlive: "30 seconds" }` to change it. With `{ keepAlive: false }` seam sends no comment at all, not even the first, so the browser sees the connection open only with the first event.
 
 In the browser, `Sse.listen` from `effect-seam/client` decodes each event with the same schema:
 

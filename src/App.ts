@@ -153,7 +153,53 @@ export interface RouteOptions {
    * @since 0.5.2
    */
   readonly onDisconnect?: "interrupt" | "finish" | undefined
+  /**
+   * The Response when this route fails. Asked before the app's, which
+   * `Seam.make` takes. Return `undefined` to leave a failure to that one.
+   *
+   * @since 0.6.0
+   */
+  readonly errorResponse?: ErrorResponse | undefined
 }
+
+/**
+ * Why a route does not answer with its handler's own Response.
+ *
+ * - `unauthorized`, `forbidden` and `notFound`: a `Nav` value, from the handler
+ *   or a guard, or a param that fails its schema.
+ * - `invalidInput`, `tooLarge`, `unsupportedMediaType` and `crossSite`: what
+ *   seam refuses before the handler runs.
+ * - `failure`: the handler failed with a typed error.
+ * - `defect`: it died, or the app layer failed to build.
+ *
+ * @since 0.6.0
+ */
+export interface RouteError {
+  readonly reason:
+    | "unauthorized"
+    | "forbidden"
+    | "notFound"
+    | "invalidInput"
+    | "tooLarge"
+    | "unsupportedMediaType"
+    | "crossSite"
+    | "failure"
+    | "defect"
+  /** The status seam answers on its own. */
+  readonly status: number
+  /** What is wrong with the input, for `invalidInput`. Else empty. */
+  readonly issues: ReadonlyArray<ActionResult.Issue>
+  /** What the handler failed or died with, for `failure` and `defect`. Match it by `_tag`. */
+  readonly error: unknown
+  readonly request: Request
+}
+
+/**
+ * Turns a failed route into a Response, or `undefined` to leave it to seam.
+ *
+ * @since 0.6.0
+ */
+export type ErrorResponse = (error: RouteError) => Response | undefined
 
 /**
  * @since 0.1.0
@@ -477,6 +523,8 @@ export interface App<R> {
     <Args extends ReadonlyArray<unknown>, A, E, R2>(
       handler: (...args: Args) => Checked<A, E, R2, InRender<R>>,
     ): (...args: Args) => Promise<A>
+    /** An export that needs no arguments takes a plain Effect. */
+    <A, E, R2>(handler: Checked<A, E, R2, InRender<R>>): () => Promise<A>
     /**
      * With options, the first argument is Next's props, and its `params` and
      * `searchParams` decode like a page's. A param that fails its schema
@@ -603,7 +651,7 @@ const timeoutMillis = (timeout: DisposeOptions["timeout"]): number | undefined =
 }
 
 /** @internal */
-export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
+export const makeApp = <R>(key: string, guards: Guards = unguarded, errorResponse?: ErrorResponse): App<R> => {
   /**
    * The runner for an entry point that renders: its span and failure report,
    * then Next's behavior for a failure. Take the snapshot before any await.
@@ -651,9 +699,10 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
 
   const run = <A, E, R2>(effect: Effect.Effect<A, E, R2>): Promise<A> => renderRun(snapshot(), effect)
 
-  type FnHandler = (...args: ReadonlyArray<any>) => Effect.Effect<unknown, unknown, unknown>
+  type FnHandler = Effect.Effect<unknown, unknown, unknown> | ((...args: ReadonlyArray<any>) => Effect.Effect<unknown, unknown, unknown>)
   const fn = (optionsOrHandler: PageOptions | FnHandler, maybeHandler?: FnHandler) => {
-    const [options, handler] = split<PageOptions, FnHandler>(optionsOrHandler, maybeHandler)
+    const [options, given] = split<PageOptions, FnHandler>(optionsOrHandler, maybeHandler)
+    const handler = Effect.isEffect(given) ? () => given : given
     // Without options every argument passes through as is.
     if (maybeHandler === undefined) {
       return (...args: ReadonlyArray<unknown>): Promise<unknown> => renderFn(snapshot(), Effect.suspend(() => handler(...args)))
@@ -669,7 +718,7 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
     const own: Guards = make === undefined
       ? (effect) => Effect.andThen(guard, effect)
       : (effect) => Effect.provideServiceEffect(effect, serviceOrCheck as Context.Key<unknown, unknown>, guard)
-    const derived = makeApp<unknown>(key, (effect) => guards(own(effect))) as unknown as Record<string, unknown>
+    const derived = makeApp<unknown>(key, (effect) => guards(own(effect)), errorResponse) as unknown as Record<string, unknown>
     delete derived.api
     delete derived.ready
     delete derived.dispose
@@ -682,7 +731,7 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded): App<R> => {
     page,
     layout,
     action: makeAction(key, guards),
-    route: makeRoute(key, guards),
+    route: makeRoute(key, guards, errorResponse),
     component,
     api: <E, RA>(routes: Layer.Layer<never, E, RA>) => mountApi(key, routes),
     run,

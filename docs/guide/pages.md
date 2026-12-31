@@ -131,7 +131,7 @@ export const generateMetadata = App.fn(
 - A param that fails its schema renders `not-found`.
 - Other arguments pass through, such as `generateMetadata`'s `parent`.
 
-Without options, `App.fn` passes the raw arguments through. Use that for `generateStaticParams` and any other export.
+Without options, `App.fn` passes the raw arguments through. Use that for `generateStaticParams` and any other export. An export that needs no arguments takes a plain Effect.
 
 `generateStaticParams` runs during `next build`, so wrapping it builds the layer there too.
 
