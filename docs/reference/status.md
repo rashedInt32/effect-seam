@@ -2,7 +2,13 @@
 
 ## Version
 
-seam 0.6.1, released 2026-12-31.
+seam 0.6.2, released 2027-01-01.
+
+## In 0.6.2
+
+- **`App.ready()` names the variable your app is missing.** With a missing `Config` variable, `next start` and `next dev` said only `Cannot assign to read only property 'message'`. Now you see `SHOP_DATABASE_URL`, or whatever is missing.
+- **`next dev` shows the real error when a schema fails in a page.** It showed `Cannot set property message of [object Object] which has only a getter`, and nothing else. The same went for your own error with a `get message()`, as [these docs](../guide/observability#give-a-wrapping-error-a-message) suggest. In production those pages were fine.
+- **`App.api` says why its routes could not be built,** which it hid in the same way under `next dev`.
 
 ## In 0.6.1
 
@@ -150,9 +156,9 @@ These changed during development, before 0.2.0 reached npm.
 
 ## How it is tested
 
-- **710 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
+- **716 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
 - **Type tests** run `tsc` on code that must fail to compile, and check the `seam:` message it gives.
-- **101 end-to-end checks** drive a real app through `next dev` with Turbopack and with webpack, and through `next build` plus `next start`. They cover every entry point, dev reloads, draining, streaming, `Seam.after`, `Seam.cached`, the job queue, guards, a cold-start burst and a `SIGTERM` shutdown. A second app builds with Cache Components on. It checks which pages and routes prerender, with a tracer and without, and that `Seam.connection`, `Seam.prerenderClock` and `Seam.cached` work there. A third is set up as `create-next-app` does it, and runs in production and in dev. A last check copies the files from [Getting started](../guide/getting-started) into a new app, opens the page and posts the form.
+- **103 end-to-end checks** drive a real app through `next dev` with Turbopack and with webpack, and through `next build` plus `next start`. They cover every entry point, dev reloads, draining, streaming, `Seam.after`, `Seam.cached`, the job queue, guards, a cold-start burst and a `SIGTERM` shutdown. A second app builds with Cache Components on. It checks which pages and routes prerender, with a tracer and without, and that `Seam.connection`, `Seam.prerenderClock` and `Seam.cached` work there. A third is set up as `create-next-app` does it, and runs in production and in dev. A last check copies the files from [Getting started](../guide/getting-started) into a new app, opens the page and posts the form.
 - **11 pack checks** install the packed tarball into a clean app outside the repo, then build it, serve it and measure the overhead. seam adds 0.01 to 0.03 ms per request over a hand-wired `runtime.runPromise`.
 
 GitHub Actions runs all of it on each push to `main` and each pull request. The unit and type tests run on Node.js 22, 24 and 26.
