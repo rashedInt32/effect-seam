@@ -1,9 +1,10 @@
-// SPEC D29: Effect's own reads of the clock must not look like page output to
-// Next.js. Next flags `Date.now()` by looking in its work-unit store, so these
-// tests record whether that store was visible at each read.
+// SPEC D29: Effect's own reads of the clock and of random numbers must not look
+// like page output to Next.js. Next flags `Date.now()` and `Math.random()` by
+// looking in its work-unit store, so these tests record whether that store was
+// visible at each read.
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { vi } from "vitest"
-import { Clock, DateTime, Effect, Layer } from "effect"
+import { Clock, DateTime, Effect, Layer, Tracer } from "effect"
 import { TestClock } from "effect/testing"
 import * as Runtime from "../src/internal/runtime.ts"
 import { Seam } from "../src/index.ts"
@@ -35,6 +36,35 @@ const dateReads = () => {
     return now()
   })
   return seen
+}
+
+/** The same for each `Math.random()`. */
+const randomReads = () => {
+  const random = Math.random
+  const seen: Array<WorkUnit | undefined> = []
+  vi.spyOn(Math, "random").mockImplementation(() => {
+    seen.push(workUnits.getStore())
+    return random()
+  })
+  return seen
+}
+
+/** A tracer that keeps its spans. `context` stands for the hook an OpenTelemetry tracer brings. */
+const recorder = () => {
+  const spans: Array<Tracer.NativeSpan> = []
+  const primitives: Array<unknown> = []
+  const tracer = Tracer.make({
+    span: (options) => {
+      const span = new Tracer.NativeSpan(options)
+      spans.push(span)
+      return span
+    },
+    context: (primitive, fiber) => {
+      primitives.push(primitive)
+      return primitive["~effect/Effect/evaluate"](fiber)
+    },
+  })
+  return { spans, primitives, layer: Layer.succeed(Tracer.Tracer, tracer) }
 }
 
 const page = <A>(key: string, effect: Effect.Effect<A>, layer: Layer.Layer<never> = Layer.empty) =>
@@ -92,5 +122,51 @@ describe("the clock seam provides", () => {
   it("gives way to a clock in the app layer", async () => {
     const now = Effect.map(DateTime.now, DateTime.toEpochMillis)
     expect(await workUnits.run({ type: "prerender" }, () => inRequest({}, () => page("test-clock", now, TestClock.layer())))).toBe(0)
+  })
+})
+
+describe("the tracer seam provides", () => {
+  for (const unit of watching) {
+    const name = unit.stagedRendering === undefined ? unit.type : `${unit.type}, in stages`
+    it(`hides trace ids from Next.js in a ${name}, with the app's tracer`, async () => {
+      const seen = randomReads()
+      const { layer, spans } = recorder()
+      const ids = await workUnits.run(unit, () =>
+        inRequest({}, async () => {
+          await page("traced", Effect.fn("Load")(() => Effect.void)(), layer)
+          // An exporter reads them while the page still renders.
+          return spans.map((span) => [span.name, span.traceId, span.spanId] as const)
+        }))
+      expect(ids.map(([span]) => span)).toEqual(["seam.page", "Load"])
+      expect(new Set(ids.map(([, traceId]) => traceId)).size).toBe(1)
+      expect(seen.length).toBeGreaterThan(0)
+      expect(seen.every((store) => store === undefined)).toBe(true)
+    })
+
+    it(`hides trace ids from Next.js in a ${name}, with no tracer`, async () => {
+      const seen = randomReads()
+      // HttpClient sends the current span's ids with each request.
+      const ids = Effect.withSpan("call")(Effect.map(Effect.currentSpan, (span) => `${span.traceId}-${span.spanId}`))
+      expect(await workUnits.run(unit, () => inRequest({}, () => page("untraced", Effect.orDie(ids))))).toMatch(/^[0-9a-f]{32}-[0-9a-f]{16}$/)
+      expect(seen.every((store) => store === undefined)).toBe(true)
+    })
+  }
+
+  it("still flags the program's own random reads", async () => {
+    const seen = randomReads()
+    await workUnits.run({ type: "prerender" }, () => inRequest({}, () => page("own", Effect.sync(() => Math.random()))))
+    expect(seen).toEqual([{ type: "prerender" }])
+  })
+
+  it("keeps the app tracer's context hook", async () => {
+    const { layer, primitives } = recorder()
+    await inRequest({}, () => page("hook", Effect.void, layer))
+    expect(primitives.length).toBeGreaterThan(0)
+  })
+
+  it("makes no ids for Effect's built-in tracer in a plain request", async () => {
+    const seen = randomReads()
+    await workUnits.run({ type: "request" }, () => inRequest({}, () => page("lazy", Effect.fn("Load")(() => Effect.void)())))
+    expect(seen).toEqual([])
   })
 })

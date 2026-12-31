@@ -9,6 +9,7 @@
 // Exit code 1 if any check fails. Numbers in [brackets] are SPEC criteria.
 import { spawn } from "node:child_process"
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { createServer } from "node:http"
 import { createRequire } from "node:module"
 import { join } from "node:path"
 import { setTimeout as wait } from "node:timers/promises"
@@ -39,6 +40,15 @@ const pageSource = readFileSync(pageFile, "utf8")
 const apiFile = join(fixture, "lib/api.ts")
 const apiSource = readFileSync(apiFile, "utf8")
 
+// A server for the fixtures to call. It keeps each request's path and headers.
+const upstream = { requests: [], url: "" }
+const upstreamServer = createServer((request, response) => {
+  upstream.requests.push({ path: request.url, headers: request.headers })
+  response.end("from upstream")
+})
+await new Promise((resolve) => upstreamServer.listen(0, "localhost", resolve))
+upstream.url = `http://localhost:${upstreamServer.address().port}`
+
 class Server {
   constructor(scenario, mode, bundler = "turbopack", dir = fixture) {
     this.scenario = scenario
@@ -55,6 +65,7 @@ class Server {
       NEXT_TELEMETRY_DISABLED: "1",
       SEAM_E2E_LOG: this.logFile,
       SEAM_E2E_PORT: String(this.port),
+      SEAM_E2E_UPSTREAM: upstream.url,
     }
     delete this.env.NODE_ENV
   }
@@ -709,11 +720,14 @@ const newAppScenario = async () => {
   } catch (error) {
     failure = /Error: .*/.exec(error.message)?.[0] ?? error.message.slice(-300)
   }
-  check(scenario, "30", "next build prerenders pages that log and read the time", failure === "", failure)
+  check(scenario, "30", "next build prerenders pages that log, trace and read the time", failure === "", failure)
   if (failure !== "") return
   const kinds = (...paths) => paths.map((path) => `${path} ${routeKind(buildOut, path)}`).join(", ")
   check(scenario, "30", "a page that only logs is static", routeKind(buildOut, "/log") === "○", kinds("/log"))
   check(scenario, "30", "a page that reads the time is a partial prerender", routeKind(buildOut, "/time") === "◐", kinds("/time"))
+  const exported = prod.events().filter((e) => e.ev === "span" && /^[0-9a-f]{32}$/.test(e.traceId)).map((e) => e.name)
+  check(scenario, "30", "a page whose tracer exports spans is static, and its spans are exported",
+    routeKind(buildOut, "/traced") === "○" && exported.includes("TracedPage"), `${kinds("/traced")}, spans ${[...new Set(exported)].join(", ")}`)
 
   // The same pages, served by next start and then by next dev.
   const serve = async (server, mode) => {
@@ -728,6 +742,12 @@ const newAppScenario = async () => {
       const second = await nowIn()
       check(scenario, "30", `${mode}: DateTime.now is the time of each request`,
         first >= before - 5 && second > first && second <= Date.now() + 5, `${first - before} ms then ${second - before} ms after the first request`)
+      // A plain visit, then the three ways a <Link> prefetches with the visitor's cookies.
+      const prefetches = ["2", "3", "4"].map((kind) => ({ RSC: "1", "Next-Router-Prefetch": kind }))
+      const visits = await Promise.all([{}, ...prefetches].map((headers) =>
+        server.get("/visitor", { redirect: "follow", headers: { cookie: "name=ada", ...headers } })))
+      check(scenario, "30", `${mode}: a visit and its prefetches answer, and the visit reads the cookie and calls out`,
+        visits.every((visit) => visit.status === 200) && (await visits[0].text()).includes("ada from upstream"), visits.map((visit) => visit.status).join(", "))
       await wait(300)
       const errors = errorLines(server)
       check(scenario, "30", `${mode}: the server logs no errors`, errors.length === 0, errors.slice(0, 2).join(" | "))

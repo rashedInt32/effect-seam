@@ -168,7 +168,7 @@ export const prerendering = (): boolean =>
  * True while Next.js takes a read of the clock or of random numbers for page
  * output. Under Cache Components it fails a prerender for one. See SPEC D29.
  */
-const watched = (): boolean => {
+export const watched = (): boolean => {
   const unit = workUnit()
   return isPrerender(unit) || (unit?.type === "request" && unit.stagedRendering !== undefined)
 }

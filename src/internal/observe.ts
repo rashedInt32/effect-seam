@@ -4,6 +4,7 @@
  */
 import { Cause, Effect, Exit, References, Tracer } from "effect"
 import { type Entry, ErrorReporter } from "../ErrorReporter.ts"
+import { isBuiltIn } from "./defaults.ts"
 import { hintMissingService, isControlFlow } from "./exit.ts"
 
 /** W3C trace context, version 00: lowercase hex, fixed lengths. */
@@ -99,7 +100,7 @@ export const report = (entry: Entry, cause: Cause.Cause<unknown>, log: boolean):
 
 /** True when a tracer backend is installed, so spans have a reader. */
 export const whenTracing = <A, E, R>(f: (tracing: boolean) => Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-  Effect.withFiber((fiber) => f(fiber.getRef(Tracer.Tracer) !== Tracer.nativeTracer))
+  Effect.withFiber((fiber) => f(!isBuiltIn(fiber.getRef(Tracer.Tracer))))
 
 /**
  * Runs an entry point's program in its span, with its log annotations and
