@@ -77,8 +77,9 @@ A handler is an Effect, or a function from props to an Effect. `Effect.fn("Name"
 - Navigate with `yield* Nav.redirect(url)`, `Nav.notFound`, `Nav.forbidden` or `Nav.unauthorized`. They are typed failures that return `never`.
 - A page that reads no request data is prerendered once by `next build`. Read live data, such as service state or database rows, in an `App.component` that starts with `yield* Seam.connection`, inside `<Suspense>`. It works in every app. `export const dynamic = "force-dynamic"` is an error in a new one. See PAGES.md.
 - Share a lookup between a page, its layout and `generateMetadata` with `Seam.cached`.
-- Recover with `Effect.catchTag("Tag", ...)`. A catch-all recovery re-fails any value where `Nav.isNavigation(error)` holds.
+- Recover with `Effect.catchTag("Tag", ...)`, never with `instanceof`: Next loads an error's class twice in production, so `instanceof` can be false there while unit tests pass. A catch-all recovery re-fails any value where `Nav.isNavigation(error)` holds.
 - Read the request with `Seam.header`, `Seam.headers`, `Seam.cookie` and `Seam.cookies`. Write cookies with `Seam.setCookie` and `Seam.deleteCookie`.
+- Keep the app layer to services most entry points use. Every page imports it, so a service whose imports reach a client component, as auth and plugin modules often do, ships that component to every page. See RUNTIME.md.
 - Start long-lived work (workers, subscriptions, pools) inside the layer with `Effect.forkScoped` or `Effect.acquireRelease`, so a dev reload disposes it. Fork a worker last in its layer: seam reports one that dies as entry `"background"`. In production, finalizers run only through `App.dispose()`, for example from a `SIGTERM` handler in `instrumentation.ts`.
 - Client components import from `effect-seam/client`: `ActionResult`, `Form` and `Sse`. The main entry is server code.
 - A `"use server"` file exports only `App.action(...)` results. Next.js registers every export there as an action, so schemas, errors and programs live in `lib/`.

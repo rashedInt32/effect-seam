@@ -50,9 +50,24 @@ Pages, layouts and actions still throw to Next.js, which logs the error and show
 
 <<< @/snippets/observability/reporter.ts
 
+- **It skips pages, layouts and actions on purpose.** Those throw to Next.js, which tells `onRequestError` in `instrumentation.ts`. Sentry's Next.js setup listens there, so sending them here too counts each one twice. If nothing of yours listens there, send every entry.
 - The default reporter does nothing.
 - A reporter that fails or dies is ignored. It never changes the response.
 - seam waits for `report` before it answers, for at most 5 seconds. If your tracker is slow, fork inside it with `Effect.forkDetach`.
+
+### Give a wrapping error a message
+
+What a page fails with is what your tracker sees. A tagged error that wraps another has an empty message of its own, so every failed query looks like the same nameless error. Put the inner words in it:
+
+<<< @/snippets/observability/query-failed.ts
+
+### Your own error logs
+
+seam writes its own failure lines to stderr, where hosts look for errors. Your `Effect.logError` goes to stdout, which is Effect's default. To send all your logs to stderr, merge this into the app layer:
+
+```ts
+Layer.succeed(References.LogToStderr, true) // References is from "effect"
+```
 
 ### Effect's own ErrorReporter
 

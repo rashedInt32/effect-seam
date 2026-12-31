@@ -93,7 +93,7 @@ useEffect(() => Sse.listen("/api/jobs/stream", Job, (job) => setJobs((all) => [j
 
 `Sse.listen` returns the close function, and skips events that don't decode. Its options take `onInvalid` and `onError`. It stays connected until closed: where the browser gives up, on any answer other than 200, it reopens after a wait that grows to 30 seconds. That includes a 401, whose status the browser hides, so call the close function to stop. `Sse.decoder(Job)` decodes one `data` string to an `Option` for your own `EventSource`. Keep `Job` in a file with no server imports.
 
-For a plain byte stream, return `new Response(yield* Stream.toReadableStreamEffect(stream))`. The body runs on the app services after the handler returns.
+For a plain byte stream, return `new Response(yield* Stream.toReadableStreamEffect(stream))`. The body runs on the app services after the handler returns, and only as fast as the client reads. Put `Stream.buffer` before it to keep a job going when the client is slow. Use this for a format `Seam.sse` can't send, such as one that ends with a bare `[DONE]`.
 
 ## An HttpApi on the same services
 

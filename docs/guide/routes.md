@@ -115,4 +115,6 @@ It returns a function that closes the connection, so it fits a `useEffect` clean
 
 For your own `EventSource`, `Sse.decoder(Job)` turns one event's `data` into an `Option<Job>`.
 
-To build the Stream yourself, write your own body with `Stream.toReadableStreamEffect`. `Seam.sse` adds the framing, the headers and the cleanup.
+To build the Stream yourself, write your own body with `Stream.toReadableStreamEffect`. `Seam.sse` adds the framing, the headers and the cleanup. Use it for a format of your own, such as one that ends with `[DONE]`.
+
+Such a body runs only as fast as the client reads. A `ReadableStream` written by hand often runs its whole job at once. To keep a job going when the client is slow, put `Stream.buffer` before it.

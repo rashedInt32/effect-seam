@@ -45,6 +45,8 @@ Effect.gen(function*() {
 }).pipe(Effect.catchTag("AccountNotFound", () => Nav.notFound))
 ```
 
+Never test a service's error with `instanceof`. In production Next.js loads its class twice, once for pages and once for routes, and the services of both come from one copy. Compare `_tag`, or use `catchTag`.
+
 A catch-all recovery also receives `Navigation` failures. Re-fail them so the redirect still happens:
 
 ```ts
@@ -70,9 +72,16 @@ For new code, prefer `Nav.*`: it stays a typed value until seam hands it over.
 - `Seam.ErrorReporter` receives `{ entry, cause }` for every failure nobody handled, from every entry point including `App.api` (entry `"api"`), and for a worker in the layer that died (entry `"background"`). Effect's own `ErrorReporter` hears the same failures, so wire an error tracker to one of the two, not both. Navigation, Next.js control flow, a client that left, declared action errors and bad input are never reported. Provide it in the app layer:
 
 ```ts
+// Next.js never sees these fail. It reports the others itself, through onRequestError.
+const unseen = ["route", "api", "after", "background"]
 const ReporterLive = Layer.succeed(Seam.ErrorReporter, {
-  report: ({ entry, cause }) => Effect.sync(() => tracker.capture(Cause.squash(cause), { entry })),
+  report: ({ entry, cause }) =>
+    unseen.includes(entry) ? Effect.sync(() => tracker.capture(Cause.squash(cause), { entry })) : Effect.void,
 })
 ```
+
+- Sentry's Next.js setup listens to `onRequestError`, so a reporter that sends every entry counts each failed page twice. Send every entry only when nothing listens there.
+- A page's error reaches the tracker as it is. A tagged error that wraps a `cause` has an empty message, so give it one: `override get message() { return `Query failed: ${this.cause}` }`.
+- `Effect.logError` writes to stdout by default, while seam's own failure lines go to stderr. `Layer.succeed(References.LogToStderr, true)` in the app layer sends them all to stderr.
 
 - A reporter that fails is ignored. seam waits for it before answering, for at most 5 seconds. If it is slow, fork inside it with `Effect.forkDetach`.

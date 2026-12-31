@@ -49,6 +49,10 @@ Show that digest, so a user can quote it and you can find the error in the log:
 - **Use `catchTag` for one error.** It never touches navigation, so the redirect still happens.
 - **A catch-all also catches navigation.** `Effect.catch` receives `Navigation` failures too. Re-fail them when `Nav.isNavigation(error)` holds, or your redirects and 404s silently turn into "Something went wrong."
 
+::: warning Match errors by tag, never with instanceof
+Next.js loads your modules twice, once for pages and once for routes. In production the first to run builds your services for both. A page can then get an error made by the other copy, and `error instanceof JobNotFound` is false, though your tests pass. `catchTag` compares the `_tag`, so it always works.
+:::
+
 ## Next.js functions inside Effects
 
 Old code might call Next's own `redirect()` or `notFound()` inside `Effect.tryPromise`, `Effect.promise` or `Effect.sync`. That still works. seam finds those errors anywhere in the cause and rethrows them to Next.js.

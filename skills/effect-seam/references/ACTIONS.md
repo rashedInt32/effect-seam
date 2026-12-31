@@ -110,6 +110,7 @@ export function JobForm() {
 ```
 
 - `fieldErrors(state)` keys issues by form field name (`"title"`, `"address[zip]"`, `"tags[0]"`). Form-level issues use the key `""`. The keys are typed from the input schema's fields, so a misspelled name is a type error.
+- A missing key, a wrong type and a failed check take their messages from different annotations. For one message per field, set all three: `Schema.String.annotate({ message }).check(Schema.makeFilter((v) => v.length > 0 || message)).annotateKey({ messageMissingKey: message })`. Wrap an optional field in `Schema.optionalKey`, since `Schema.optional` loses the messages inside it.
 - `ActionResult.match(state, { onIdle, onSuccess, onFailure })` folds a state into one value.
 - Never bind arguments with `.bind`. seam reads the form, or the first argument of a data call, drops the rest, and warns in dev. Send the value as a hidden field.
 - `ActionResult.ResultOf<typeof submitJob>` names a data call's result. `ActionResult.StateOf<typeof submitJob>` adds `Idle`, for `useActionState`.

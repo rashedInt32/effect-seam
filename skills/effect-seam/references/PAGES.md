@@ -34,6 +34,7 @@ export default App.page(Effect.gen(function*() {
 - Params are percent-decoded first, so `/files/a%20b` gives `a b`, as `generateMetadata` and routes get. Never call `decodeURIComponent` on them.
 - A catch-all segment `[...slug]` decodes with `Schema.Array(Schema.String)`.
 - An array query key takes one value or many: `?tag=a` decodes with `Schema.Array(Schema.String)` too.
+- A repeated key, `?q=a&q=b`, is a list, so `Schema.String` refuses it and the page is a 404. Use `Schema.Array(Schema.String)` where a key may repeat.
 - Mark optional query keys with `Schema.optional`.
 - Without a `params` schema, pages and layouts get `params: undefined`. seam awaits params only when a schema asks for them, which keeps a static shell prerenderable.
 - A value that fails its schema renders the nearest `not-found`. Bad URLs are a 404, never a crash.

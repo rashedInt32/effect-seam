@@ -8,6 +8,17 @@ seam owns the runtime. Your app code never calls `ManagedRuntime.make`, `Effect.
 
 The layer must be fully provided: `Layer<R, E, never>`.
 
+## What belongs in the app layer
+
+Keep it to what most entry points use. Every page imports your app module, and through it everything your services import. If one of those files reaches a client component, Turbopack sends that component's code to the browser on every page. I measured it in a new app: one service whose imports reached a 40 KB client component added 40 KB to pages that never used it.
+
+This happens with auth and plugin modules, which often hold their own buttons and forms. Two ways out:
+
+- Import the server part only, if the library has a separate entry for it.
+- Keep the service out of `Seam.make`, and provide its layer where you use it, with `Effect.provide`. That layer then builds on each call, so do this for services that are cheap to build.
+
+A dynamic `import()` inside the service doesn't help. Next.js still finds the component.
+
 ## Lifecycle
 
 ### In production

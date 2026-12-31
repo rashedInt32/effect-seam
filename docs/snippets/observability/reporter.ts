@@ -7,10 +7,15 @@ declare const tracker: {
   capture: (error: unknown, tags: Record<string, string>) => void
 }
 
-// Sends each failure nobody handled to the tracker, tagged by entry point.
+// Next.js never sees these fail. It reports the others itself, through
+// `onRequestError`, which trackers such as Sentry listen to.
+const unseen = ["route", "api", "after", "background"]
+
 export const ReporterLive = Layer.succeed(Seam.ErrorReporter, {
   report: ({ entry, cause }) =>
-    Effect.sync(() => tracker.capture(Cause.squash(cause), { entry })),
+    unseen.includes(entry)
+      ? Effect.sync(() => tracker.capture(Cause.squash(cause), { entry }))
+      : Effect.void,
 })
 
 // Then add it to the app layer in lib/app.ts:

@@ -14,6 +14,10 @@
 - A layer build that fails, say because the database is briefly down, fails that request. The next request builds the layer again, in production too.
 - A streaming response holds its runtime until the body ends, so neither a reload nor `App.dispose()` cuts a live stream. An event stream is the exception: a reload or `App.dispose()` closes it, and the client reconnects. Use `Sse.listen` for that: a bare `EventSource` gives up for good when it reaches a 503. In dev, any other body still open 30 seconds after a reload ends with an error. So does one still open when a dispose timeout passes.
 
+## What belongs in the app layer
+
+Every page imports the app module, and so everything its services import. When those files reach a client component, Turbopack sends its code to the browser on every page. A dynamic `import()` in the service doesn't help. Import the library's server-only entry, or keep the service out of `Seam.make` and provide its layer where it is used with `Effect.provide`, which builds it on each call.
+
 ## Build-time construction
 
 `next build` prerenders static pages, which runs their Effects and builds the layer inside the build workers. `generateStaticParams` and static metadata do the same. When the layer needs something that exists only at runtime, start the component that uses it with `yield* Seam.connection`. See PAGES.md.

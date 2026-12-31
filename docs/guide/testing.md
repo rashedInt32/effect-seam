@@ -52,4 +52,21 @@ Each call takes a fake request: `headers` and `cookies`, both optional. `Seam.he
 
 Next.js's own `redirect()` inside an Effect still throws Next's error here. Use `Nav.redirect` to get a value back.
 
+## Tests that mock Next.js
+
+`vi.mock("next/cache")` and `vi.mock("next/navigation")` have no effect on seam by default. Vitest leaves packages in `node_modules` alone, so seam gets the real module. Have Vitest process seam, and it gets your mock:
+
+```ts
+// vitest.config.ts
+export default defineConfig({
+  test: { server: { deps: { inline: ["effect-seam"] } } },
+})
+```
+
+In new tests, `SeamTest` records cache calls and navigation without any mock.
+
+A `Response` can be read once. If a mock returns the same `Response` object for several calls, a seam route answers 500 from the second on. Return a new one each time.
+
+## The whole app
+
 To cover what only Next.js does, such as rendering HTML or caching, run the app with `next dev` or `next start` and call it over HTTP.

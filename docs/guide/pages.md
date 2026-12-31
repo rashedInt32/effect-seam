@@ -25,6 +25,7 @@ Next.js gives you strings. Your schema decodes from that string form.
 - Params are percent-decoded first, so `/files/a%20b` gives you `a b`. Next.js itself passes a page and a layout `a%20b`, and passes `generateMetadata` and routes `a b`. Don't call `decodeURIComponent` on them yourself.
 - A catch-all segment `[...slug]` decodes with `Schema.Array(Schema.String)`.
 - An array query key takes one value or many. `?tag=a` and `?tag=a&tag=b` both decode with `Schema.Array(Schema.String)`.
+- A key that comes twice, such as `?q=a&q=b`, is a list. `Schema.String` refuses it, so the page is a 404. Use the array form where that can happen.
 - Mark optional query keys with `Schema.optional`.
 - Without a `params` schema, the handler gets `params: undefined`. seam never awaits params it wasn't asked for, so the page can still prerender.
 - A value that fails its schema renders the nearest `not-found.tsx`. A bad URL is a 404, never a crash.
@@ -125,6 +126,7 @@ export const generateMetadata = App.fn(
 )
 ```
 
+- Type the result as `Metadata`, as above, or end it with `satisfies Metadata`. `App.fn` returns whatever the handler returns, so without it a misspelled key compiles.
 - `searchParams` works too. Each is awaited only when you declare it.
 - A param that fails its schema renders `not-found`.
 - Other arguments pass through, such as `generateMetadata`'s `parent`.

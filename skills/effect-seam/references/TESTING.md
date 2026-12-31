@@ -57,4 +57,6 @@ it("answers 404 for a missing job", async () => {
 - `Seam.after` tasks run before the call returns, so their effects are visible to the test. As in Next.js, they cannot set cookies or call `refresh`, and after a page they cannot read the request. Such a task fails and goes to `Seam.ErrorReporter` as entry `"after"`.
 - A failure nobody handled rejects. Next's own `redirect()` still throws Next's error, so use `Nav.redirect` in code you test this way.
 
+`vi.mock("next/cache")` and `vi.mock("next/navigation")` reach seam only when Vitest processes it: set `test.server.deps.inline: ["effect-seam"]` in `vitest.config.ts`. In new tests, use `SeamTest`, which needs no mock. A mock that returns one `Response` object for several calls makes a seam route answer 500 from the second on, so return a new one each time.
+
 Cover what only Next.js does, such as HTML rendering or caching, with `next dev` or `next start` over HTTP.

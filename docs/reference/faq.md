@@ -28,6 +28,22 @@ A catch-all such as `Effect.catch` also catches `Navigation` failures. Use `catc
 
 Every export of a `"use server"` file becomes an action. Export only `App.action(...)` results from those files. Keep schemas, errors and programs in `lib/`.
 
+### Every page sends more JavaScript since I added a service
+
+The service's imports reach a client component, and every page imports your app layer. See [What belongs in the app layer](../guide/runtime#what-belongs-in-the-app-layer).
+
+### `instanceof` works in my tests and fails in production
+
+Next.js loads your error class twice there. Match by tag instead. See [Recover from errors](../guide/errors#recover-from-errors).
+
+### My error tracker reports page errors twice
+
+Next.js reports them too. See [Send failures to an error tracker](../guide/observability#send-failures-to-an-error-tracker).
+
+### `vi.mock("next/cache")` does nothing
+
+Vitest doesn't process packages by default. See [Tests that mock Next.js](../guide/testing#tests-that-mock-next-js).
+
 ### My file field doesn't decode
 
 Use `Form.File`, not `Schema.File`, so a form post passes the `File` through.
@@ -76,7 +92,7 @@ Each edit to a service installs a fresh runtime, and the first request in each m
 
 ### Do I have to convert my whole app?
 
-No. Convert one file at a time. A seam page and a plain page can sit side by side.
+No. Convert one file at a time. A seam page and a plain page can sit side by side. See [Moving an app to seam](../guide/moving).
 
 ### Does seam work with the Pages Router?
 

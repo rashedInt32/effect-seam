@@ -29,6 +29,7 @@ export default defineConfig({
           { text: "Side by side", link: "/guide/side-by-side" },
           { text: "Getting started", link: "/guide/getting-started" },
           { text: "How it works", link: "/guide/how-it-works" },
+          { text: "Moving an app to seam", link: "/guide/moving" },
           { text: "Why I built it", link: "/guide/why" },
         ],
       },
