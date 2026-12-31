@@ -42,7 +42,7 @@ A failure can have several parts, such as a redirect plus a cleanup step that di
 Everything else is a failure nobody handled. seam then does two things:
 
 1. **Routes log it.** A route answers 500 itself, so Next.js never sees the error. seam logs it through your app's logger at error level, with the full cause. The default logger writes it to stderr.
-2. **Every entry point reports it.** seam calls `Seam.ErrorReporter` inside the request's span, before it answers. The report's `entry` names where it came from: `"page"`, `"layout"`, `"component"`, `"action"`, `"route"`, `"api"`, `"fn"`, `"run"` or `"after"`.
+2. **Every entry point reports it.** seam calls `Seam.ErrorReporter` inside the request's span, before it answers. The report's `entry` names where it came from: `"page"`, `"layout"`, `"component"`, `"action"`, `"route"`, `"api"`, `"fn"`, `"run"`, `"after"` or `"background"`. The last is [a worker that died](./runtime#when-a-worker-dies).
 
 Pages, layouts and actions still throw to Next.js, which logs the error and shows your error boundary.
 
@@ -53,6 +53,12 @@ Pages, layouts and actions still throw to Next.js, which logs the error and show
 - The default reporter does nothing.
 - A reporter that fails or dies is ignored. It never changes the response.
 - seam waits for `report` before it answers, for at most 5 seconds. If your tracker is slow, fork inside it with `Effect.forkDetach`.
+
+### Effect's own ErrorReporter
+
+Effect has an `ErrorReporter` module of its own, and libraries such as Sentry's Effect layer listen there. seam tells it of the same failures, so a reporter you install with `ErrorReporter.layer` in your app layer hears pages, actions, routes and workers too. It gets one error at a time, and never a redirect. The entry is on the fiber, as the log annotation `seam.entry`.
+
+Use one or the other. An error tracker wired to both reports each failure twice. seam doesn't wait for Effect's reporters, so prefer `Seam.ErrorReporter` where the process can freeze once the response is sent.
 
 ::: tip Next.js's onRequestError misses routes
 Next.js's `onRequestError` hook in `instrumentation.ts` sees errors that pages and actions throw. A seam route turns its failure into a 500 response, so that hook never sees it. `Seam.ErrorReporter` sees all of them, with the full Effect cause.

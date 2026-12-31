@@ -1,12 +1,13 @@
 # seam
 
-An Effect v4 adapter for the Next.js App Router. `SPEC.md` is the contract: decisions D1 to D28 and 29 success criteria. Read the decision that covers the code you touch before changing it. `README.md` is the user-facing story, and `skills/effect-seam/` is the agent skill that ships in the package.
+An Effect v4 adapter for the Next.js App Router. `SPEC.md` is the contract: decisions D1 to D34 and 36 success criteria. Read the decision that covers the code you touch before changing it. `README.md` is the user-facing story, and `skills/effect-seam/` is the agent skill that ships in the package.
 
 ## Checks
 
 - `npm run typecheck` and `npm test` run in seconds. Run both after every change.
 - `npm run test:e2e` takes about 10 minutes. It drives a real `next dev` (Turbopack and webpack) and a `next build` plus `next start` against `e2e/fixture`. Then it builds and serves `e2e/cache-components`, which sets `cacheComponents: true`. `node e2e/run.mjs cache-components` runs that part alone in about a minute. Last, it runs `e2e/new-app`, set up as `create-next-app` sets up a new app, in production and in dev. Run it all after any change to `src/`.
   - Keep `e2e/new-app` free of anything a new user would not write.
+  - `getting-started` copies the files that docs page includes into a new app, at the path in each file's first line, and uses the page. The files live in `docs/snippets/start/`, which has its own `tsconfig.json`.
 - `npm run test:pack` takes about 3 minutes. It packs seam, installs it offline into a temp app outside the repo, then builds, serves and benchmarks it. If the offline install fails with `ERESOLVE` or `ENOTCACHED`, the npm cache is cold: run `npm run test:pack -- --online`.
 - `npm run verify` takes about 15 seconds. It model checks the files in `models/` with TLA-ts, which calls every action from every state it reaches and tests each exported invariant. It is not a type checker. `models/drain.tla.ts` covers `makeDrain` in `src/internal/drain.ts`, which imports nothing: the checker loads every import, and Effect's HTTP modules are too big for it. Run it after a change to `makeDrain`, and break the code once to see a new model fail.
   - It runs through `npx` at a pinned version, on purpose. Installed, `tla` brings TypeScript 6 under an alias, and npm points `node_modules/.bin/tsc` at that copy, so `npm run typecheck` stops using TypeScript 7.

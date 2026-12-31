@@ -6,7 +6,19 @@ These are the things most likely to trip you up.
 
 ### My static page built the layer during `next build`
 
-A page that reads no request data is prerendered, and prerendering runs its Effect. If your layer needs runtime-only resources such as a database, add `export const dynamic = "force-dynamic"` to that page. Under Cache Components, use `yield* Seam.connection` instead. See [Static or dynamic](../guide/pages#static-or-dynamic).
+A page that reads no request data is prerendered, and prerendering runs its Effect. If your layer needs something that exists only at runtime, such as a database, start the component that uses it with `yield* Seam.connection`, inside `<Suspense>`. See [Static or dynamic](../guide/pages#static-or-dynamic).
+
+### `"dynamic" is not compatible with nextConfig.cacheComponents`
+
+New Next.js apps turn Cache Components on, and those refuse `export const dynamic = "force-dynamic"`. Remove the line, and use `yield* Seam.connection` in a component inside `<Suspense>`. See [Static or dynamic](../guide/pages#static-or-dynamic).
+
+### Next.js encountered the unstable value `Date.now()` or `Math.random()`
+
+Before seam 0.5, a page that logged, traced or used Effect's `HttpClient` hit this under Cache Components. Update seam. If it still names your page, the page reads one of them itself. Read the time with `DateTime.now`, and put a random value after `yield* Seam.connection`.
+
+### Next.js encountered uncached or runtime data during prerendering
+
+Something in the page waits for a request outside `<Suspense>`: `Seam.connection`, a header or a cookie, `DateTime.now`, or `Effect.withLogSpan`. Move it into an `App.component` inside `<Suspense>`.
 
 ### My redirect turned into "Something went wrong"
 
@@ -34,7 +46,7 @@ The last line of the error names the problem:
 
 | Last line names | Means | Fix |
 | --- | --- | --- |
-| `seam: the app layer does not provide` | the handler needs a service your app layer lacks | add its layer to `Seam.make` |
+| `seam: the app layer does not provide` | the handler needs a service your app layer lacks | add its layer to `Seam.make`. If a guard provides it, export the handler from the guarded app |
 | `seam: cookie writes need an action or a route handler` | a page or layout calls `Seam.setCookie` | Next.js forbids cookie writes while rendering. Move the write to an action or a route |
 | `seam: cache invalidation needs an action or a route handler` | a page calls `Seam.revalidatePath` or `revalidateTag` | move it to an action or a route |
 | `seam: updateTag and refresh need an action` | a route or page calls `Seam.updateTag` or `Seam.refresh` | move it to an action |

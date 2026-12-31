@@ -66,7 +66,7 @@ Actions provide both services. Routes provide `CacheWriter` only. Pages provide 
 | `Seam.connection` | `Effect<void, never, RequestContext>` |
 | `Seam.prerenderClock` | `Layer<never>` |
 
-`Seam.cached` runs each set of arguments once per React server render. Elsewhere it runs every call. `Seam.connection` waits for a real request, like Next's `connection()`. `Seam.prerenderClock` reads wall time without `Date.now()`, for `cacheComponents: true`. Merge it into the app layer.
+`Seam.cached` runs each set of arguments once per React server render. Elsewhere it runs every call. `Seam.connection` waits for a real request, like Next's `connection()`. `Seam.prerenderClock` is a clock that never waits for a request. You rarely need it since 0.5: seam's own clock works under Cache Components. See [The time](../guide/pages#the-time).
 
 ### Server-sent events
 
@@ -98,7 +98,7 @@ It works in every entry point. The task runs once the response is sent. Its fail
 - `Seam.CookieWriter` writes response cookies.
 - `Seam.CacheWriter` invalidates cached data. Actions and routes provide it.
 - `Seam.ActionResponse` shapes an action's response, for `updateTag` and `refresh`. Only actions provide it.
-- `Seam.ErrorReporter` receives each failure nobody handled, as `{ entry, cause }`. Provide it in the app layer. The default does nothing.
+- `Seam.ErrorReporter` receives each failure nobody handled, as `{ entry, cause }`. Provide it in the app layer. The default does nothing. Effect's own `ErrorReporter` hears them too.
 
 Name them in a service method's requirements when that method needs the request.
 

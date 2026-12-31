@@ -36,7 +36,7 @@ Two quirks are worth knowing:
 
 `next build` prerenders static pages. That runs their Effects and builds the layer inside the build workers. `generateStaticParams` and static metadata do the same.
 
-If your layer needs runtime-only resources, mark those pages `export const dynamic = "force-dynamic"`, or read request data in them. Under Cache Components, start them with `yield* Seam.connection`.
+If your layer needs something that exists only at runtime, such as a database, wait for a request before you use it: start the component that does with `yield* Seam.connection`. See [Static or dynamic](./pages#static-or-dynamic).
 
 ## Background work
 
@@ -54,6 +54,16 @@ yield* Effect.gen(function*() {
 - `Effect.forkScoped` ties the worker to the runtime. A dev reload interrupts it.
 - Open connections and pools with `Effect.acquireRelease` in the layer, so a dev reload closes them.
 - Handlers hand work to such services, for example by offering to a queue. They don't fork fibers of their own. A handler's fibers end with its request.
+
+### When a worker dies
+
+Nobody waits for a worker, so without help its queue would stop in silence. seam logs the failure and sends it to [`Seam.ErrorReporter`](./observability#failures-nobody-handled) as entry `"background"`. It doesn't restart the worker. Do that in the worker, with `Effect.retry` and a `Schedule`, or catch the failure of each job inside the loop.
+
+Fork workers with `Effect.forkScoped`, as the last step of the layer. That is how seam knows them. It can't report a worker that:
+
+- starts another way, such as with `Effect.forkDetach` or in a `FiberSet`,
+- dies before its own layer has finished building,
+- was forked by another worker. Join those in the worker.
 
 ## Work after the response
 

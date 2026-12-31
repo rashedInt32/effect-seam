@@ -142,6 +142,13 @@ describe("docs", () => {
     expect(await SeamTest.page(AccountPage)).toMatchObject({ navigation: { kind: "redirect", url: "/login" } })
   })
 
+  it("no sample file turns a page dynamic with a line that new Next.js apps refuse", () => {
+    const root = fileURLToPath(new URL("../docs/snippets/", import.meta.url))
+    const files = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((file) => /\.tsx?$/.test(file))
+    expect(files.length).toBeGreaterThan(20)
+    expect(files.filter((file) => /^export const dynamic\b/m.test(readFileSync(root + file, "utf8")))).toEqual([])
+  })
+
   it("snippets compile", () => {
     expect(typeof snippets).toBe("function")
   })

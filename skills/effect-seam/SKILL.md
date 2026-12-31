@@ -3,7 +3,7 @@ name: effect-seam
 description: |
   Writing Next.js App Router code as Effect v4 programs with seam (`effect-seam`). Use when code imports `effect-seam`, or when wiring Effect into Next.js pages, layouts, server actions, route handlers or an HttpApi.
 license: MIT
-compatibility: seam 0.4 with Effect 4.2+ (4.x), Next.js 16.5+ (16.x, App Router, Node runtime) and React 19.2+ (19.x).
+compatibility: seam 0.5 with Effect 4.2+ (4.x), Next.js 16.5+ (16.x, App Router, Node runtime) and React 19.2+ (19.x).
 ---
 
 # seam
@@ -75,11 +75,11 @@ A handler is an Effect, or a function from props to an Effect. `Effect.fn("Name"
 - A type error whose last line starts with `seam:` names the mistake: a service missing from the app layer, a cookie or cache write outside an action or route, or an unlisted action error.
 - Guard signed-in pages, actions and routes with a guarded app from `App.with`, never with a check in a layout. See PAGES.md.
 - Navigate with `yield* Nav.redirect(url)`, `Nav.notFound`, `Nav.forbidden` or `Nav.unauthorized`. They are typed failures that return `never`.
-- A page that reads no request data is prerendered once by `next build`. Give a page that shows live data, such as service state or database rows, `export const dynamic = "force-dynamic"`. Under `cacheComponents: true`, use `yield* Seam.connection` and merge `Seam.prerenderClock` into the app layer instead. See PAGES.md.
+- A page that reads no request data is prerendered once by `next build`. Read live data, such as service state or database rows, in an `App.component` that starts with `yield* Seam.connection`, inside `<Suspense>`. It works in every app. `export const dynamic = "force-dynamic"` is an error in a new one. See PAGES.md.
 - Share a lookup between a page, its layout and `generateMetadata` with `Seam.cached`.
 - Recover with `Effect.catchTag("Tag", ...)`. A catch-all recovery re-fails any value where `Nav.isNavigation(error)` holds.
 - Read the request with `Seam.header`, `Seam.headers`, `Seam.cookie` and `Seam.cookies`. Write cookies with `Seam.setCookie` and `Seam.deleteCookie`.
-- Start long-lived work (workers, subscriptions, pools) inside the layer with `Effect.forkScoped` or `Effect.acquireRelease`, so a dev reload disposes it. In production, finalizers run only through `App.dispose()`, for example from a `SIGTERM` handler in `instrumentation.ts`.
+- Start long-lived work (workers, subscriptions, pools) inside the layer with `Effect.forkScoped` or `Effect.acquireRelease`, so a dev reload disposes it. Fork a worker last in its layer: seam reports one that dies as entry `"background"`. In production, finalizers run only through `App.dispose()`, for example from a `SIGTERM` handler in `instrumentation.ts`.
 - Client components import from `effect-seam/client`: `ActionResult`, `Form` and `Sse`. The main entry is server code.
 - A `"use server"` file exports only `App.action(...)` results. Next.js registers every export there as an action, so schemas, errors and programs live in `lib/`.
 
@@ -98,6 +98,6 @@ Read every reference that matches the task before writing code:
 
 Next.js 16 ships its docs in `node_modules/next/dist/docs/`. Read the guide there for file conventions, config and caching.
 
-## Scope of 0.4
+## Scope of 0.5
 
-seam 0.4 targets the App Router on the Node runtime. The Pages Router and the edge runtime are untested. Cache Components (`cacheComponents: true`) is tested with `next build` and `next start`: see PAGES.md.
+seam 0.5 targets the App Router on the Node runtime. The Pages Router and the edge runtime are untested. Cache Components (`cacheComponents: true`), which new apps turn on, are tested in production and in dev: see PAGES.md.

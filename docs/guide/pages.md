@@ -62,41 +62,52 @@ Each slot is typed as a `ReactNode`. A slot you don't list never reaches the han
 
 ## Sharing a load across the render
 
-A page and its `generateMetadata` often need the same record. `Seam.cached` runs each lookup once per request, and every caller in the render shares the result:
+A page and its `generateMetadata` often need the same record. `Seam.cached` runs each lookup once per render, and every caller in the render shares the result:
 
 <<< @/snippets/pages/cached-job.tsx
 
 - It works across pages, layouts, `App.component` and `App.fn` in one render. A failure, such as `Nav.notFound`, is shared too.
 - It is built on React's `cache`. In actions, route handlers and tests, each call runs.
 - Arguments match like React's: strings and numbers by value, objects by identity.
+- With `partialPrefetching`, which new apps turn on, Next.js can render a page twice for one visit, and each render loads once. React's own `cache` does the same.
 
 ## Static or dynamic
 
 A page that reads no request data and declares no `searchParams` is static. `next build` prerenders it once.
 
-Prerendering runs the Effect. So the app layer builds inside `next build`, and the page shows what the services held at that moment.
+Prerendering runs the Effect. So the app layer builds inside `next build`, and the page shows what the services held at that moment. That is right for a page that never changes. For anything else, wait for a request first.
 
-Add `export const dynamic = "force-dynamic"` when either is true:
+### Data that changes at runtime
 
-- the page shows data that changes at runtime, such as service state or database rows,
-- the layer needs something that exists only at runtime, such as a database connection or a secret.
+Put the read in an `App.component`, start it with `yield* Seam.connection`, and render it inside `<Suspense>`. The `JobList` in the [jobs page](#a-page) above does this.
 
-A page that reads a header or a cookie is dynamic already.
+- `Seam.connection` waits for a real request, like Next's `connection()`. Nothing after it runs during `next build`, so a database that exists only at runtime is safe there.
+- The rest of the page still prerenders, so it shows at once.
+- It works with Cache Components on or off. New Next.js apps turn them on.
 
-### With Cache Components
+A read of a header or a cookie waits for a request too, so it needs no `Seam.connection`. It does need the `<Suspense>`.
 
-Under `cacheComponents: true` in `next.config`, Next.js doesn't allow `export const dynamic`. Two changes make seam work there:
+### The time
 
-1. **Merge `Seam.prerenderClock` into the app layer.** Effect reads the time for every span and log line. Next.js fails a prerender that reads `Date.now()`, so a page using `Effect.fn("name")` or `Effect.log` would fail `next build`.
-2. **Start dynamic work with `yield* Seam.connection`.** It waits for a real request, like Next's `connection()`. Put it in a component inside `<Suspense>`, so the rest of the page still prerenders.
-
-```ts
-export const App = Seam.make(Layer.mergeAll(AppLive, Seam.prerenderClock))
-```
+`DateTime.now` and `Clock.currentTimeMillis` wait for a request by themselves under Cache Components, so a page never shows the time of the build:
 
 <<< @/snippets/pages/live-clock.tsx
 
-With `Seam.prerenderClock`, Next.js no longer flags your own reads of the time either. Read the time after `Seam.connection` when it must be fresh.
+Without Cache Components, put `yield* Seam.connection` before it, or a static page keeps the time of the build.
+
+Spans, logs, metrics and schedules read the clock too, but not for your page, so they never make it wait. A page that only logs stays static.
+
+One exception: `Effect.withLogSpan` reads the time as `DateTime.now` does. A static page that uses it fails `next build` with "uncached or runtime data". Move it inside `<Suspense>`, or merge `Seam.prerenderClock` into the app layer. That clock never waits, so with it `DateTime.now` on a static page is the time of the build.
+
+### Without Cache Components
+
+In an app that doesn't set `cacheComponents`, you can make a whole page dynamic instead:
+
+```ts
+export const dynamic = "force-dynamic"
+```
+
+Next.js refuses that line when Cache Components are on.
 
 ## Metadata and other server exports
 

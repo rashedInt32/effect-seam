@@ -16,7 +16,7 @@
 
 ## Build-time construction
 
-`next build` prerenders static pages, which runs their Effects and builds the layer inside the build workers. `generateStaticParams` and static metadata do the same. When the layer needs runtime-only resources, mark those pages `export const dynamic = "force-dynamic"`, or read request data in them. Under Cache Components, start them with `yield* Seam.connection`.
+`next build` prerenders static pages, which runs their Effects and builds the layer inside the build workers. `generateStaticParams` and static metadata do the same. When the layer needs something that exists only at runtime, start the component that uses it with `yield* Seam.connection`. See PAGES.md.
 
 ## Background work
 
@@ -40,6 +40,8 @@ export const JobsLive = Layer.effect(
 ```
 
 The worker is interrupted when the runtime is disposed on a dev reload. In production the runtime lives until the process exits, and finalizers don't run at exit unless the app calls `App.dispose()`. Under `NEXT_MANUAL_SIG_HANDLE`, a `SIGTERM` handler registered in `instrumentation.ts` calls it, then exits. Pass `{ timeout: "10 seconds" }` so a call that never ends, such as a long poll, cannot hold shutdown: work still open then is interrupted, `Seam.after` tasks included. After `App.dispose()` a route answers 503, and a page or an action fails. Handlers hand work to such services, for example by offering to the queue, rather than forking fibers of their own. A handler's fibers end with its request.
+
+A worker that dies is logged and goes to `Seam.ErrorReporter` as entry `"background"`. seam does not restart it: use `Effect.retry` with a `Schedule`, or catch each job's failure inside the loop. Fork it with `Effect.forkScoped`, last in the layer. seam can't report one started with `Effect.forkDetach` or in a `FiberSet`, one that dies before its own layer has finished building, or a fiber that a worker forked.
 
 Connections and pools use `Effect.acquireRelease` in the layer, so a dev reload closes them.
 

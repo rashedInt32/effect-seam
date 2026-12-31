@@ -127,7 +127,7 @@ export const generateMetadata = App.fn({ params: Params }, ({ params }) =>
   Effect.map(findJob(params.id), (job) => ({ title: job.type })))
 ```
 
-- Each set of arguments runs once per request. Callers share the result, and a failure too.
+- Each set of arguments runs once per render. Callers share the result, and a failure too.
 - It is React's `cache` underneath, so it memoizes only during a server render. In actions, routes and tests every call runs.
 - Arguments match by value for primitives and by identity for objects. Pass ids, not fresh objects.
 
@@ -135,21 +135,25 @@ export const generateMetadata = App.fn({ params: Params }, ({ params }) =>
 
 A page that reads no request data and declares no `searchParams` is static: `next build` prerenders it once. Prerendering runs the Effect, so the app layer builds inside `next build`, and the page shows what the services held at that moment.
 
-Add `export const dynamic = "force-dynamic"` to a page when either holds:
+For data that changes at runtime, or a layer that needs something only a running server has, wait for a request first:
 
-- it shows data that changes at runtime, such as service state or database rows,
-- the layer needs something that exists only at runtime, such as a database connection or a runtime secret.
+```tsx
+const JobList = App.component(Effect.gen(function*() {
+  yield* Seam.connection
+  const jobs = yield* Jobs
+  const recent = yield* jobs.recent
+  return <ul>{recent.map((job) => <li key={job.id}>{job.type}</li>)}</ul>
+}))
 
-A page that reads a header or a cookie is dynamic already.
+export default App.page(Effect.sync(() => <Suspense fallback={<p>Loading</p>}><JobList /></Suspense>))
+```
 
-### Cache Components
-
-With `cacheComponents: true`, `export const dynamic` is not allowed. Instead:
-
-- Merge `Seam.prerenderClock` into the app layer: `Seam.make(Layer.mergeAll(AppLive, Seam.prerenderClock))`. Without it, any prerendered page that uses `Effect.fn("name")` or `Effect.log` fails `next build` on `Date.now()`.
-- Start live work with `yield* Seam.connection`, in an `App.component` inside `<Suspense>`. The rest of the page still prerenders.
-- The clock also hides your own time reads from Next's check. Read the time only after `Seam.connection` when it must be fresh.
-- A page or a GET route that reads no request data still prerenders. A tracer in the app layer doesn't change that.
+- Put the read in an `App.component`, start it with `yield* Seam.connection`, and render it inside `<Suspense>`. The rest of the page still prerenders.
+- This works with Cache Components on or off. New apps turn them on, and there `export const dynamic = "force-dynamic"` fails the build.
+- A header or a cookie waits for a request by itself. So do `DateTime.now` and `Clock.currentTimeMillis` with Cache Components on. They need the `<Suspense>` too.
+- Logs, spans, metrics, schedules and `HttpClient`'s trace headers never make a page wait. A page or a GET route that reads no request data stays static, with a tracer or without.
+- `Effect.withLogSpan` does make it wait. On a static page, merge `Seam.prerenderClock` into the app layer. `DateTime.now` is then the time of the build.
+- `next build` fails with "uncached or runtime data" when one of these sits outside `<Suspense>`.
 
 ## Metadata and other server exports
 

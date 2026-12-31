@@ -3,9 +3,10 @@
 //
 // A second fixture, e2e/cache-components, runs `next build && next start`
 // with `cacheComponents: true`. A third, e2e/new-app, is set up as
-// create-next-app sets up a new app, and runs in production and in dev.
+// create-next-app sets up a new app, and runs in production and in dev. The
+// getting-started scenario copies the files that docs page shows into such an app.
 //
-// Usage: node e2e/run.mjs <all|dev|drain|webpack|prod|cache-components|new-app> [...more]
+// Usage: node e2e/run.mjs <all|dev|drain|webpack|prod|cache-components|new-app|getting-started> [...more]
 // Exit code 1 if any check fails. Numbers in [brackets] are SPEC criteria.
 import { spawn } from "node:child_process"
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -800,6 +801,68 @@ const newAppScenario = async () => {
   await serve(new Server(`${scenario}-dev`, "dev", "turbopack", newAppFixture), "next dev")
 }
 
+// [36] What a newcomer does: copy each file the Getting started page shows into
+// a new app, at the path in its first line, and open the page.
+const gettingStartedScenario = async () => {
+  const scenario = "getting-started"
+  const guide = readFileSync(join(repo, "docs/guide/getting-started.md"), "utf8")
+  const files = [...guide.matchAll(/^<<< @\/snippets\/(\S+)/gm)].map(([, file]) => {
+    const text = readFileSync(join(repo, "docs/snippets", file), "utf8")
+    return { path: /^\/\/ (\S+)/.exec(text)?.[1] ?? file, text }
+  })
+  const pagePath = files.find((file) => /^app\/.*page\.tsx$/.test(file.path))?.path ?? ""
+  const url = `/${pagePath.split("/").slice(1, -1).join("/")}`
+  const rows = (html) => [...html.matchAll(/<li>(.*?)<\/li>/g)].map(([, text]) => text)
+
+  // A new app has Cache Components on. An app from before may not.
+  const app = (name, cacheComponents) => {
+    const dir = join(outDir, name)
+    rmSync(dir, { recursive: true, force: true })
+    const write = (path, text) => {
+      mkdirSync(join(dir, path, ".."), { recursive: true })
+      writeFileSync(join(dir, path), text)
+    }
+    // e2e/out/<name> sits one level deeper than the fixtures.
+    const deeper = (path) => readFileSync(join(newAppFixture, path), "utf8").replaceAll("../..", "../../..")
+    const config = deeper("next.config.mjs")
+    write("next.config.mjs", cacheComponents ? config : config.replace(/ {2}cacheComponents: true,\n {2}partialPrefetching: true,\n/, ""))
+    write("tsconfig.json", deeper("tsconfig.json"))
+    write("package.json", JSON.stringify({ name, private: true }))
+    write("app/layout.tsx", readFileSync(join(newAppFixture, "app/layout.tsx"), "utf8"))
+    for (const file of files) write(file.path, file.text)
+    return dir
+  }
+
+  const run = async (mode, cacheComponents) => {
+    const name = `getting-started-${mode}${cacheComponents ? "" : "-older"}`
+    const where = `next ${mode === "prod" ? "start" : "dev"}, ${cacheComponents ? "new app" : "without Cache Components"}`
+    const server = new Server(name, mode, "turbopack", app(name, cacheComponents))
+    try {
+      if (mode === "prod") await server.build()
+    } catch (error) {
+      check(scenario, "36", `${where}: the files build as shown`, false, /(Error|Module not found|Type error): .*|.*not compatible.*/.exec(error.message)?.[0] ?? error.message.slice(-300))
+      return
+    }
+    await server.start()
+    try {
+      const page = await server.get(url)
+      const before = rows(await page.text())
+      check(scenario, "36", `${where}: the page shows rows`, page.status === 200 && before.length > 0, `${page.status}, ${before.length} rows`)
+      const [action] = Object.values(server.manifest().node)
+      if (action === undefined) return
+      const post = await server.formPost(action.exportedName, { text: "from the form" }, url, "actions")
+      const after = rows(await (await server.get(url)).text())
+      check(scenario, "36", `${where}: the form adds a row`, post.status < 400 && after.length === before.length + 1 && after.includes("from the form"),
+        `${post.status}, ${after.length} rows`)
+      const errors = errorLines(server)
+      check(scenario, "36", `${where}: the server logs no errors`, errors.length === 0, errors.slice(0, 2).join(" | "))
+    } finally {
+      await server.stopAndWait()
+    }
+  }
+  await Promise.all([run("prod", true), run("prod", false), run("dev", true)])
+}
+
 // ---- main ----
 const wanted = process.argv.slice(2)
 const all = wanted.length === 0 || wanted.includes("all")
@@ -810,6 +873,7 @@ try {
   if (all || wanted.includes("prod")) await prodScenario()
   if (all || wanted.includes("cache-components")) await cacheComponentsScenario()
   if (all || wanted.includes("new-app")) await newAppScenario()
+  if (all || wanted.includes("getting-started")) await gettingStartedScenario()
 } finally {
   setVersion("v1")
   writeFileSync(pageFile, pageSource)

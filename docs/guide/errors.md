@@ -38,6 +38,10 @@ An action's other failures don't compile. List them in `errors`, or hide them wi
 
 In production, Next.js hides the message of anything thrown and shows a digest instead. The full error stays in the server log. Users never see your internals.
 
+Show that digest, so a user can quote it and you can find the error in the log:
+
+<<< @/snippets/pages/jobs-error.tsx
+
 ## Recover from errors
 
 <<< @/snippets/errors/recover.tsx

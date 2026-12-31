@@ -97,7 +97,7 @@ For a plain byte stream, return `new Response(yield* Stream.toReadableStreamEffe
 
 ## An HttpApi on the same services
 
-`App.api` serves an Effect `HttpApi`, or any `HttpRouter` routes layer, from a catch-all route. Its handlers get the app services.
+`App.api` serves an Effect `HttpApi`, or any `HttpRouter` routes layer, from a catch-all route. Its handlers get the app services, and one that needs a service the app layer lacks doesn't compile. They read the request through `HttpServerRequest`, since `Seam.header` doesn't compile there.
 
 Put the endpoints in a file with no server imports, so client components can import it:
 

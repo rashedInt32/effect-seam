@@ -484,6 +484,61 @@ escape stays as it came. `App.fn` and routes pass theirs through, since a
 second decode would corrupt `100%25`. `SeamTest` takes plain values and
 encodes them for a page and a layout.
 
+**D29. Effect's own clock and trace reads stay out of Next's sight.** Added in
+0.5.0. `create-next-app` turns Cache Components on, and there Next fails a
+prerender that reads `Date.now()` or `Math.random()`. Effect reads the first for
+each span and log line and the second for each trace id, so a new app failed to
+build, or logged errors in production once a prefetch prerendered a page. seam
+puts a clock under every app layer, and wraps the tracer the layer provides. For
+these reads it leaves Next's work-unit store for a moment, as Next does for its
+own spans, and only while Next is watching: in a prerender, or a request that
+renders in stages. So the time is the real one, and a plain request pays one
+store lookup. `DateTime.now` and the `Clock` effects read the time for the
+program, so they wait on Next's `io()` first. A clock in the app layer wins, and
+the program's own `Date.now()` stays flagged. A service may keep the context it
+was built in, so each layer builds on a wrapped tracer, through the memo map.
+Not covered: `Effect.withLogSpan`, which reads the clock exactly as
+`DateTime.now` does and needs a change in Effect; a tracer a service installs
+itself, or one under `Layer.fresh`; and a method run as a root fiber on a
+captured context that holds no tracer. `Seam.prerenderClock` from D19 stays for
+the first.
+
+**D30. `HttpClient` reads Next's fetch cache.** Added in 0.5.0. Effect's client
+sends its span as `b3` and as `traceparent`. Next keys its fetch cache on the
+headers and leaves out only the W3C ones, so with `b3` no cached answer was ever
+found. seam provides a `Fetch` that drops `b3`. One in the app layer wins.
+
+**D31. A handler's child fibers end with it, in every module copy.** Added in
+0.5.0. Effect turns on child interruption at the first `forkChild`, once per
+copy of itself, and Next loads a copy for pages and one for routes. A route's
+fork could then outlive the request. `Seam.make` turns it on first thing, since
+in production the second copy returns early.
+
+**D32. A worker that dies is logged and reported.** Added in 0.5.0, extends D14.
+A worker the layer forks has no caller to fail. `Effect.forkScoped` ties it to
+its layer's scope, so once a layer is built, the fibers in its scope are its
+workers. seam watches those and no others. One that fails goes to
+`Seam.ErrorReporter` as entry `"background"`. The report waits for the whole app
+to build and runs with its services, so a reporter merged beside the worker
+hears it. Interruption is not a failure, nor is `Done`, which ends the fibers
+inside a stream. seam does not restart a worker. Not reported: one started
+another way, one that dies before its own layer has finished building, and what
+a worker forks. Two earlier versions watched every fiber and guessed which were
+workers, and reviews found false reports in both.
+
+**D33. Effect's own `ErrorReporter` hears the same failures.** Added in 0.5.0,
+extends D14. Sentry's Effect layer and others listen there, and heard only
+`App.api`, from Effect's server. seam hands it each fault on its own, without
+the navigation beside it, and skips entry `"api"`. A `Nav` value is marked as
+ignored. `Seam.ErrorReporter` stays, since Effect's cannot be waited for.
+
+**D34. `App.api` checks what each request needs.** Added in 0.5.0, fixes D5 and
+D20. Effect keeps the needs of a request apart from those of the layer, and the
+signature accepted any. A handler that needed a missing service compiled, then
+answered 500. It is now the named error from D20. `Seam.header` is refused there
+too. A layer annotated with `Seam.ApiProvided` hides its needs, so it is not
+checked.
+
 ## API
 
 Names below are the V1 contract. The Success Criteria define the behavior. V1.1
@@ -748,6 +803,27 @@ V1.3:
 
 29. For a URL with percent-encoded characters, a page, its layout and its
     `generateMetadata` read the same decoded param. Tested by e2e.
+
+0.5.0:
+
+30. A new app, with `cacheComponents` and `partialPrefetching` on, no clock
+    layer and an exporting tracer, builds. A page that reads nothing is static.
+    A page that reads `DateTime.now` inside `<Suspense>` shows the time of each
+    request. `next build`, `next start` and `next dev` log no errors, prefetches
+    included. Tested by e2e.
+31. Under `next start`, five loads of a route that calls `HttpClient` with
+    `revalidate` make one upstream request. Tested by e2e.
+32. Under `next start`, a fiber forked in a route handler, or by a service under
+    the handler's timeout, stops when the route ends. Tested by e2e.
+33. A layer's worker that dies is logged and reported once, as `"background"`.
+    A failure the program handles stays quiet. Unit tests and e2e.
+34. Effect's `ErrorReporter` hears a page, an action, a route and an `App.api`
+    failure once each, and a navigation never.
+35. A service missing from the app layer is a named compile error in an
+    `App.api` handler. `Seam.headers` fits a parameter typed `Headers`.
+36. The files the Getting started page shows, copied as written into a new app
+    and into one without Cache Components, build, show rows and take a form
+    post. Tested by e2e.
 
 ## Out of Scope (Deferred)
 

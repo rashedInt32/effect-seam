@@ -23,16 +23,14 @@ const clock: Clock.Clock = {
 }
 
 /**
- * Effect's Clock, reading wall time from `performance.timeOrigin` and
- * `performance.now()` instead of `Date.now()`. Merge it into the app layer
- * when `next.config` sets `cacheComponents: true`.
+ * A clock that never waits for a request, not even for `DateTime.now`. Since
+ * 0.5.0 you rarely need it: the clock seam puts under every app layer already
+ * works under Cache Components.
  *
- * Next.js fails a prerender that reads `Date.now()`, and Effect reads it for
- * every span and log line. So without this, a prerendered page that uses
- * `Effect.fn("name")` or `Effect.log` fails `next build`.
- *
- * Your own reads of the time, such as `DateTime.now`, then go unflagged too.
- * Put `yield* Seam.connection` before any read that must happen per request.
+ * Merge it into the app layer for one case. `Effect.withLogSpan` reads the time
+ * as `DateTime.now` does, so on a static page it fails `next build`. With this
+ * clock it does not. `DateTime.now` on a static page is then the time of the
+ * build, unless `yield* Seam.connection` comes before it.
  *
  * @example
  * export const App = Seam.make(Layer.mergeAll(AppLive, Seam.prerenderClock))

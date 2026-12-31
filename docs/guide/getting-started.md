@@ -1,6 +1,6 @@
 # Getting started
 
-This page takes you from an existing Next.js app to a working seam page in four steps.
+This page takes you from a Next.js app to a page and a form that run on Effect. It is four small files. They work in a new `create-next-app` project and in an app you already have.
 
 ## 1. Install
 
@@ -17,43 +17,41 @@ You need:
 
 ## 2. Write a service
 
-Services are plain Effect. The examples in these docs use one small app: a job queue.
+A service is plain Effect. Nothing here knows about Next.js.
 
-First the data. Schemas and errors live in their own file, so client components can import them too:
-
-<<< @/snippets/lib/jobs/schema.ts
-
-Then the service. It keeps jobs in memory and runs a worker in the background. Skim it for now. Later pages come back to it.
-
-<<< @/snippets/lib/jobs/index.ts
+<<< @/snippets/start/lib/todos.ts
 
 ## 3. Create the app
 
-Call `Seam.make` once, with a layer that provides every service. Put it in a module that every entry point imports.
+Call `Seam.make` once, with a layer that provides your services. Every page, action and route imports `App` from this file.
 
-<<< @/snippets/lib/app.ts
+<<< @/snippets/start/lib/app.ts
 
-`SessionsLive` is a small session service. [Headers and cookies](./request#request-data-in-services) shows it.
+The layer builds on the first request that needs it. You never call `ManagedRuntime.make` or `runPromise` yourself.
 
-The layer builds lazily, on the first request that needs it. You never call `ManagedRuntime.make` or `runPromise` yourself.
+## 4. Write a page and an action
 
-## 4. Write a page
+<<< @/snippets/start/app/todos/page.tsx
 
-<<< @/snippets/pages/jobs-page.tsx
+<<< @/snippets/start/app/todos/actions.ts
 
-Run `next dev` and open `/jobs`. That's it. The page is an Effect, and `Jobs` comes from your layer.
+Run `npm run dev`, open `/todos`, and add one.
+
+- `yield* Todos` gets the service from your layer. If the layer doesn't provide it, the file doesn't compile.
+- `Seam.connection` waits for a real request. Next.js builds the rest of the page ahead of time and fills in the list. [Static or dynamic](./pages#static-or-dynamic) explains when you need it.
+- The form works before JavaScript loads. [Server actions](./actions) shows typed errors and messages beside each field.
+
+The rest of these docs use a bigger example, a job queue with a background worker.
 
 ## When something fails
 
 If the page's Effect fails or dies, seam throws the error to Next.js, which renders the nearest `error.tsx`:
 
-<<< @/snippets/pages/jobs-error.tsx
-
 - In development, you see the real message, in `error.tsx` and in Next's overlay.
 - In production, the browser gets a generic message and a `digest`. The full error stays in the server log.
 - `Nav.redirect` and `Nav.notFound` navigate instead of failing.
 
-[Redirects and errors](./errors) shows how to catch an error in the page, and what actions and routes return.
+[Redirects and errors](./errors) shows an `error.tsx`, how to catch an error in the page, and what actions and routes return.
 
 ## Every entry point is one call
 

@@ -168,7 +168,9 @@ The full port is in [`e2e/fixture`](https://github.com/rashedInt32/effect-seam/t
 - **Type errors that name the mistake.** A missing service, a cookie write in a page or an unlisted action error ends in one line that says so, such as `seam: the app layer does not provide`.
 - **Navigation as values.** `yield* Nav.redirect(url)`, `Nav.notFound`, `Nav.forbidden`, `Nav.unauthorized`. Finalizers run before Next.js navigates, and Next's own `redirect()` still works inside `Effect.tryPromise`.
 - **Route failures.** Navigation becomes 307, 308, 404, 403 or 401. Other failures become a 500, logged with the full cause through your app's logger. A client that disconnects interrupts the Effect.
-- **Tracing and error reports.** With a tracer in your layer, each entry point runs in a span, and routes and actions join the caller's `traceparent`. Logs carry `seam.entry`. `Seam.ErrorReporter` gets every failure nobody handled.
+- **Tracing and error reports.** With a tracer in your layer, each entry point runs in a span, and routes and actions join the caller's `traceparent`. Logs carry `seam.entry`. `Seam.ErrorReporter` gets each failure nobody handled, and so does Effect's own `ErrorReporter`.
+- **Workers that die.** A queue worker you start in the layer with `Effect.forkScoped` is logged and reported when it dies.
+- **New Next.js apps.** `create-next-app` turns Cache Components on. Effect's logs, spans and `HttpClient` work there with no setup, and `DateTime.now` is the time of the request.
 - **HttpApi.** `App.api` serves an Effect `HttpApi` from a catch-all route, on the same services. Client components call it through Effect's `HttpApiClient`, from the same definition.
 - **Server-sent events.** `Seam.sse(jobs.subscribe, Job)` streams one JSON event per value. `Sse.listen` from `effect-seam/client` decodes them in the browser with the same schema.
 - **Guards.** `App.with(CurrentUser, guard)` returns an app whose every page, layout, action and route runs the guard first. It provides the signed-in user or redirects, before any input is read.
@@ -178,7 +180,8 @@ The full port is in [`e2e/fixture`](https://github.com/rashedInt32/effect-seam/t
 
 ## Things to know
 
-- **Static pages build the layer during `next build`.** A page that reads no request data is prerendered, which runs its Effect. If your layer needs runtime-only resources such as a database, add `export const dynamic = "force-dynamic"` to that page. Under Cache Components, start it with `yield* Seam.connection`, and merge `Seam.prerenderClock` into your layer so Effect's timestamps don't fail the build.
+- **Static pages build the layer during `next build`.** A page that reads no request data is prerendered, which runs its Effect. If it needs something that exists only at runtime, such as a database, read it in an `App.component` that starts with `yield* Seam.connection`, inside `<Suspense>`.
+- **`Effect.withLogSpan` on a static page** fails `next build` under Cache Components, because Effect reads its time as it would for `DateTime.now`. Move it inside `<Suspense>`, or merge `Seam.prerenderClock` into your layer.
 - **`Nav.forbidden` and `Nav.unauthorized`** need `experimental: { authInterrupts: true }` in `next.config`.
 - **Recover with `catchTag`.** A catch-all `Effect.catch` also catches navigation. Re-fail values where `Nav.isNavigation(error)` holds.
 - **`"use server"` files export only actions.** Next.js registers every export there as an action, so keep schemas and programs in `lib/`.
@@ -208,7 +211,7 @@ ln -s ../../node_modules/effect-seam/skills/effect-seam .claude/skills/effect-se
 
 ## Status
 
-seam 0.4 targets the App Router on the Node runtime. I test it with Next.js 16.5.1, React 19.3.1, Effect 4.2.1 and TypeScript 7.0.2, under Turbopack and webpack, in dev and production. A second test app builds with Cache Components on and serves it with `next start`. The Pages Router and the edge runtime are untested.
+seam 0.5 targets the App Router on the Node runtime. I test it with Next.js 16.5.1, React 19.3.1, Effect 4.2.1 and TypeScript 7.0.2, under Turbopack and webpack, in dev and production. One test app is set up as `create-next-app` does it, and another check follows the Getting started page word for word. The Pages Router and the edge runtime are untested.
 
 In a production build, seam adds about 0.03 ms per request over a hand-wired `runtime.runPromise`.
 

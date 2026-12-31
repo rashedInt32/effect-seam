@@ -1,12 +1,10 @@
-// app/status/page.tsx, under cacheComponents: true
-import { Seam } from "effect-seam"
+// app/status/page.tsx
 import { DateTime, Effect } from "effect"
 import { Suspense } from "react"
 import { App } from "@/lib/app"
 
 const CheckedAt = App.component(Effect.gen(function*() {
-  // Wait for a real request, so the time is read per request, not at build.
-  yield* Seam.connection
+  // With Cache Components, this waits for a request by itself.
   const now = yield* DateTime.now
   return <p>Checked at {DateTime.formatIso(now)}</p>
 }))

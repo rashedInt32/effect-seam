@@ -1,0 +1,12 @@
+{
+  // The app that Getting started builds. Its files import each other as a reader's do.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "effect-seam": ["../../../src/index.ts"],
+      "@/*": ["./*"]
+    }
+  },
+  "include": ["."],
+  "exclude": []
+}

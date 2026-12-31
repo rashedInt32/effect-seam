@@ -25,7 +25,8 @@ The handlers live in a second file, on your app's services:
 - **The prefix equals the folder.** `app/api/[...path]/route.ts` serves `/api/*`, so the `HttpApi` uses `.prefix("/api")`.
 - **More specific folders still win.** `app/api/jobs/stream/route.ts` handles its own path, and the catch-all handles the rest.
 - **It takes any routes layer.** `App.api` accepts an `HttpApi` layer, or any `HttpRouter` routes layer.
-- **Handlers get app services.** They read the request through Effect's `HttpServerRequest`, not `Seam.header`.
+- **Handlers get app services.** A service your app layer lacks is a compile error that starts with `seam:`, as in a page.
+- **Handlers read the request through Effect's `HttpServerRequest`.** `Seam.header` and the like don't compile there.
 - **Your tracer and logger see each request.** A tracer or logger in your app layer gets the server's request span and its access log.
 - **Bodies stop at 1 MiB.** A bigger body answers 413, the same default as `App.route`. Raise it with Effect's `HttpIncomingMessage.MaxBodySize`, provided in your routes layer or app layer.
 - **Your app layers are built once.** A routes layer that provides an app layer again, such as `Layer.provide(JobsLive)`, gets the one the runtime already built.
