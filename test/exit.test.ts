@@ -105,6 +105,60 @@ describe("toThrowable", () => {
     expect(toThrowable(Cause.fail(boom))).toBe(boom)
   })
 
+  it("lets Next.js write to a message that was only a getter, as a schema error's is", async () => {
+    class Wrapped extends Schema.TaggedError<Wrapped>()("Wrapped", { cause: Schema.Defect() }) {
+      override get message() {
+        return `Query failed: ${this.cause}`
+      }
+    }
+    const decode = await Effect.runPromise(Effect.flip(Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.Int }))({ id: "x" })))
+    for (const [error, words] of [[new Wrapped({ cause: "down" }), "Query failed: down"], [decode, 'Expected number\n  at ["id"]']] as const) {
+      const thrown = toThrowable(Cause.fail(error)) as Error
+      expect(thrown).toBe(error)
+      expect(thrown.message).toBe(words)
+      expect(Object.keys(thrown)).not.toContain("message")
+      thrown.message = `${thrown.message}, seen`
+      expect(thrown.message).toBe(`${words}, seen`)
+    }
+  })
+
+  it("does so for a message set read-only on the error, and follows a getter until someone writes", () => {
+    const fixed = Object.defineProperty(new Error(), "message", { value: "fixed", configurable: true }) as Error
+    const own = Object.defineProperty(new Error(), "message", { get: () => "own", configurable: true }) as Error
+    for (const [error, words] of [[fixed, "fixed"], [own, "own"]] as const) {
+      const thrown = toThrowable(Cause.die(error)) as Error
+      expect(thrown.message).toBe(words)
+      thrown.message = "written"
+      expect(thrown.message).toBe("written")
+    }
+    class Many extends Error {
+      readonly issues = ["a"]
+      override get message() {
+        return this.issues.join(", ")
+      }
+    }
+    const many = new Many()
+    toThrowable(Cause.die(many))
+    many.issues.push("b")
+    expect(many.message).toBe("a, b")
+    // An ordinary error is not touched at all.
+    const plain = new Error("plain")
+    expect(Object.getOwnPropertyDescriptors(toThrowable(Cause.die(plain)))).toEqual(Object.getOwnPropertyDescriptors(plain))
+    expect(Object.hasOwn(toThrowable(Cause.fail(new Boom({ reason: "x" }))) as object, "message")).toBe(false)
+  })
+
+  it("leaves an error it can't change, or whose message throws, as it is", () => {
+    const frozen = Object.freeze(new Boom({ reason: "x" }))
+    expect(toThrowable(Cause.fail(frozen))).toBe(frozen)
+    class Bad extends Error {
+      override get message(): string {
+        throw new Error("no message")
+      }
+    }
+    const bad = new Bad()
+    expect(toThrowable(Cause.die(bad))).toBe(bad)
+  })
+
   it("wraps a non-Error with its tag and keeps it as cause", () => {
     const thrown = toThrowable(Cause.fail({ _tag: "Plain" })) as Error
     expect(thrown).toBeInstanceOf(Error)

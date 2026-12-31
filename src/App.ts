@@ -13,7 +13,7 @@ import { mountApi } from "./internal/api.ts"
 import { type Guards, runExit, split, toEffect, unguarded } from "./internal/call.ts"
 import * as Decode from "./internal/decode.ts"
 import { type DurationOption, readDuration } from "./internal/duration.ts"
-import { throwFailure } from "./internal/exit.ts"
+import { throwFailure, withWritableMessage } from "./internal/exit.ts"
 import type { Method, NextFnProps, NextLayoutProps, NextPageProps, ParamsRouteExport, RouteExport } from "./internal/exports.ts"
 import { observe } from "./internal/observe.ts"
 import { makeRoute } from "./internal/route.ts"
@@ -736,7 +736,10 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded, errorRespons
     api: <E, RA>(routes: Layer.Layer<never, E, RA>) => mountApi(key, routes),
     run,
     fn,
-    ready: () => Runtime.withSlot(key, (_slot, runtime) => runtime.runPromise(Effect.void)),
+    ready: () =>
+      Runtime.withSlot(key, (_slot, runtime) => runtime.runPromise(Effect.void)).catch((error: unknown) => {
+        throw withWritableMessage(error)
+      }),
     dispose: (options?: DisposeOptions) => {
       // A timeout it cannot read rejects, rather than throwing in a signal handler.
       let timeout: number | undefined

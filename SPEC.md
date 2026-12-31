@@ -621,6 +621,17 @@ below the whole stack. The path itself is left out, since a path can hold a
 token. Every log line in a route also carries the pattern as `http.route`, but
 only when Next's store gives it, never a guess.
 
+**D41. What seam throws to Next.js has a message Next.js can write to.** Added in
+0.6.2. `next dev` writes to an error's `message` before it prints it. A schema
+error's message is a getter, and so is that of a tagged error with a
+`get message()`, which these docs teach. Next.js then failed with a `TypeError`
+of its own, and the terminal never named the real error. A failed
+`instrumentation.ts` does the same, also in production, so `App.ready()` hid
+which variable a `Config` missed. seam gives such an error an own `message` that
+takes a write and says the same words until then, on the same object. That goes
+for what a page, an action, `App.ready()` and `App.api` throw. An error it can't
+change, such as a frozen one, goes out as it is.
+
 ## API
 
 Names below are the V1 contract. The Success Criteria define the behavior. V1.1
@@ -938,6 +949,13 @@ V1.3:
 
 44. The log line of a failed route names its method and pattern, also for what it
     streams, its `after` work and `App.api`. Since 0.6.1. Unit, and e2e.
+
+0.6.2:
+
+45. In a new app, a page that fails on a schema error, or on an error whose
+    message is a getter, says why in the terminal, under `next dev` and
+    `next start`. Tested by e2e. `App.ready()` names a missing `Config` variable
+    after Next.js wrote to the message. Unit.
 
 ## Out of Scope (Deferred)
 

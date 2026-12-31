@@ -151,10 +151,45 @@ export const isControlFlow = (value: unknown): boolean => {
   return false
 }
 
+const describedMessage = (error: object): PropertyDescriptor | undefined => {
+  for (let at: object | null = error; at !== null; at = Object.getPrototypeOf(at) as object | null) {
+    const found = Object.getOwnPropertyDescriptor(at, "message")
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+
+/**
+ * Lets Next.js write to an error's `message`, as `next dev` and a failed
+ * `instrumentation.ts` do. A schema error, a `Config` error and a tagged error
+ * with a `get message()` refuse that, so Next.js failed with a TypeError of its
+ * own, and nobody saw the real error. The words stay the error's own until
+ * something writes. An error that takes a write already is not touched. See SPEC D41.
+ */
+export const withWritableMessage = <E>(error: E): E => {
+  if (typeof error !== "object" || error === null) return error
+  const found = describedMessage(error)
+  if (found === undefined || found.writable === true || found.set !== undefined) return error
+  let written: { readonly message: unknown } | undefined
+  try {
+    Object.defineProperty(error, "message", {
+      configurable: true,
+      enumerable: false,
+      get: () => written === undefined ? found.get === undefined ? found.value : found.get.call(error) : written.message,
+      set: (message: unknown) => {
+        written = { message }
+      },
+    })
+  } catch {
+    // Frozen. It goes out as it is.
+  }
+  return error
+}
+
 /** The value to throw for an unhandled failure: the original Error when there is one. */
 export const toThrowable = (cause: Cause.Cause<unknown>): unknown => {
   const value = Cause.squash(cause)
-  if (value instanceof Error) return value
+  if (value instanceof Error) return withWritableMessage(value)
   const tag = typeof value === "object" && value !== null && "_tag" in value ? String(value._tag) : undefined
   return new Error(tag ? `Unhandled failure: ${tag}` : `Unhandled failure: ${String(value)}`, { cause: value })
 }

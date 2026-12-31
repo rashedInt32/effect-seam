@@ -845,6 +845,14 @@ const newAppScenario = async () => {
       await wait(300)
       const errors = errorLines(server)
       check(scenario, "30", `${mode}: the server logs no errors`, errors.length === 0, errors.slice(0, 2).join(" | "))
+      // [45] Next.js writes to the message of what a page throws, and lost the error when it could not
+      const said = async (kind, words) => {
+        await (await server.get(`/broken/${kind}`)).text()
+        return waitFor(() => server.serverOutput().includes(words), 2000)
+      }
+      const told = [await said("decode", 'at ["total"]'), await said("wrapped", "Error: connect ECONNREFUSED")]
+      check(scenario, "45", `${mode}: the terminal says why a page failed, for a schema and for an error with a message getter`,
+        told.every(Boolean) && !server.serverOutput().includes("which has only a getter"), `decode ${told[0]}, getter ${told[1]}`)
     } finally {
       await server.stopAndWait()
     }
