@@ -150,12 +150,14 @@ export const makeRoute = (key: string, guards: Guards, appResponse?: ErrorRespon
     /** Whether something outside the handler may have interrupted it: the client, or a disposal. */
     const mayInterrupt = () => left() || ending?.aborted === true
     const snap = snapshot()
+    // Read here, before any await, where Next.js's store is in reach.
+    const pattern = servedRoute()
     const rawParams = await context?.params
     // False when the program never ran, such as when the app layer fails to build.
     let ran = false
     let ending: AbortSignal | undefined
     let asked: Asked | undefined
-    const origin = { request, route: () => snap(servedRoute) ?? routeKey(pathOf(request), rawParams) }
+    const origin = { request, route: () => pattern ?? routeKey(pathOf(request), rawParams) }
     const decodeAndHandle = Effect.gen(function*() {
       if (Body.dropped(request)) return clientLeft()
       const params = yield* decodeParams(rawParams ?? {})
@@ -194,17 +196,19 @@ export const makeRoute = (key: string, guards: Guards, appResponse?: ErrorRespon
       observe("route", { key,
         span: () => {
           const path = pathOf(request)
-          const pattern = origin.route()
+          const route = origin.route()
           return {
-            name: `${request.method} ${pattern}`,
+            name: `${request.method} ${route}`,
             kind: "server",
-            attributes: { "http.request.method": request.method, "url.path": path, "http.route": pattern },
+            attributes: { "http.request.method": request.method, "url.path": path, "http.route": route },
             // A prerender has no caller to continue a trace from. Next.js's
             // store for it is only reachable in the call's own context.
             parent: snap(prerendering) ? undefined : parentFrom(request.headers.get("traceparent")),
           }
         },
-        annotations: { "seam.entry": "route", "http.request.method": request.method },
+        annotations: pattern === undefined
+          ? { "seam.entry": "route", "http.request.method": request.method }
+          : { "seam.entry": "route", "http.request.method": request.method, "http.route": pattern },
         mayInterrupt,
         log: true,
       }),

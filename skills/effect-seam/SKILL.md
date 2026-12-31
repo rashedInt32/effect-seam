@@ -72,6 +72,7 @@ A handler is an Effect, or a function from props to an Effect. `Effect.fn("Name"
 - Keep entry points thin: decode, read the request, call a service, return JSX or a `Response`. Business rules live in services.
 - Decode every input where it enters: `params` and `searchParams` options on pages, `input` on actions, `params`, `searchParams` and `body` on routes.
 - Model expected failures as `Schema.TaggedError`. List the ones the browser should see in the action's `errors`, and `Effect.orDie` the rest. An unlisted action error doesn't compile.
+- Run a promise that rejects only when something is broken, such as a database query, with `Effect.promise`. The rejection is a defect: a page throws the original error, a route answers 500, and nobody unwraps it. Use `Effect.tryPromise` only where you recover. See ERRORS.md.
 - When an API answers errors in its own shape, set `errorResponse` once on `Seam.make`, not a `catchTag` per route. See ROUTES.md.
 - A type error whose last line starts with `seam:` names the mistake: a service missing from the app layer, a cookie or cache write outside an action or route, or an unlisted action error.
 - Guard signed-in pages, actions and routes with a guarded app from `App.with`, never with a check in a layout. See PAGES.md.

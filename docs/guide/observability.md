@@ -26,7 +26,7 @@ A route continues the trace in the request's `traceparent` header. An action doe
 
 ## Log annotations
 
-Every log line inside an entry point carries `seam.entry`, such as `"page"` or `"route"`. Route logs also carry `http.request.method`. Use them to filter logs by entry point.
+Every log line inside an entry point carries `seam.entry`, such as `"page"` or `"route"`. Route logs also carry `http.request.method` and `http.route`, the pattern, such as `/api/jobs/[id]`. Use them to filter logs by entry point.
 
 ## Failures nobody handled
 
@@ -41,7 +41,7 @@ A failure can have several parts, such as a redirect plus a cleanup step that di
 
 Everything else is a failure nobody handled. seam then does two things:
 
-1. **Routes log it.** A route answers 500 itself, so Next.js never sees the error. seam logs it through your app's logger at error level, with the full cause. The default logger writes it to stderr.
+1. **Routes log it.** A route answers 500 itself, so Next.js never sees the error. seam logs it through your app's logger at error level, with the full cause. The default logger writes it to stderr. The line names the route: `seam: route failed: POST /api/jobs/[id]`.
 2. **Every entry point reports it.** seam calls `Seam.ErrorReporter` inside the request's span, before it answers. The report's `entry` names where it came from: `"page"`, `"layout"`, `"component"`, `"action"`, `"route"`, `"api"`, `"fn"`, `"run"`, `"after"` or `"background"`. The last is [a worker that died](./runtime#when-a-worker-dies). For a route and `App.api` the report also holds the `request` and its `route`, such as `/api/jobs/[id]`. What a route streams and its `Seam.after` work carry them too.
 
 Pages, layouts and actions still throw to Next.js, which logs the error and shows your error boundary.
@@ -58,7 +58,7 @@ Pages, layouts and actions still throw to Next.js, which logs the error and show
 
 ### Give a wrapping error a message
 
-What a page fails with is what your tracker sees. A tagged error that wraps another has an empty message of its own, so every failed query looks like the same nameless error. Put the inner words in it:
+What a page fails with is what your tracker sees. If nobody recovers from an error, [don't wrap it](./moving#failures-nobody-expects). When you do wrap one, keep its words. A tagged error that wraps another has an empty message of its own, so every failed query looks like the same nameless error. Put the inner words in it:
 
 <<< @/snippets/observability/query-failed.ts
 

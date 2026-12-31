@@ -101,21 +101,27 @@ const reportToEffect = (cause: Cause.Cause<unknown>): Effect.Effect<void> =>
 
 /**
  * Logs a failure when `log` is set, then hands it to both kinds of reporter.
- * Never fails. See SPEC D33. A route's request is on its `RequestContext`,
+ * Never fails. See SPEC D33 and D40. A route's request is on its `RequestContext`,
  * which what it streams and its `after` work keep. `App.api` passes its own.
  */
 export const report = (entry: Entry, cause: Cause.Cause<unknown>, log: boolean, origin?: Origin): Effect.Effect<void> =>
   Effect.gen(function*() {
-    // stderr for the default logger, as console.error was, since hosts grade stderr as errors.
-    const what = entry === "background" ? "a background fiber" : entry
-    if (log) yield* Effect.provideService(Effect.logError(`seam: ${what} failed`, cause), References.LogToStderr, true)
+    const context = yield* Effect.serviceOption(RequestContext)
+    const from = origin ?? (Option.isSome(context) ? originOf(context.value) : undefined)
+    // A failure must be told even when its route can't be, as with a stub request in a test, whose URL has no host.
+    const route = from === undefined ? undefined : yield* Effect.catchCause(Effect.sync(from.route), () => Effect.succeed(undefined))
+    if (log) {
+      const what = entry === "background" ? "a background fiber" : entry
+      // In the message, not only an annotation, which the default logger prints below the whole stack.
+      const where = from === undefined || route === undefined ? "" : `: ${from.request.method} ${route}`
+      // stderr for the default logger, as console.error was, since hosts grade stderr as errors.
+      yield* Effect.provideService(Effect.logError(`seam: ${what} failed${where}`, cause), References.LogToStderr, true)
+    }
     // Effect's HTTP server has already told Effect's reporters what App.api answered.
     if (entry !== "api") yield* reportToEffect(cause)
     const reporter = yield* ErrorReporter
-    const context = yield* Effect.serviceOption(RequestContext)
-    const from = origin ?? (Option.isSome(context) ? originOf(context.value) : undefined)
     yield* callReporter(Effect.suspend(() =>
-      reporter.report(from === undefined ? { entry, cause } : { entry, cause, request: from.request, route: from.route() })
+      reporter.report(from === undefined ? { entry, cause } : { entry, cause, request: from.request, route })
     ))
   })
 

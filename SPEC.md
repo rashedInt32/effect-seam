@@ -612,6 +612,15 @@ with the first event.
 **D39. `App.fn` takes a plain Effect.** Added in 0.6.0, as every other entry
 does.
 
+**D40. A failure's log line names its route.** Added in 0.6.1, extends D14. An
+audit of a real app found 26 lines of `seam: route failed` in one run, with only
+the method beside them, where the app had once written a label by hand in 99
+handlers. The line now ends with the method and Next's pattern, as D37 gives the
+reporter. They are in the message, since the default logger prints annotations
+below the whole stack. The path itself is left out, since a path can hold a
+token. Every log line in a route also carries the pattern as `http.route`, but
+only when Next's store gives it, never a guess.
+
 ## API
 
 Names below are the V1 contract. The Success Criteria define the behavior. V1.1
@@ -924,6 +933,11 @@ V1.3:
     layer builds answers 503.
 43. `App.fn(effect)` compiles and runs. `Seam.sse` with `keepAlive: false` sends
     only `data:` frames.
+
+0.6.1:
+
+44. The log line of a failed route names its method and pattern, also for what it
+    streams, its `after` work and `App.api`. Since 0.6.1. Unit, and e2e.
 
 ## Out of Scope (Deferred)
 

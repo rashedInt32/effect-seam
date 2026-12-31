@@ -672,8 +672,8 @@ const prodScenario = async () => {
     check(scenario, "38", "errorResponse leaves a redirect alone", moved.status === 307 && moved.headers.get("location") === "/login",
       `${moved.status} ${moved.headers.get("location")}`)
     const told = server.events().filter((e) => e.ev === "error-report").map((e) => `${e.entry} ${e.route} ${e.path}`)
-    const died = server.serverOutput().split("errors route died").length > 1
-    check(scenario, "41", "the defect alone is logged and reported, with its request and route pattern",
+    const died = server.serverOutput().includes("seam: route failed: GET /api/errors/[kind]") && server.serverOutput().includes("errors route died")
+    check(scenario, "41", "the defect alone is logged and reported, both with its method and route pattern",
       died && told.join() === "route /api/errors/[kind] /api/errors/defect", told.join() || "none")
     await nativeFetch(server.base + "/api/orgs/settings/settings")
     const org = server.events().filter((e) => e.ev === "error-report").at(-1)

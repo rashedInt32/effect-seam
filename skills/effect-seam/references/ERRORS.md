@@ -47,6 +47,8 @@ Effect.gen(function*() {
 
 Never test a service's error with `instanceof`. In production Next.js loads its class twice, once for pages and once for routes, and the services of both come from one copy. Compare `_tag`, or use `catchTag`.
 
+Don't wrap every rejected promise in one typed error, such as `Unexpected`. Pages then fail with the wrapper, and it needs unwrapping everywhere. `Effect.promise` makes the rejection a defect that keeps the original error. On such an Effect `mapError`, `Effect.catch` and `orElseSucceed` compile and never run, so recover with `Effect.catchDefect`, or use `Effect.tryPromise` there.
+
 A catch-all recovery also receives `Navigation` failures. Re-fail them so the redirect still happens:
 
 ```ts
@@ -67,8 +69,8 @@ For new code, prefer `Nav.*`: it stays a typed value until seam hands it over.
 
 - With a tracer in the app layer, each entry point runs in a span: `GET /jobs/[id]` for routes, `seam.page`, `seam.layout`, `seam.component`, `seam.action`, `seam.fn`, `seam.run`, and `seam.after` for `Seam.after` tasks. Without one, seam opens no span.
 - Routes and actions continue the caller's W3C `traceparent`. An invalid header starts a new trace.
-- Log lines inside an entry point carry `seam.entry`. Route logs also carry `http.request.method`.
-- A route failure nobody handled is logged at error level through the app's logger, with its cause, and answers 500.
+- Log lines inside an entry point carry `seam.entry`. Route logs also carry `http.request.method` and `http.route`, the pattern.
+- A route failure nobody handled is logged at error level through the app's logger, with its cause, and answers 500. The line names it: `seam: route failed: POST /api/jobs/[id]`.
 - `Seam.ErrorReporter` receives `{ entry, cause }`, plus `request` and `route` (the pattern, such as `/api/jobs/[id]`) for a route and `App.api`, for every failure nobody handled, from every entry point including `App.api` (entry `"api"`), and for a worker in the layer that died (entry `"background"`). Effect's own `ErrorReporter` hears the same failures, so wire an error tracker to one of the two, not both. Navigation, Next.js control flow, a client that left, declared action errors and bad input are never reported. Provide it in the app layer:
 
 ```ts

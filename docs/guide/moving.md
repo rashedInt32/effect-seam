@@ -15,6 +15,22 @@ Clients of an existing API read its errors in one shape. Say that shape once, wi
 
 A handler that caught its own crash and answered 500 often only logged it. With `errorResponse` seam logs that 500 and sends it to [`Seam.ErrorReporter`](./observability#send-failures-to-an-error-tracker) too, so expect your tracker to hear of a few more.
 
+## Failures nobody expects
+
+Most promises you wrap reject only when something is broken: the database is down, a library has a bug. Run those with `Effect.promise`. The rejection becomes a defect, so no caller has to handle it:
+
+<<< @/snippets/moving/query.ts
+
+- A page throws the database's own error to Next.js, and your error tracker shows its words.
+- A route answers 500, or what your `errorResponse` says. seam logs it with the route's name and reports it.
+- Where a failure has an answer, use `Effect.tryPromise` and recover right there.
+
+Don't wrap every rejection in one error type of your own, such as `Unexpected`. Each page then fails with that wrapper, and you need code to take it off again. The app I moved had three helpers for it.
+
+::: warning Look for recovery code when you change a call
+An Effect from `Effect.promise` can't fail, as far as its type says. `mapError`, `Effect.catch` and `orElseSucceed` on it still compile, and never run. `catchTag` stops compiling, so it is safe. To recover from a defect, use `Effect.catchDefect`.
+:::
+
 ## What behaves differently
 
 - **Page params arrive decoded.** Next.js passes a page `%C3%A9t%C3%A9`, and seam passes `été`. If your page looked the encoded text up, it now finds what it missed. `generateMetadata` got decoded params already.

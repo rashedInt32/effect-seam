@@ -1,7 +1,7 @@
 // SPEC D37: a report says which request failed, for routes, what they stream,
 // their after work, and App.api.
 import { afterEach, expect, it, vi } from "@effect/vitest"
-import { Effect, Layer, Schema, Stream } from "effect"
+import { Effect, Layer, Logger, References, Schema, Stream } from "effect"
 import { HttpRouter } from "effect/http"
 import * as Runtime from "../src/internal/runtime.ts"
 import { SeamTest } from "../src/testing.ts"
@@ -16,9 +16,15 @@ afterEach(() => {
 })
 
 const setup = () => {
-  vi.spyOn(console, "error").mockImplementation(() => {})
   const reports: Array<Seam.ErrorReport> = []
-  return { reports, App: Seam.make(Layer.succeed(Seam.ErrorReporter, { report: (report) => Effect.sync(() => reports.push(report)) })) }
+  const logs: Array<{ message: string; annotations: Record<string, unknown> }> = []
+  const App = Seam.make(Layer.mergeAll(
+    Layer.succeed(Seam.ErrorReporter, { report: (report) => Effect.sync(() => reports.push(report)) }),
+    Logger.layer([Logger.make(({ message, fiber }) => {
+      logs.push({ message: String(message), annotations: { ...fiber.getRef(References.CurrentLogAnnotations) } })
+    })]),
+  ))
+  return { App, reports, logs, failed: () => logs.map(({ message }) => message.split(",")[0]).filter((message) => message?.startsWith("seam: ")) }
 }
 const at = (reports: ReadonlyArray<Seam.ErrorReport>) => reports.map(({ entry, request, route }) => [entry, request?.url, route])
 const request = () => new Request("http://x/api/jobs/7", { method: "POST" })
@@ -66,6 +72,41 @@ it("App.api still reports when Next.js's params reject", async () => {
   params.catch(() => {})
   await inRequest({}, () => POST(request(), { params })).catch(() => undefined)
   expect(reports.map(({ entry }) => entry)).toEqual(["api"])
+})
+
+it("the log line of a failure names its route too, so it reads without a tracker (SPEC D40)", async () => {
+  const { App, failed } = setup()
+  await inRequest({}, () => App.route(Effect.die("boom"))(request(), context))
+  await (await inRequest({}, () => App.route(Seam.sse(Stream.die("late"), Schema.String))(request(), context))).text()
+  await SeamTest.route(App.route(Effect.as(Seam.after(Effect.die("after")), new Response())), request(), { params: { id: "7" } })
+  const { POST } = App.api(HttpRouter.add("POST", "/api/jobs/:id", Effect.die("boom")))
+  await inRequest({}, () => POST(request(), { params: Promise.resolve({ path: ["jobs", "7"] }) }))
+  expect(failed()).toEqual([
+    "seam: route failed: POST /api/jobs/[id]",
+    "seam: route failed: POST /api/jobs/[id]",
+    "seam: after failed: POST /api/jobs/[id]",
+    "seam: api failed: POST /api/[...path]",
+  ])
+})
+
+it("every log line in a route carries the pattern Next.js serves, and none when seam would have to guess", async () => {
+  const { App, logs } = setup()
+  const GET = App.route(Effect.map(Effect.log("inside"), () => new Response("ok")))
+  await servedRoutes.run({ route: "/api/[org]/settings" }, () => inRequest({}, () => GET(new Request("http://x/api/a/settings"), context)))
+  await inRequest({}, () => GET(new Request("http://x/api/a/settings"), context))
+  expect(logs.map(({ annotations }) => annotations)).toEqual([
+    { "seam.entry": "route", "http.request.method": "GET", "http.route": "/api/[org]/settings" },
+    { "seam.entry": "route", "http.request.method": "GET" },
+  ])
+})
+
+it("still logs and reports a failure whose route can't be told, as with a stub request in a test", async () => {
+  const { App, reports, failed } = setup()
+  const stub = { method: "POST", url: "/api/jobs/7", headers: new Headers(), body: null, signal: new AbortController().signal }
+  const response = await inRequest({}, () => App.route(Effect.die("boom"))(stub as unknown as Request, context))
+  expect(response.status).toBe(500)
+  expect(failed()).toEqual(["seam: route failed"])
+  expect(reports.map(({ entry, request, route }) => [entry, request === stub, route])).toEqual([["route", true, undefined]])
 })
 
 it("a page has neither", async () => {

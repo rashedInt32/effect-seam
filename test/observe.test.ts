@@ -135,7 +135,7 @@ describe("failures nobody handled", () => {
       const response = await inRequest({}, () => GET(new Request("http://x/a"), { params: Promise.resolve({}) }))
       expect(response.status).toBe(500)
       expect(reports).toEqual([{ entry: "route", cause: expect.stringContaining("Broken") }])
-      const failed = logs.find((log) => log.message.includes("seam: route failed"))!
+      const failed = logs.find((log) => log.message.includes("seam: route failed: GET /a"))!
       expect(failed.cause).toContain("Broken")
       expect(error).not.toHaveBeenCalled()
     } finally {
