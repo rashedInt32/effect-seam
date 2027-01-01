@@ -1,6 +1,6 @@
 // Plain data, safe to import from client components.
 import { Form } from "effect-seam/client"
-import { Schema } from "effect"
+import { Schema, SchemaTransformation } from "effect"
 import { AnyText, Text } from "@/lib/text"
 
 export const kinds = {
@@ -12,8 +12,24 @@ export const kinds = {
 export const JobKind = Schema.Literals(["full-time", "part-time", "contract"])
 export const JobId = Schema.String.check(Schema.isUUID())
 
+// People write 45000, 45,000, 45.000, 45 000 and €45000, and mean the same.
+// Read as it stands, 45.000 would be forty-five.
+const GROUPED = /^\d{1,3}(?:[.,\s]\d{3})+$/
+const Amount = Schema.String.pipe(Schema.decodeTo(
+  Schema.FiniteFromString,
+  SchemaTransformation.transform({
+    decode: (text: string) => {
+      const plain = text.trim().replace(/^[€$£]\s*/, "")
+      return GROUPED.test(plain) ? plain.replace(/\D/g, "") : plain
+    },
+    encode: (text) => text,
+  }),
+))
 const Salary = Form.Optional(
-  Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000_000 })),
+  Amount.check(
+    Schema.isInt(),
+    Schema.isBetween({ minimum: 1, maximum: 10_000_000 }),
+  ),
 )
 
 // What the form sends. Without an id it is a new job.

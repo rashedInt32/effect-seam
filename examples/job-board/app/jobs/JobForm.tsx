@@ -50,8 +50,8 @@ export function JobForm({ job }: { readonly job?: Job }) {
         </Field>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <TextField label="Salary from" inputMode="numeric" error={form.error("salaryMin")} {...form.field("salaryMin", job?.salaryMin ?? "")} />
-          <TextField label="Salary to" inputMode="numeric" error={form.error("salaryMax")} {...form.field("salaryMax", job?.salaryMax ?? "")} />
+          <TextField label="Salary from, in euros (optional)" inputMode="numeric" error={form.error("salaryMin")} {...form.field("salaryMin", job?.salaryMin ?? "")} />
+          <TextField label="Salary to, in euros (optional)" inputMode="numeric" error={form.error("salaryMax")} {...form.field("salaryMax", job?.salaryMax ?? "")} />
         </div>
         <TextField
           label="What is it about?"

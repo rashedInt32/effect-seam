@@ -37,7 +37,13 @@ const person = async (browser, base) => {
     if (message.type() === "error" && !/status of 404|\[DOM\]/.test(message.text())) problems.push(message.text().slice(0, 300))
   })
   page.on("pageerror", (error) => problems.push(String(error).slice(0, 300)))
-  return { context, page, problems }
+  // Deleting asks first. `answer.yes` is what this person says.
+  const answer = { yes: true, asked: 0 }
+  page.on("dialog", (dialog) => {
+    answer.asked += 1
+    return answer.yes ? dialog.accept() : dialog.dismiss()
+  })
+  return { context, page, problems, answer }
 }
 /** Waits until the page's own form is React's. The one in the header comes and goes. */
 const started = (page) =>
@@ -90,6 +96,15 @@ const anyone = async (browser, base) => {
   await page.waitForSelector("main li")
   const all = await titles(page)
   check("the home page shows the sample jobs", ["Lighthouse keeper", "Support engineer"].every((title) => all.includes(title)), all.join(", "))
+  const finds = {}
+  for (const words of ["ghent baker", "lisbon frontend", "crumb co", "sourdough", "  baker  ", "remote part time"]) {
+    await page.fill("input[name=q]", words)
+    await page.waitForURL((url) => url.searchParams.get("q") === words.trim())
+    await page.waitForFunction(() => document.querySelector("[role=search]").getAttribute("aria-busy") === "false")
+    finds[words] = (await titles(page)).join()
+  }
+  check("a search takes words in any order, and looks at everything a job says",
+    String(Object.values(finds)) === "Night baker,Frontend engineer,Night baker,Night baker,Night baker,Support engineer", JSON.stringify(finds))
   await page.fill("input[name=q]", "ghent")
   await page.press("input[name=q]", "Enter")
   await page.waitForURL(/q=ghent/)
@@ -186,7 +201,7 @@ const members = async (browser, base, sql) => {
   const id = page.url().split("/").at(-1)
   // A form sends its line breaks as two characters.
   const text = (await page.innerText("main")).replaceAll("\r", "")
-  check("the job shows as it was typed", ["Kite maker", "Upwind · Tarifa · Remote", "Contract", "900 to 1,200", "Make kites.\nFly them."].every((part) => text.includes(part)), text)
+  check("the job shows as it was typed", ["Kite maker", "Upwind · Tarifa · Remote", "Contract", "€900 to €1,200", "Make kites.\nFly them."].every((part) => text.includes(part)), text)
   check("its title is the page's", (await page.title()) === "Kite maker at Upwind · Job board", await page.title())
   await visit(page, "/jobs/new")
   await fill(page, { ...JOB, title: "kite MAKER" })
@@ -334,7 +349,8 @@ const members = async (browser, base, sql) => {
  */
 const byHand = async (browser, base, demo) => {
   const who = demo ? "demo, by hand" : "by hand"
-  const { context, page, problems } = await person(browser, base)
+  const { answer, context, page, problems } = await person(browser, base)
+  await page.setViewportSize({ width: 375, height: 740 })
   const heading = (text) => page.waitForSelector(`h1:visible >> text="${text}"`)
   const seen = (id) => page.locator(`#${id}:visible`)
   const count = (n) => page.waitForFunction((n) => [...document.querySelectorAll("main li")].filter((item) => item.checkVisibility()).length === n, n)
@@ -405,9 +421,35 @@ const byHand = async (browser, base, demo) => {
   await seen("company").fill("By hand Ltd")
   await press("Save")
   await page.waitForSelector("main p:visible >> text=By hand Ltd")
+  answer.yes = false
+  await press("Delete")
+  await page.waitForTimeout(500)
+  const stayed = answer.asked === 1 && (await page.locator(`h1:visible >> text="${title}"`).count()) === 1
+  answer.yes = true
   await press("Delete")
   await count(6)
-  check(`${who}: a job can be edited and deleted`, true)
+  check(`${who}: a job can be edited, and deleting asks first`, stayed && answer.asked === 2, `${stayed} ${answer.asked}`)
+  await page.goBack()
+  await page.waitForSelector("main:visible >> text=Nothing here")
+  check(`${who}: Back doesn't bring a deleted job back`, true)
+
+  await page.click("header >> text=Post a job")
+  await heading("Post a job")
+  const word = "W".repeat(80)
+  for (const [id, value] of Object.entries({ ...JOB, title: word, salaryMin: "45.000", salaryMax: "€52,000", description: `https://example.com/${"a".repeat(150)}` })) await seen(id).fill(value)
+  await press("Post the job")
+  await heading(word)
+  const width = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+  const onJob = await width()
+  const money = await page.locator("main dl:visible").innerText()
+  check(`${who}: a salary is read as people write it`, money.includes("€45,000 to €52,000"), money)
+  await page.click("header >> text=Job board")
+  await count(7)
+  check(`${who}: a long word fits on a phone, on its page and in the list`, onJob <= 0 && (await width()) <= 0, `${onJob} ${await width()}`)
+  await page.locator("main li a:visible").first().click()
+  await heading(word)
+  await press("Delete")
+  await count(6)
   await page.click("header >> text=Sign out")
   await page.waitForSelector("header >> text=Sign in")
   await page.click("header >> text=Post a job")
@@ -732,7 +774,7 @@ const local = async (admin) => {
       const api = await fetch(`${plain.base}/api/jobs?q=new`)
       const said = await api.text()
       check("without its database, a page says sorry and the API answers JSON, with no detail",
-        api.status === 500 && said === `{"error":"Something went wrong"}` && !/sql|connect|postgres/i.test(seen), `${api.status} ${said} ${seen}`)
+        api.status === 500 && said === `{"error":"Something went wrong"}` && !/sql|postgres|terminat|accepting/i.test(seen), `${api.status} ${said} ${seen}`)
       await root.run(`alter database ${names[0]} allow_connections true`)
       await page.getByRole("button", { name: "Try again" }).click()
       await page.waitForSelector("main li")

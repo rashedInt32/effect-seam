@@ -12,8 +12,8 @@ export function GuestForm({ to }: { readonly to: string }) {
     <form {...form.props} className="flex flex-col items-start gap-4">
       <input type="hidden" name="to" value={to} />
       <p>
-        Look around and post a job of your own. Only you see what you post, and
-        it is gone after a day.
+        Look around and post a job of your own. Only you see what you post. It is
+        gone after a day, or when you sign out.
       </p>
       <Button type="submit" disabled={form.pending}>Try it as a guest</Button>
       <FieldError>

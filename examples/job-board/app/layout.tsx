@@ -1,4 +1,5 @@
 import { Demo } from "@/lib/demo"
+import { cn } from "@/lib/utils"
 import { App, viewer } from "@/lib/app"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Effect } from "effect"
@@ -30,13 +31,13 @@ const Account = App.component(Effect.gen(function*() {
   )
   return user === undefined
     ? (
-      <Link href="/sign-in" className={buttonVariants({ variant: "ghost" })}>
+      <Link href="/sign-in" className={cn(buttonVariants({ variant: "ghost" }))}>
         Sign in
       </Link>
     )
     : (
       <form action={signOut} className="flex items-center gap-2">
-        <span className="text-sm text-muted-foreground">{user.name}</span>
+        <span className="max-w-24 truncate text-sm text-muted-foreground sm:max-w-48">{user.name}</span>
         <Button variant="ghost" type="submit">Sign out</Button>
       </form>
     )
@@ -45,14 +46,14 @@ const Account = App.component(Effect.gen(function*() {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${sans.variable} ${mono.variable} antialiased`}>
-      <body className="mx-auto flex min-h-svh max-w-3xl flex-col gap-8 px-4 py-6">
+      <body className="mx-auto flex min-h-svh max-w-3xl flex-col gap-8 px-4 py-6 wrap-anywhere">
         <header className="flex items-center justify-between gap-4">
           <Link href="/" className="font-medium">Job board</Link>
           <nav className="flex items-center gap-2">
             <Suspense fallback={null}>
               <Account />
             </Suspense>
-            <Link href="/jobs/new" className={buttonVariants()}>Post a job</Link>
+            <Link href="/jobs/new" className={cn(buttonVariants())}>Post a job</Link>
           </nav>
         </header>
         <main className="flex-1">{children}</main>

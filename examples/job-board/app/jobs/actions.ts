@@ -32,6 +32,8 @@ export const removeJob = SignedIn.action(
     yield* jobs.remove(id, user.id).pipe(
       Effect.catchTag("JobNotFound", () => Nav.notFound),
     )
+    // Or Back would still show the job, from what the browser kept.
+    yield* Seam.revalidatePath("/", "layout")
     return yield* Nav.redirect("/")
   }),
 )

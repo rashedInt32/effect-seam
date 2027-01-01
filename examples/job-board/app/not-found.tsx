@@ -1,4 +1,5 @@
 import { buttonVariants } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 import Link from "next/link"
 
 export default function NotFound() {
@@ -8,7 +9,7 @@ export default function NotFound() {
       <p className="text-muted-foreground">
         What you are looking for is gone, or it was never here.
       </p>
-      <Link href="/" className={buttonVariants()}>See all jobs</Link>
+      <Link href="/" className={cn(buttonVariants())}>See all jobs</Link>
     </div>
   )
 }

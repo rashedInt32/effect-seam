@@ -13,7 +13,7 @@ export default function ErrorPage({ error, retry }: {
     <div className="flex flex-col items-start gap-4">
       <h1 className="text-xl font-medium">Something went wrong</h1>
       <p className="text-muted-foreground">
-        It is on our side. Please try again in a moment.
+        It may be us, or your connection. Please try again in a moment.
         {error.digest !== undefined && ` Reference: ${error.digest}`}
       </p>
       <Button onClick={() => retry()}>Try again</Button>

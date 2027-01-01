@@ -37,9 +37,27 @@ it("says what is wrong at each field", async () => {
   const errors = ActionResult.fieldErrors(
     await send({ title: "", salaryMax: "lots", kind: "hobby" }),
   )
-  expect(errors).toMatchObject({
-    title: ["Required"],
-    salaryMax: ["Must be a number"],
-    kind: ["Must be one of: full-time, part-time, contract"],
-  })
+  // The form shows the first message of each.
+  expect([errors.title?.[0], errors.salaryMax?.[0], errors.kind?.[0]]).toEqual([
+    "Required",
+    "Must be a number",
+    "Must be one of: full-time, part-time, contract",
+  ])
+})
+
+it.each(["45000", "45,000", "45.000", "45 000", "€45000", "€ 45.000"])(
+  "reads %s as forty-five thousand",
+  async (salaryMin) => {
+    expect(await send({ salaryMin })).toMatchObject({ value: { salaryMin: 45_000 } })
+  },
+)
+
+it.each([
+  ["45k", "Must be a number"],
+  ["4,50,000", "Must be a number"],
+  ["45.5", "Must be a whole number"],
+  ["-5", "Must be between 1 and 10000000"],
+])("doesn't guess what %s means", async (salaryMin, says) => {
+  const errors = ActionResult.fieldErrors(await send({ salaryMin }))
+  expect(errors.salaryMin?.[0]).toBe(says)
 })

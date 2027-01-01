@@ -1,14 +1,19 @@
-import { Button, buttonVariants } from "@/components/ui/button"
+import { buttonVariants } from "@/components/ui/button"
 import { App, findJob, viewer } from "@/lib/app"
 import { type Job, JobId, kinds } from "@/lib/jobs/schema"
+import { cn } from "@/lib/utils"
 import { Effect, Schema } from "effect"
 import type { Metadata } from "next"
 import Link from "next/link"
-import { removeJob } from "../actions"
+import { DeleteJob } from "./DeleteJob"
 
 const params = Schema.Struct({ id: JobId })
 
-const money = new Intl.NumberFormat("en")
+const money = new Intl.NumberFormat("en", {
+  style: "currency",
+  currency: "EUR",
+  maximumFractionDigits: 0,
+})
 const salary = ({ salaryMax, salaryMin }: Job) =>
   salaryMin !== null && salaryMax !== null
     ? `${money.format(salaryMin)} to ${money.format(salaryMax)}`
@@ -40,13 +45,12 @@ export default App.page(
         </dl>
         <p className="whitespace-pre-wrap">{job.description}</p>
         {job.owner !== null && job.owner === user?.id && (
-          <form action={removeJob} className="flex gap-2">
-            <input type="hidden" name="id" value={job.id} />
-            <Link href={`/jobs/${job.id}/edit`} className={buttonVariants({ variant: "outline" })}>
+          <div className="flex gap-2">
+            <Link href={`/jobs/${job.id}/edit`} className={cn(buttonVariants({ variant: "outline" }))}>
               Edit
             </Link>
-            <Button variant="destructive" type="submit">Delete</Button>
-          </form>
+            <DeleteJob id={job.id} title={job.title} />
+          </div>
         )}
       </article>
     )

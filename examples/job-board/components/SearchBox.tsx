@@ -40,6 +40,7 @@ export function SearchBox() {
     <form
       action="/"
       role="search"
+      className="relative"
       aria-busy={searching}
       onSubmit={(event) => {
         event.preventDefault()
@@ -65,6 +66,12 @@ export function SearchBox() {
           )
         }}
       />
+      {/* Only when it takes a moment, so a quick search doesn't flicker. */}
+      {searching && (
+        <span className="pointer-events-none absolute top-1/2 right-10 -translate-y-1/2 animate-in text-sm text-muted-foreground delay-200 fill-mode-backwards fade-in">
+          Searching
+        </span>
+      )}
     </form>
   )
 }

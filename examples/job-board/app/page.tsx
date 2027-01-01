@@ -2,7 +2,7 @@ import { SearchBox } from "@/components/SearchBox"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { App, viewer } from "@/lib/app"
-import { Jobs } from "@/lib/jobs"
+import { Jobs, MOST } from "@/lib/jobs"
 import { JobKind, kinds, Search } from "@/lib/jobs/schema"
 import { Effect } from "effect"
 import Link from "next/link"
@@ -32,7 +32,13 @@ const Results = App.page(
           ))}
         </nav>
         <p role="status" className="text-sm text-muted-foreground">
-          {found.length === 0 ? "No jobs match that." : found.length === 1 ? "1 job" : `${found.length} jobs`}
+          {found.length === 0
+            ? "No jobs match that."
+            : found.length === 1
+            ? "1 job"
+            : found.length === MOST
+            ? `The newest ${MOST} jobs. Search to find others.`
+            : `${found.length} jobs`}
         </p>
         <ul className="divide-y">
           {found.map((job) => (

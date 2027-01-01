@@ -13,6 +13,9 @@ import {
   type Search,
 } from "./schema"
 
+/** How many jobs a list shows at most. */
+export const MOST = 50
+
 /** Who is looking: a user's id, or nobody. */
 type Viewer = string | undefined
 
@@ -66,6 +69,10 @@ export const JobsLive = Layer.effect(
     const columns = sql`id, title, company, location, kind, remote,
       salary_min as "salaryMin", salary_max as "salaryMax", description, owner`
 
+    // Everything a search looks at. Each of its words has to be somewhere in it.
+    const words = sql`lower(concat_ws(' ', title, company, location, kind,
+      case when remote then 'remote' end, description))`
+
     // In the demo, what a guest posts is theirs alone.
     const visible = (viewer: string | null) =>
       demo ? sql`(owner is null or owner = ${viewer})` : sql`true`
@@ -81,10 +88,12 @@ export const JobsLive = Layer.effect(
         sql`select ${columns} from jobs
           where ${visible(viewer)}
             and ${kind === null ? sql`true` : sql`kind = ${kind}`}
-            and position(lower(${q}) in
-              lower(title || ' ' || company || ' ' || location)) > 0
+            and not exists (
+              select from unnest(string_to_array(lower(${q}), ' ')) as word
+              where position(word in ${words}) = 0
+            )
           order by created_at desc
-          limit 50`,
+          limit ${MOST}`,
     })
 
     const find = SqlSchema.findOneOption({
