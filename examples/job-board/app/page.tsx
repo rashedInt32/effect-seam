@@ -1,41 +1,39 @@
 import { SearchBox } from "@/components/SearchBox"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { App, viewer } from "@/lib/app"
 import { Jobs } from "@/lib/jobs"
 import { JobKind, kinds, Search } from "@/lib/jobs/schema"
 import { Effect } from "effect"
-import Form from "next/form"
 import Link from "next/link"
+import { Suspense } from "react"
+import Loading from "./loading"
 
-export default App.page(
+// The part that waits for the database. The box above it stays as it is, so
+// nobody loses a letter while the list changes.
+const Results = App.page(
   { searchParams: Search },
-  Effect.fn("HomePage")(function*({ searchParams }) {
+  Effect.fn("Results")(function*({ searchParams: { kind: chosen, q } }) {
     const jobs = yield* Jobs
     const user = yield* Effect.orDie(viewer())
-    const found = yield* jobs.search(searchParams, user?.id)
+    const found = yield* jobs.search({ kind: chosen, q }, user?.id)
     return (
-      <div className="flex flex-col gap-6">
-        <Form action="/" className="flex gap-2">
-          <SearchBox q={searchParams.q ?? ""} />
-          {searchParams.kind !== undefined && (
-            <input type="hidden" name="kind" value={searchParams.kind} />
-          )}
-          <Button type="submit" variant="outline">Search</Button>
-        </Form>
+      <>
         <nav aria-label="Kind of job" className="flex gap-4 text-sm">
           {[undefined, ...JobKind.literals].map((kind) => (
             <Link
               key={kind ?? "all"}
-              aria-current={kind === searchParams.kind}
+              aria-current={kind === chosen}
               className="text-muted-foreground aria-[current=true]:text-foreground aria-[current=true]:underline"
-              href={{ query: { ...(searchParams.q ? { q: searchParams.q } : {}), ...(kind ? { kind } : {}) } }}
+              href={{ pathname: "/", query: { ...(q ? { q } : {}), ...(kind ? { kind } : {}) } }}
             >
               {kind === undefined ? "All" : kinds[kind]}
             </Link>
           ))}
         </nav>
-        {found.length === 0 && <p>No jobs match that.</p>}
+        <p role="status" className="text-sm text-muted-foreground">
+          {found.length === 0 ? "No jobs match that." : found.length === 1 ? "1 job" : `${found.length} jobs`}
+        </p>
         <ul className="divide-y">
           {found.map((job) => (
             <li key={job.id}>
@@ -51,7 +49,20 @@ export default App.page(
             </li>
           ))}
         </ul>
-      </div>
+      </>
     )
   }),
 )
+
+export default function HomePage(props: PageProps<"/">) {
+  return (
+    <div className="flex flex-col gap-6">
+      <Suspense fallback={<Input disabled aria-label="Search jobs" />}>
+        <SearchBox />
+      </Suspense>
+      <Suspense fallback={<Loading />}>
+        <Results {...props} />
+      </Suspense>
+    </div>
+  )
+}

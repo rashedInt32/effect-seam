@@ -48,7 +48,7 @@ const visit = async (page, path) => {
 }
 const errorAt = (page, id) => page.locator("[data-slot=field]", { has: page.locator(`#${id}`) }).locator("[role=alert]").innerText()
 const submit = (page) => page.click("main button[type=submit]")
-const titles = async (page) => (await page.locator("main li a > span:first-child").allInnerTexts()).map((text) => text.split("\n")[0].trim())
+const titles = async (page) => (await page.locator("main li a > span:first-child >> visible=true").allInnerTexts()).map((text) => text.split("\n")[0].trim())
 const session = async (context) => (await context.cookies()).find((cookie) => cookie.name.endsWith("session_token"))
 
 const JOB = { title: "Kite maker", company: "Upwind", location: "Tarifa", salaryMin: "900", salaryMax: "1200", description: "Make kites.\nFly them." }
@@ -74,7 +74,7 @@ const callers = (base, dir) => {
   return async (name, fields, headers = {}) => {
     const form = new FormData()
     form.append(`$ACTION_ID_${Object.entries(node).find(([, entry]) => entry.exportedName === name)[0]}`, "")
-    for (const [key, value] of Object.entries(fields)) form.append(key, value)
+    for (const [key, value] of Object.entries({ to: "/", ...fields })) form.append(key, value)
     // An action answers at a page that uses it.
     const response = await fetch(`${base}${name === "saveJob" ? "/jobs/new" : "/sign-in"}`, { method: "POST", body: form, redirect: "manual", headers })
     await response.text()
@@ -114,8 +114,8 @@ const anyone = async (browser, base) => {
   }
   check("an unknown job, a broken id and an unknown page say so", true)
   await page.goto("/jobs/new")
-  await page.waitForURL("**/sign-in")
-  check("a signed-out visitor who wants to post goes to the sign-in page", true)
+  await page.waitForSelector("h1 >> text=Sign in to post a job")
+  check("a signed-out visitor who wants to post is asked to sign in, right there", page.url().endsWith("/jobs/new"))
 
   const list = await context.request.get("/api/jobs?q=ghent")
   const jobs = await list.json()
@@ -328,6 +328,95 @@ const members = async (browser, base, sql) => {
   await Promise.all([ada.context.close(), eve.context.close()])
 }
 
+/**
+ * The way a person goes: one address, and from there only clicks and keys. A
+ * page that is opened by its address starts afresh, and hides what Next.js kept.
+ */
+const byHand = async (browser, base, demo) => {
+  const who = demo ? "demo, by hand" : "by hand"
+  const { context, page, problems } = await person(browser, base)
+  const heading = (text) => page.waitForSelector(`h1:visible >> text="${text}"`)
+  const seen = (id) => page.locator(`#${id}:visible`)
+  const count = (n) => page.waitForFunction((n) => [...document.querySelectorAll("main li")].filter((item) => item.checkVisibility()).length === n, n)
+  const press = (text) => page.locator("main button:visible", { hasText: text }).click()
+  const title = `By hand ${Date.now()}`
+  await page.goto("/")
+  await count(6)
+  await page.click("header >> text=Post a job")
+  await heading("Sign in to post a job")
+  if (demo) await press("Try it as a guest")
+  else {
+    await page.click("main a:visible >> text=Sign up")
+    await heading("Sign up")
+    await seen("name").fill("Hal")
+    await seen("email").fill(`hal-${Date.now()}@example.com`)
+    await seen("password").fill("correct horse")
+    await press("Sign up")
+  }
+  await heading("Post a job")
+  check(`${who}: Post a job, sign in, and the form is there`, page.url().endsWith("/jobs/new") && (await seen("title").count()) === 1, page.url())
+  for (const [id, value] of Object.entries({ ...JOB, title })) await seen(id).fill(value)
+  await press("Post the job")
+  await heading(title)
+  await page.click("header >> text=Job board")
+  await count(7)
+  check(`${who}: the new job is first in the list`, (await titles(page))[0] === title, (await titles(page)).join(", "))
+  await page.click("header >> text=Post a job")
+  await heading("Post a job")
+  check(`${who}: and Post a job opens the form again`, (await seen("title").inputValue()) === "", await seen("title").inputValue())
+  await page.click("header >> text=Job board")
+  await count(7)
+
+  const box = page.locator("input[name=q]:visible")
+  await box.click()
+  await page.keyboard.type("ba", { delay: 60 })
+  await page.waitForTimeout(600)
+  const two = (await titles(page)).length
+  await page.keyboard.type("k", { delay: 60 })
+  await count(1)
+  check(`${who}: the third letter starts the search, with no Enter`, two === 7 && (await titles(page))[0] === "Night baker" && page.url().endsWith("?q=bak"), `${two}, ${await titles(page)}, ${page.url()}`)
+  await page.keyboard.type("er", { delay: 60 })
+  await page.waitForURL(/q=baker$/)
+  await count(1)
+  const typed = await box.inputValue()
+  for (let i = 0; i < 5; i++) await page.keyboard.press("Backspace", { delay: 40 })
+  await count(7)
+  check(`${who}: no letter is lost, and an empty box shows every job`, typed === "baker" && (await box.inputValue()) === "" && new URL(page.url()).search === "", `${typed} ${page.url()}`)
+  await page.keyboard.type("zzz")
+  await page.waitForSelector("text=No jobs match that.")
+  await box.fill("")
+  await count(7)
+  check(`${who}: also when it is cleared at once`, true)
+  await page.keyboard.type("lis")
+  await count(1)
+  await page.click("main li a:visible")
+  await heading("Frontend engineer")
+  await page.goBack()
+  await count(1)
+  check(`${who}: Back from a job shows the search as it was`, (await box.inputValue()) === "lis", await box.inputValue())
+  await page.click("header >> text=Job board")
+  await count(7)
+  check(`${who}: and Job board shows every job, with an empty box`, (await box.inputValue()) === "", await box.inputValue())
+
+  await page.click(`main li a:visible >> text=${title}`)
+  await heading(title)
+  await page.click("main a:visible >> text=Edit")
+  await heading("Edit a job")
+  await seen("company").fill("By hand Ltd")
+  await press("Save")
+  await page.waitForSelector("main p:visible >> text=By hand Ltd")
+  await press("Delete")
+  await count(6)
+  check(`${who}: a job can be edited and deleted`, true)
+  await page.click("header >> text=Sign out")
+  await page.waitForSelector("header >> text=Sign in")
+  await page.click("header >> text=Post a job")
+  await heading("Sign in to post a job")
+  check(`${who}: after signing out it asks again`, true)
+  check(`${who}: the browser logs no problem`, problems.length === 0, problems.slice(0, 2).join(" | "))
+  await context.close()
+}
+
 /** What a stranger with a script would try. */
 const strangers = async (base, dir, sql, secret) => {
   const call = callers(base, dir)
@@ -340,6 +429,9 @@ const strangers = async (base, dir, sql, secret) => {
   ])
   const took = Math.round(performance.now() - at)
   check("a crafted address can't hold up the server", took < 3000 && waits[2] === 200, `${took} ms`)
+  const away = await Promise.all(["//evil.example", "https://evil.example", "/\\evil.example", "javascript:alert(1)"].map((to) =>
+    call("signUp", { to, name: "x", email: `away-${Math.random()}@example.com`, password: "correct horse" })))
+  check("a sign-in can't be made to lead to another site", away.every((status) => status === 200), away.join(" "))
   const nul = await call("signUp", { name: "a\0b", email: "nul@example.com", password: "correct horse" })
   check("a name the database can't keep is refused before it gets there", nul === 200 && (await sql`select 1 from tries where false`).length === 0 && (await sql`select 1 from "user" where email = 'nul@example.com'`).length === 0, String(nul))
   const email = `many-${Date.now()}@example.com`
@@ -371,7 +463,7 @@ const guestIn = async (browser, base) => {
 const guests = async (browser, base) => {
   const { context, page } = await person(browser, base)
   await page.goto("/sign-up")
-  await page.waitForURL("**/sign-in")
+  await page.waitForSelector("text=Try it as a guest")
   check("demo: nobody is asked for an email", (await page.locator("main input:not([type=hidden])").count()) === 0)
   check("demo: search engines stay out", (await (await context.request.get("/")).text()).includes("noindex"))
   await context.close()
@@ -529,12 +621,13 @@ const local = async (admin) => {
     const browser = await openBrowser()
     const part = (name, run) => run.catch((error) => check(`${name} ran to its end`, false, String(error).split("\n").slice(0, 4).join(" ")))
     const demoOnServer = async () => {
+      await byHand(browser, guest.base, true)
       const { one, two } = await guests(browser, guest.base)
       const people = await demoSql`select email from "user"`
-      check("demo: no email is kept", people.length === 2 && people.every(({ email }) => email.endsWith(".invalid")), JSON.stringify(people))
+      check("demo: no email is kept", people.length === 3 && people.every(({ email }) => email.endsWith(".invalid")), JSON.stringify(people))
 
       const ends = await demoSql`select "expiresAt" - now() <= interval '1 day' as soon from session`
-      check("demo: a guest is signed out after a day", ends.length === 2 && ends.every(({ soon }) => soon))
+      check("demo: a guest is signed out after a day", ends.length >= 2 && ends.every(({ soon }) => soon))
 
       // The other sign-in actions are still in the build. They have to refuse by themselves.
       const call = callers(guest.base, demo)
@@ -544,7 +637,8 @@ const local = async (admin) => {
       check("demo: an email sent past the page is refused, and not kept", String(sent) === "200,200" && traces[0].users === 0 && traces[0].tries === 0, JSON.stringify([sent, traces]))
 
       const cookie = await cookieOf(two.context)
-      const [{ id: twoId }] = await demoSql`select id from "user" where id not in (select owner from jobs where owner is not null)`
+      // The newest of those with no job. An earlier one went by hand.
+      const [{ id: twoId }] = await demoSql`select id from "user" where id not in (select owner from jobs where owner is not null) order by "createdAt" desc`
       const rush = await Promise.all(Array.from({ length: 60 }, (_, i) => call("saveJob", { ...JOB, kind: "contract", title: `Rush ${i}` }, { cookie })))
       const [{ count }] = await demoSql`select count(*)::int as count from jobs where owner = ${twoId}`
       check("demo: sixty jobs at once stop at twenty", count === 20 && rush.every((status) => status < 400), `${count}, ${[...new Set(rush)]}`)
@@ -590,6 +684,8 @@ const local = async (admin) => {
       await Promise.all([one, two, late].map(({ context }) => context.close()))
     }
     try {
+      // By itself, since it counts the jobs in the list.
+      await part("a person by hand", byHand(browser, plain.base, false))
       await Promise.all([
         part("a visitor", anyone(browser, plain.base)),
         part("a member", members(browser, plain.base, sql)),

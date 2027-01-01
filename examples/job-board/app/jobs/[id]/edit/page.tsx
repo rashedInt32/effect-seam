@@ -1,17 +1,21 @@
-import { CurrentUser, findJob, SignedIn } from "@/lib/app"
+import { App, findJob, viewer } from "@/lib/app"
 import { JobId } from "@/lib/jobs/schema"
 import { Nav } from "effect-seam"
 import { Effect, Schema } from "effect"
 import type { Metadata } from "next"
+import { SignIn } from "../../../(auth)/SignIn"
 import { JobForm } from "../../JobForm"
 
 export const metadata: Metadata = { title: "Edit a job" }
 
-export default SignedIn.page(
+export default App.page(
   { params: Schema.Struct({ id: JobId }) },
   Effect.fn("EditJobPage")(function*({ params }) {
+    const user = yield* Effect.orDie(viewer())
+    if (user === undefined) {
+      return <SignIn title="Sign in to edit a job" to={`/jobs/${params.id}/edit`} />
+    }
     const job = yield* findJob(params.id)
-    const user = yield* CurrentUser
     // The action checks this again. A page is no protection for an action.
     if (job.owner !== user.id) return yield* Nav.notFound
     return (

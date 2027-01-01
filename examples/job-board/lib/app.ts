@@ -36,7 +36,7 @@ export const findJob = Seam.cached(Effect.fn("findJob")(function*(id: string) {
   )
 }))
 
-/** The signed-in user, for every page and action behind SignedIn. */
+/** The signed-in user, for every action behind SignedIn. */
 export class CurrentUser
   extends Context.Service<CurrentUser, User>()("app/CurrentUser")
 {}

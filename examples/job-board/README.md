@@ -23,11 +23,13 @@ Any other Postgres works too. Put its address in `.env.local` as `DATABASE_URL`,
 
 | File | What it shows |
 | --- | --- |
-| `lib/app.ts` | one app for every page, action and route, and `SignedIn`, its guard |
+| `lib/app.ts` | one app for every page, action and route, and `SignedIn`, a guard for actions |
 | `lib/jobs/index.ts` | the rules about jobs, and the only code that reads their table |
 | `lib/auth.ts` | sign-in with [Better Auth](https://www.better-auth.com), as an Effect service |
 | `lib/limits.ts` | how often one visitor may try a password |
-| `app/page.tsx` | a page that reads its search from the URL |
+| `app/page.tsx` | a list that reads its search from the URL |
+| `components/SearchBox.tsx` | a search that starts at the third letter |
+| `app/(auth)/SignIn.tsx` | the sign-in, shown in place of a page that needs a user |
 | `app/jobs/[id]/page.tsx` | one lookup, shared by a page and its title, and what shows when there is no such job |
 | `app/jobs/JobForm.tsx` | a shadcn form on `useActionForm`. A mistake loses nothing typed |
 | `app/jobs/actions.ts` | saving keeps the text when a session ends. Deleting sits behind the guard |

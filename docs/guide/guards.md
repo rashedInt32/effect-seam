@@ -26,6 +26,21 @@ Actions work the same way. A signed-out visitor goes to `/login`, and the action
 
 <<< @/snippets/guards/me-route.ts
 
+::: warning A page's redirect can come back with Cache Components
+New Next.js apps turn Cache Components on, and Next.js 16 then keeps a page you leave. If that page redirected, it can send a visitor to `/login` once more after they signed in, when they come back by a link. A second click works. It is [a bug in Next.js](https://github.com/vercel/next.js/issues/92767), with or without seam. Actions and routes are fine.
+
+Until it is fixed, show the sign-in in place of the page:
+
+```tsx
+export default App.page(Effect.gen(function*() {
+  const user = yield* viewer
+  return user === undefined ? <SignIn /> : <PostForm />
+}))
+```
+
+Visitors also land where they wanted to go. Here `viewer` is an Effect of your own that gives the user or `undefined`. Such a page guards itself, so check in each action and route behind it too.
+:::
+
 `Admin` chains a second guard after the first. It runs only once `SignedIn` has found a user, so it can read `CurrentUser`. A signed-in user who isn't an admin gets a 403.
 
 ## How a guard behaves

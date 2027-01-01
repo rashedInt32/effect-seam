@@ -6,10 +6,11 @@ import { FieldError, FieldGroup } from "@/components/ui/field"
 import { useActionForm } from "effect-seam/client"
 import { signUp } from "./actions"
 
-export function SignUpForm() {
+export function SignUpForm({ to }: { readonly to: string }) {
   const form = useActionForm(signUp)
   return (
     <form {...form.props}>
+      <input type="hidden" name="to" value={to} />
       <FieldGroup>
         <TextField label="Name" autoComplete="name" error={form.error("name")} {...form.field("name")} />
         <TextField label="Email" type="email" autoComplete="email" error={form.error("email")} {...form.field("email")} />

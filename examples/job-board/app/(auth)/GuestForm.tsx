@@ -6,10 +6,11 @@ import { ActionResult, useActionForm } from "effect-seam/client"
 import { signInAsGuest } from "./actions"
 
 // Only the demo shows this.
-export function GuestForm() {
+export function GuestForm({ to }: { readonly to: string }) {
   const form = useActionForm(signInAsGuest)
   return (
     <form {...form.props} className="flex flex-col items-start gap-4">
+      <input type="hidden" name="to" value={to} />
       <p>
         Look around and post a job of your own. Only you see what you post, and
         it is gone after a day.
