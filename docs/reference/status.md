@@ -159,9 +159,9 @@ These changed during development, before 0.2.0 reached npm.
 
 ## Tested with
 
-- Next.js 16.5.1, App Router, Node.js runtime
+- Next.js 16.5.3, App Router, Node.js runtime
 - React 19.3.1
-- Effect 4.2.1
+- Effect 4.2.3
 - TypeScript 7.0.2
 - Turbopack and webpack, in `next dev` and in `next build` plus `next start`
 

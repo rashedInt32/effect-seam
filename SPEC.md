@@ -737,12 +737,12 @@ Effect.provide(handlerEffect, Seam.testLayer({ headers: { "x-id": "1" } }))
 
 ## Tech Stack
 
-- `effect` 4.2.1. Peer range `^4.2.0`.
-- `next` 16.5.1. Peer range `^16.5.0` until older 16.x minors are tested.
+- `effect` 4.2.3. Peer range `^4.2.0`.
+- `next` 16.5.3. Peer range `^16.5.0` until older 16.x minors are tested.
 - `react` 19.3.1. Peer range `^19.2.0`.
 - TypeScript 7.0.2, strict.
 - Node `>=20.9`, the same floor as Next 16.
-- Dev only: `vitest` and `@effect/vitest` 4.2.1.
+- Dev only: `vitest` and `@effect/vitest` 4.2.3.
 - No runtime dependencies beyond the peers.
 
 ## Commands
