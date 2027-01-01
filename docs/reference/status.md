@@ -2,7 +2,24 @@
 
 ## Version
 
-seam 0.7.0, released 2027-01-01.
+seam 0.8.0, released 2027-01-01.
+
+## In 0.8.0
+
+This release is about forms.
+
+- **`useActionForm` wires a form to an action.** You name each field once. A failed submit keeps everything people typed, a password and a chosen file too, where React clears the form. Each message sits at its field, the focus goes to the first wrong one, and a misspelled field doesn't compile. It gives plain props, so it works with plain HTML, shadcn, Radix and Base UI. See [Forms](../guide/forms).
+- **`Form.invalid({ email: "Already taken" })` blames a field from your own code,** from any service. A route answers its usual 400. See [Blame a field](../guide/forms#blame-a-field-from-your-own-code).
+- **Plain HTML forms come back filled in without JavaScript,** and when someone submits before it has loaded. Files, undeclared fields, redacted fields and fields named like a secret stay out.
+
+One fix comes with it:
+
+- **A file input with no file chosen counts as empty again.** When React sent the form, the server got an empty file named `undefined`. `Form.Optional(Form.File)` passed it to your code, and a required `Form.File` accepted it.
+
+**Check before you update:**
+
+- What people type into a form without JavaScript now goes back to their own browser when it fails. Declare private fields as `Schema.RedactedFromValue(...)`.
+- `useActionState` works as before. A failure of a form posted without JavaScript has a new `values` field.
 
 ## In 0.7.0
 
@@ -167,9 +184,9 @@ These changed during development, before 0.2.0 reached npm.
 
 ## How it is tested
 
-- **942 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
+- **1177 unit tests** cover each failure mapping, the runtime lifecycle, request reads and writes, and these docs' own samples.
 - **Type tests** run `tsc` on code that must fail to compile, and check the `seam:` message it gives.
-- **113 end-to-end checks** drive a real app through `next dev` with Turbopack and with webpack, and through `next build` plus `next start`. They cover every entry point, dev reloads, draining, streaming, `Seam.after`, `Seam.cached`, the job queue, guards, a cold-start burst and a `SIGTERM` shutdown. A second app builds with Cache Components on. It checks which pages and routes prerender, with a tracer and without, and that `Seam.connection`, `Seam.prerenderClock` and `Seam.cached` work there. A third is set up as `create-next-app` does it, and runs in production and in dev. A last check copies the files from [Getting started](../guide/getting-started) into a new app, opens the page and posts the form.
+- **341 end-to-end checks** drive a real app through `next dev` with Turbopack and with webpack, and through `next build` plus `next start`. They cover every entry point, dev reloads, draining, streaming, `Seam.after`, `Seam.cached`, the job queue, guards, a cold-start burst and a `SIGTERM` shutdown. A second app builds with Cache Components on. It checks which pages and routes prerender, with a tracer and without, and that `Seam.connection`, `Seam.prerenderClock` and `Seam.cached` work there. A third is set up as `create-next-app` does it, and runs in production and in dev. Another check copies the files from [Getting started](../guide/getting-started) into a new app, opens the page and posts the form. The last one fills in forms in Chrome, with native, Radix and Base UI fields, with JavaScript and without.
 - **11 pack checks** install the packed tarball into a clean app outside the repo, then build it, serve it and measure the overhead. seam adds 0.01 to 0.03 ms per request over a hand-wired `runtime.runPromise`.
 
 GitHub Actions runs all of it on each push to `main` and each pull request. The unit and type tests run on Node.js 22, 24 and 26.
@@ -182,7 +199,8 @@ These are untested:
 
 - the Pages Router
 - the edge runtime
-- Next.js 16.5.2 and later, and hosts such as Vercel
+- Next.js 16.5.4 and later, and hosts such as Vercel
+- `useActionForm` with React Aria, Mantine or MUI
 - Sentry's and OpenTelemetry's own packages. The tests use stand-ins with the same shape
 
 `App.api` rests on Effect's HTTP modules, which Effect marks unstable. A later 4.x release may change them, so check `App.api` when you update Effect.

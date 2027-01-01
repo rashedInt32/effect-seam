@@ -215,7 +215,7 @@ ln -s ../../node_modules/effect-seam/skills/effect-seam .claude/skills/effect-se
 
 ## Status
 
-seam 0.7 targets the App Router on the Node runtime. I test it with Next.js 16.5.3, React 19.3.1, Effect 4.2.3 and TypeScript 7.0.2, under Turbopack and webpack, in dev and production. One test app is set up as `create-next-app` does it, and another check follows the Getting started page word for word. The Pages Router and the edge runtime are untested.
+seam 0.8 targets the App Router on the Node runtime. I test it with Next.js 16.5.3, React 19.3.1, Effect 4.2.3 and TypeScript 7.0.2, under Turbopack and webpack, in dev and production. One test app is set up as `create-next-app` does it, another check follows the Getting started page word for word, and a third fills in forms in Chrome. The Pages Router and the edge runtime are untested.
 
 In a production build, seam adds about 0.03 ms per request over a hand-wired `runtime.runPromise`.
 
