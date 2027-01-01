@@ -7,6 +7,8 @@
  * @since 0.1.0
  */
 
+import { keyOfPath } from "./internal/fieldName.ts"
+
 /**
  * The action succeeded with `value`.
  *
@@ -18,6 +20,15 @@ export interface Success<A> {
 }
 
 /**
+ * The text of a form's fields, by name, spelled as the keys of `fieldErrors`. A
+ * name sent more than once holds a list. `null` is a field that was sent and
+ * whose text stays on the server, such as a password.
+ *
+ * @since 0.8.0
+ */
+export type FormValues = Readonly<Record<string, string | ReadonlyArray<string> | null>>
+
+/**
  * The action failed with a declared error or `InvalidInput`. The error is the
  * encoded, plain-object form of the error.
  *
@@ -26,6 +37,14 @@ export interface Success<A> {
 export interface Failure<E> {
   readonly _tag: "Failure"
   readonly error: E
+  /**
+   * What was typed, only when the form was posted without JavaScript, so that
+   * `useActionForm` can fill it in again. Never a file, a field the schema does
+   * not declare, a redacted one, or one named like a secret.
+   *
+   * @since 0.8.0
+   */
+  readonly values?: FormValues | undefined
 }
 
 /**
@@ -163,11 +182,15 @@ export const isInvalidInput = (error: unknown): error is InvalidInput =>
   typeof error === "object" && error !== null && "_tag" in error && error._tag === "InvalidInput" &&
   "issues" in error && Array.isArray(error.issues)
 
+/** The messages already read from a state. A UI library that compares errors by identity would else see new ones on each render. */
+const read = new WeakMap<object, object>()
+
 /**
  * Input problems keyed by form field name, the way `FormData` names nested
  * fields: `email`, `address[zip]`, `tags[0]`. Form-level problems use the key
  * `""`. Empty when the state is not an `InvalidInput` failure. The object has
  * no prototype, so a field named `constructor` or `__proto__` is just a key.
+ * One state always gives the same object.
  *
  * @example
  * const errors = ActionResult.fieldErrors(state)
@@ -179,10 +202,13 @@ export const isInvalidInput = (error: unknown): error is InvalidInput =>
 export const fieldErrors = <A, E>(
   state: ActionState<A, E> | null | undefined,
 ): FieldErrors<FieldsOf<E>> => {
+  const before = isFailure(state) ? read.get(state) : undefined
+  if (before !== undefined) return before as FieldErrors<FieldsOf<E>>
   const out: Record<string, Array<string>> = Object.create(null)
   if (!isFailure(state) || !isInvalidInput(state.error)) return out
+  read.set(state, out)
   for (const issue of state.error.issues) {
-    const key = issue.path.map((segment, i) => (i === 0 ? String(segment) : `[${String(segment)}]`)).join("")
+    const key = keyOfPath(issue.path)
     const list = out[key] ?? []
     list.push(issue.message)
     out[key] = list

@@ -76,7 +76,7 @@ jobs:
       fail-fast: false
       matrix:
         # Every scenario in e2e/run.mjs. Each edits the fixture, so each gets its own runner.
-        scenario: [dev, drain, webpack, prod, cache-components, new-app, getting-started]
+        scenario: [dev, drain, webpack, prod, cache-components, new-app, getting-started, forms]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -45,6 +45,7 @@ seam reads the request body to decode it. Use the decoded `body`, not `request.j
 | --- | --- |
 | returns a `Response` | that response |
 | gets a body or query that fails its schema, or a body nested too deep for a recursive one | 400 with `InvalidInput` |
+| fails with [`Form.invalid`](./forms#blame-a-field-from-your-own-code) | 400 with `InvalidInput` |
 | gets a body over `maxBodySize` | 413 |
 | gets a body that is not JSON or a form, or has no content type | 415 |
 | gets a form posted from another site | 403 |

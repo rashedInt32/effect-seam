@@ -1,7 +1,7 @@
 "use client"
 
-import { ActionResult, Sse } from "effect-seam/client"
-import { useActionState, useEffect, useState } from "react"
+import { ActionResult, Sse, useActionForm } from "effect-seam/client"
+import { useEffect, useState } from "react"
 import { Job, type JobStatus } from "@/lib/job"
 import { submitJob } from "./actions"
 
@@ -9,7 +9,7 @@ const columns: ReadonlyArray<JobStatus> = ["queued", "processing", "completed", 
 
 export function JobBoard() {
   const [jobs, setJobs] = useState<ReadonlyMap<string, Job>>(new Map())
-  const [state, formAction, pending] = useActionState(submitJob, ActionResult.initial)
+  const form = useActionForm(submitJob)
 
   useEffect(
     () => Sse.listen("/api/jobs/stream", Job, (job) => setJobs((previous) => new Map(previous).set(job.id, job))),
@@ -18,14 +18,14 @@ export function JobBoard() {
 
   return (
     <>
-      <form action={formAction}>
-        <select name="type" defaultValue="resize-image">
+      <form key={form.key} {...form.props}>
+        <select {...form.field("type", "resize-image")}>
           <option value="resize-image">resize-image</option>
           <option value="generate-report">generate-report</option>
           <option value="send-email">send-email</option>
         </select>
-        <button type="submit" disabled={pending}>Add job</button>
-        {ActionResult.isFailure(state) && state.error._tag === "QueueFull" && <p>Busy, try again shortly.</p>}
+        <button type="submit" disabled={form.pending}>Add job</button>
+        {ActionResult.isFailure(form.state) && form.state.error._tag === "QueueFull" && <p>Busy, try again shortly.</p>}
       </form>
       <div style={{ display: "flex", gap: 16 }}>
         {columns.map((column) => (

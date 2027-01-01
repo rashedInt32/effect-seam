@@ -1,11 +1,11 @@
 # seam
 
-An Effect v4 adapter for the Next.js App Router. `SPEC.md` is the contract: decisions D1 to D45 and 49 success criteria. Read the decision that covers the code you touch before changing it. `README.md` is the user-facing story, and `skills/effect-seam/` is the agent skill that ships in the package.
+An Effect v4 adapter for the Next.js App Router. `SPEC.md` is the contract: decisions D1 to D51 and 56 success criteria. Read the decision that covers the code you touch before changing it. `README.md` is the user-facing story, and `skills/effect-seam/` is the agent skill that ships in the package.
 
 ## Checks
 
 - `npm run typecheck` and `npm test` run in seconds. Run both after every change.
-- `npm run test:e2e` takes about 10 minutes. It drives a real `next dev` (Turbopack and webpack) and a `next build` plus `next start` against `e2e/fixture`. Then it builds and serves `e2e/cache-components`, which sets `cacheComponents: true`. `node e2e/run.mjs cache-components` runs that part alone in about a minute. Last, it runs `e2e/new-app`, set up as `create-next-app` sets up a new app, in production and in dev. Run it all after any change to `src/`.
+- `npm run test:e2e` takes about 10 minutes. It drives a real `next dev` (Turbopack and webpack) and a `next build` plus `next start` against `e2e/fixture`. Then it builds and serves `e2e/cache-components`, which sets `cacheComponents: true`. `node e2e/run.mjs cache-components` runs that part alone in about a minute. Then it runs `e2e/new-app`, set up as `create-next-app` sets up a new app, in production and in dev. Last, `e2e/forms` is driven in the installed Chrome, by `e2e/forms.mjs`. `node e2e/run.mjs forms` runs that part alone in about half a minute. Run it all after any change to `src/`.
   - Keep `e2e/new-app` free of anything a new user would not write.
   - `getting-started` copies the files that docs page includes into a new app, at the path in each file's first line, and uses the page. The files live in `docs/snippets/start/`, which has its own `tsconfig.json`.
 - `npm run test:pack` takes about 3 minutes. It packs seam, installs it offline into a temp app outside the repo, then builds, serves and benchmarks it. If the offline install fails with `ERESOLVE` or `ENOTCACHED`, the npm cache is cold: run `npm run test:pack -- --online`.
@@ -30,7 +30,9 @@ An Effect v4 adapter for the Next.js App Router. `SPEC.md` is the contract: deci
   - Node and vitest get the `.js` file.
   - A bare `next/navigation` import breaks vitest for users. A `.js` import breaks Turbopack route handlers.
 - Route exports take a required context argument. Next's generated route types reject one that is optional or admits `undefined`.
-- `e2e/fixture`, `e2e/cache-components` and `e2e/new-app` compile seam from `../../src` through tsconfig `paths`, and share the repo's `node_modules`.
+- `e2e/fixture`, `e2e/cache-components`, `e2e/new-app` and `e2e/forms` compile seam from `../../src` through tsconfig `paths`, and share the repo's `node_modules`.
 - The e2e harness edits `lib/version.ts`, `lib/api.ts` and `app/probe/page.tsx` in the fixture, then restores them. Edit fixture files only while no e2e run is going.
-- `next dev` regenerates `e2e/fixture/AGENTS.md` and `e2e/new-app/AGENTS.md`. They are committed on purpose.
+- `next dev` regenerates `AGENTS.md` in `e2e/fixture`, `e2e/new-app` and `e2e/forms`. They are committed on purpose.
+- `src/useActionForm.ts` starts with `"use client"`, since server files import `effect-seam/client` for its `Form` schemas. Without it a webpack build of such a file fails on the hook's React imports. Turbopack lets it pass.
+- Never call a form's `reset()`, in seam or in a sample. Base UI ignores it, then shows one value and sends another.
 - The fixture's notes feature (`lib/notes.ts`, `app/notes/`, `app/api/notes/`) was written by a fresh agent from the skill alone, for criterion 22. Leave it as written.

@@ -38,6 +38,7 @@ export default defineConfig({
         items: [
           { text: "Pages and layouts", link: "/guide/pages" },
           { text: "Server actions", link: "/guide/actions" },
+          { text: "Forms", link: "/guide/forms" },
           { text: "Route handlers", link: "/guide/routes" },
           { text: "HttpApi", link: "/guide/http-api" },
         ],

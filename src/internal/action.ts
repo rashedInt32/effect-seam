@@ -8,7 +8,8 @@ import type { ActionOptions, Handler } from "../App.ts"
 import { RequestContext } from "../Request.ts"
 import { type Guards, runExit, split, toEffect } from "./call.ts"
 import * as Decode from "./decode.ts"
-import { isControlFlow, throwFailure } from "./exit.ts"
+import { isControlFlow, isFormType, throwFailure } from "./exit.ts"
+import { formValues } from "./formValues.ts"
 import { observe, parentFrom, whenTracing } from "./observe.ts"
 import * as Runtime from "./runtime.ts"
 import { findUnsendable, openFieldWarning, unsendableMessage } from "./sendable.ts"
@@ -60,13 +61,44 @@ const dropped = <F extends ActionResult.ActionResult<unknown, unknown>>(args: Re
     const tag = (result.error as { readonly _tag?: unknown } | null)?._tag
     console.warn(
       help(
-        `seam: a plain <form action> dropped a Failure (${String(tag)}). The browser never sees it. Use useActionState to show it.`,
+        `seam: a plain <form action> dropped a Failure (${String(tag)}). The browser never sees it. Use useActionForm to show it.`,
         "dropped-failure",
       ),
     )
   }
   return result
 }
+
+/** The request's headers. An action called outside a request, as in a unit test, has none. */
+const requestHeaders = Effect.flatMap(RequestContext, (request) => request.headers).pipe(
+  Effect.catchCause(() => Effect.succeed(undefined)),
+)
+
+/**
+ * Puts what was typed on the failure of a form that was posted without
+ * JavaScript. Next's client marks its own calls with a header, and there the
+ * form still holds its text. It runs after the call was observed, so the text is
+ * in no span, log line or report. If it breaks, the form comes back empty.
+ */
+const withValues = (
+  failure: ActionResult.Failure<unknown>,
+  pick: ReturnType<typeof formValues>,
+  form: FormData,
+): Effect.Effect<ActionResult.Failure<unknown>, never, RequestContext> =>
+  Effect.map(requestHeaders, (headers) => {
+    if (headers === undefined || headers.has("next-action") || !isFormType(headers.get("content-type"))) return failure
+    const { tooBig, values } = pick(form)
+    if (tooBig.length > 0 && Runtime.currentMode() === "development") {
+      console.warn(
+        help(
+          `seam: a form posted without JavaScript failed, and these fields come back empty: ${tooBig.join(", ")}. ` +
+            "At most 256 KB goes back, since the browser sends it again with the next submit. Give long text a limit in the schema.",
+          "values-too-big",
+        ),
+      )
+    }
+    return { ...failure, values }
+  }).pipe(Effect.catchCause(() => Effect.succeed(failure)))
 
 /**
  * The declared fields of a failure, read by key. A spread would miss
@@ -110,13 +142,12 @@ export const makeAction = (key: string, guards: Guards, messages?: Decode.Messag
    * error that fails to encode, which is then reported like any fault.
    */
   const toResult = (cause: Cause.Cause<unknown>): Effect.Effect<ActionResult.Failure<unknown>, unknown> => {
+    const issues = Decode.issuesIn(cause)
+    if (issues !== undefined) return Effect.succeed(ActionResult.failure({ _tag: "InvalidInput", issues }))
     const reasons = cause.reasons.filter((reason) => !Cause.isInterruptReason(reason))
     const only = reasons.length === 1 ? reasons[0]! : undefined
     if (only === undefined || !Cause.isFailReason(only) || isControlFlow(only.error)) return Effect.failCause(cause)
     const error = only.error
-    if (error instanceof Decode.InvalidInputFailure) {
-      return Effect.succeed(ActionResult.failure({ _tag: "InvalidInput", issues: error.issues }))
-    }
     const match = declared.find(({ fields, is }) => is(pickFields(error, fields)))
     if (match === undefined) return Effect.failCause(cause)
     return match.encode(pickFields(error, match.fields)).pipe(
@@ -135,6 +166,7 @@ export const makeAction = (key: string, guards: Guards, messages?: Decode.Messag
     )
   }
   const decodeInput = options.input === undefined ? undefined : Decode.inputDecoder(options.input, messages)
+  const pickValues = options.input === undefined ? undefined : formValues(options.input.ast)
   return async (...args: ReadonlyArray<unknown>): Promise<ActionResult.ActionResult<unknown, unknown>> => {
     const snap = snapshot()
     const raw = pickInput(args)
@@ -149,18 +181,18 @@ export const makeAction = (key: string, guards: Guards, messages?: Decode.Messag
       return value
     })
     // The caller's trace matters only to a tracer backend, so the header is read only then.
-    // An action called outside a request, as in a unit test, has no headers and no caller trace.
     const program = whenTracing((tracing) =>
       Effect.gen(function*() {
         const traceparent = tracing
-          ? yield* (yield* RequestContext).headers.pipe(
-            Effect.map((headers) => headers.get("traceparent")),
-            Effect.catchCause(() => Effect.succeed(null)),
-          )
+          ? (yield* requestHeaders)?.get("traceparent") ?? null
           : null
         // Guards run before the input decodes, so an anonymous caller never sees InvalidInput.
         const result = Effect.catchCause(Effect.map(guards(body), ActionResult.success), toResult)
-        return yield* observe("action", { key, span: () => ({ name: "seam.action", parent: parentFrom(traceparent) }) })(result)
+        const answer = yield* observe("action", { key, span: () => ({ name: "seam.action", parent: parentFrom(traceparent) }) })(result)
+        // A plain form action drops its result, so only a form with a state can show its text again.
+        return answer._tag === "Failure" && pickValues !== undefined && args.length > 1 && Decode.isFormData(raw)
+          ? yield* withValues(answer, pickValues, raw)
+          : answer
       })
     )
     const exit = await runExit(key, snap, program, "action")

@@ -175,7 +175,13 @@ export const makeRoute = (key: string, guards: Guards, appResponse?: ErrorRespon
       const body = decodeBody === undefined ? undefined : yield* readBody(request)
       const response = yield* (Effect.isEffect(handler)
         ? handler
-        : Effect.suspend(() => handler(request, { params, searchParams, body })))
+        : Effect.suspend(() => handler(request, { params, searchParams, body }))).pipe(
+          // `Form.invalid` in the handler answers as a body that fails its schema.
+          Effect.catchCause((cause) => {
+            const issues = Decode.issuesIn(cause)
+            return issues === undefined ? Effect.failCause(cause) : Effect.fail(invalidInput(issues))
+          }),
+        )
       // Checked here, inside the span, so a response seam cannot send is logged and reported.
       const unsendable = unsendableResponse(response)
       return unsendable === undefined ? response : yield* Effect.die(new Error(unsendable))

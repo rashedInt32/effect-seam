@@ -80,28 +80,30 @@ export const submitJob = App.action(
 )
 ```
 
-The same export works as `submitJob(data)`, as `<form action={submitJob}>`, and with `useActionState`:
+When only your code can tell that a field is wrong, `return yield* Form.invalid({ type: "No workers for this type today" })` puts a message on it.
+
+The same export works as `submitJob(data)`, as `<form action={submitJob}>`, and with `useActionForm`:
 
 ```tsx
 "use client"
 
-import { ActionResult } from "effect-seam/client"
-import { useActionState } from "react"
+import { ActionResult, useActionForm } from "effect-seam/client"
 import { submitJob } from "./actions"
 
 export function JobForm() {
-  const [state, formAction, pending] = useActionState(submitJob, ActionResult.initial)
-  const errors = ActionResult.fieldErrors(state)
+  const form = useActionForm(submitJob)
   return (
-    <form action={formAction}>
-      <input name="type" />
-      {errors.type?.map((message) => <p key={message}>{message}</p>)}
-      {ActionResult.isFailure(state) && state.error._tag === "QueueFull" && <p>Busy, try again shortly.</p>}
-      <button type="submit" disabled={pending}>Add job</button>
+    <form key={form.key} {...form.props}>
+      <input {...form.field("type")} />
+      <p>{form.error("type")}</p>
+      {ActionResult.isFailure(form.state) && form.state.error._tag === "QueueFull" && <p>Busy, try again shortly.</p>}
+      <button type="submit" disabled={form.pending}>Add job</button>
     </form>
   )
 }
 ```
+
+React clears a form when its action fails. This one keeps what people typed, in plain HTML, shadcn, Radix and Base UI fields. Plain HTML forms also work without JavaScript, and come back filled in. See [Forms](https://effect-seam.pages.dev/guide/forms).
 
 ## Before and after
 
@@ -222,7 +224,7 @@ In a production build, seam adds about 0.03 ms per request over a hand-wired `ru
 ```sh
 npm run typecheck   # tsc, strict
 npm test            # unit tests
-npm run test:e2e    # real next dev, next dev --webpack, next build + next start
+npm run test:e2e    # real next dev, next dev --webpack, next build + next start. The forms part needs Chrome
 npm run test:pack   # packs seam, installs it into a clean app, builds, benchmarks
 npm run build       # dist/
 npm run docs:dev    # the docs site, after npm install --prefix docs

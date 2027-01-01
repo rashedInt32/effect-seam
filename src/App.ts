@@ -8,6 +8,7 @@ import type { Etag, HttpPlatform, HttpRouter } from "effect/http"
 import type { ReactNode } from "react"
 import type * as ActionResult from "./ActionResult.ts"
 import type { ActionResponse, CacheWriter } from "./Cache.ts"
+import type * as Form from "./Form.ts"
 import { makeAction } from "./internal/action.ts"
 import { mountApi } from "./internal/api.ts"
 import { type Guards, runExit, split, toEffect, unguarded } from "./internal/call.ts"
@@ -329,11 +330,16 @@ type InputOf<O> = O extends { readonly input: infer I extends Codec } ? I["Type"
 type InputEncodedOf<O> = O extends { readonly input: infer I extends Codec } ? I["Encoded"] : void
 /** Field names, as a form names them: the encoded input's top-level keys. */
 type FieldsOf<T> = [T] extends [ReadonlyArray<unknown>] ? string : T extends object ? Extract<keyof T, string> : string
+/** An option's fields. `never` when it isn't there, and any name when its type is too wide to tell, as with options typed `ActionOptions`. */
+type FieldsUnder<O, Key extends string> = Key extends keyof O ? O[Key] extends Codec ? FieldsOf<O[Key]["Encoded"]> : string : never
+/** The names a handler may blame: a route's body and query, or any name in one that decodes neither and reads them itself. */
+type RouteFieldsOf<O> = [Extract<keyof O, "body" | "searchParams">] extends [never] ? string
+  : FieldsUnder<O, "body"> | FieldsUnder<O, "searchParams">
 type ReturnOf<O, A> = O extends { readonly output: infer X extends Codec } ? X["Type"] : A
 type ValueOf<O, A> = O extends { readonly output: infer X extends Codec } ? X["Encoded"] : A
 type ErrorOf<O> =
   | (O extends { readonly errors: ReadonlyArray<infer X extends ErrorCodec> } ? X["Encoded"] : never)
-  | (O extends { readonly input: Codec } ? ActionResult.InvalidInput<FieldsOf<InputEncodedOf<O>>> : never)
+  | ("input" extends keyof O ? ActionResult.InvalidInput<FieldsUnder<O, "input">> : never)
 
 /**
  * The services each kind of entry point provides, on top of the app's `R`.
@@ -367,22 +373,42 @@ type DeclaredErrorOf<O> = O extends { readonly errors: ReadonlyArray<infer X ext
  * Next.js and shown as a bare digest. Make the choice explicit. `unknown`
  * turns the check off, for entry points other than actions.
  */
-type Listed<E, Declared> = [Exclude<E, Nav.Navigation | Declared>] extends [never] ? unknown : {
-  readonly "seam: list this error in `errors`, or hide it with Effect.orDie": Exclude<E, Nav.Navigation | Declared>
+type Listed<E, Declared> = [Exclude<E, Nav.Navigation | Declared | Form.Invalid>] extends [never] ? unknown : {
+  readonly "seam: list this error in `errors`, or hide it with Effect.orDie": Exclude<
+    E,
+    Nav.Navigation | Declared | Form.Invalid
+  >
 }
 
+/** The fields `Form.invalid` names. One that gets its names at run time, typed `string`, can't be checked. */
+type Blamed<E> = E extends Form.Invalid<infer Field> ? string extends Field ? never : Field : never
+type Misnamed<E, Field extends string> = Exclude<Blamed<E>, "" | Field | `${Field}[${string}]`>
 /**
- * The Effect a handler returns, with both checks. They sit on the returned
+ * `Form.invalid` may name only the input's fields, since a form shows nothing
+ * for another name. `string` turns the check off. `never` is an action with no
+ * input, whose result type has no `InvalidInput` for the browser to read.
+ */
+type Named<E, Field extends string> = [Extract<E, Form.Invalid>] extends [never] ? unknown
+  : [Field] extends [never] ? { readonly "seam: Form.invalid needs an `input` schema, whose fields it names": Blamed<E> }
+  : [Misnamed<E, Field>] extends [never] ? unknown
+  : { readonly "seam: the input has no such field": Misnamed<E, Field> }
+
+/**
+ * The Effect a handler returns, with its checks. They sit on the returned
  * Effect, not on the handler, so a handler that destructures its props still
  * infers `E` and `R2` before the checks run.
  */
-type Checked<A, E, R2, Allowed, Declared = unknown> = Effect.Effect<A, E, R2> & Needs<R2, Allowed> & Listed<E, Declared>
-type RouteHandler<Ctx, E, R2, Allowed> =
-  | Checked<Response, E, R2, Allowed>
-  | ((request: Request, context: Ctx) => Checked<Response, E, R2, Allowed>)
-type CheckedHandler<Props, A, E, R2, Allowed, Declared = unknown> =
-  | Checked<A, E, R2, Allowed, Declared>
-  | ((props: Props) => Checked<A, E, R2, Allowed, Declared>)
+type Checked<A, E, R2, Allowed, Declared = unknown, Field extends string = string> =
+  & Effect.Effect<A, E, R2>
+  & Needs<R2, Allowed>
+  & Listed<E, Declared>
+  & Named<E, Field>
+type RouteHandler<Ctx, E, R2, Allowed, Field extends string = string> =
+  | Checked<Response, E, R2, Allowed, unknown, Field>
+  | ((request: Request, context: Ctx) => Checked<Response, E, R2, Allowed, unknown, Field>)
+type CheckedHandler<Props, A, E, R2, Allowed, Declared = unknown, Field extends string = string> =
+  | Checked<A, E, R2, Allowed, Declared, Field>
+  | ((props: Props) => Checked<A, E, R2, Allowed, Declared, Field>)
 
 /**
  * A guard either succeeds or navigates, per SPEC D23. Any other error would
@@ -517,7 +543,7 @@ export interface App<R> {
    */
   readonly action: {
     <A, E, R2>(
-      handler: CheckedHandler<void, A, E, R2, InAction<R>, never>,
+      handler: CheckedHandler<void, A, E, R2, InAction<R>, never, never>,
     ): Action<void, A, never>
     <const O extends ActionOptions, A, E, R2>(
       options: O,
@@ -527,7 +553,8 @@ export interface App<R> {
         E,
         R2,
         InAction<R>,
-        DeclaredErrorOf<O>
+        DeclaredErrorOf<O>,
+        FieldsUnder<O, "input">
       >,
     ): Action<InputEncodedOf<O>, ValueOf<O, A>, ErrorOf<O>>
   }
@@ -541,7 +568,7 @@ export interface App<R> {
     <E, R2>(handler: RouteHandler<RouteContext<RawParams>, E, R2, InRoute<R>>): RouteExport
     <const O extends RouteOptions, E, R2>(
       options: O,
-      handler: RouteHandler<RouteContext<ParamsOf<O>, SearchOf<O>, BodyOf<O>>, E, R2, InRoute<R>>,
+      handler: RouteHandler<RouteContext<ParamsOf<O>, SearchOf<O>, BodyOf<O>>, E, R2, InRoute<R>, RouteFieldsOf<O>>,
       // By key, so options typed wider than their value count as having `params`.
     ): O extends { readonly params?: undefined } ? RouteExport : "params" extends keyof O ? ParamsRouteExport : RouteExport
   }

@@ -193,6 +193,25 @@ A failure nobody handled rejects. `cache` lists the cache calls made, in order. 
 
 `Nav.forbidden` and `Nav.unauthorized` need `experimental: { authInterrupts: true }` in `next.config`.
 
+## useActionForm
+
+Import from `effect-seam/client` in client components. See [Forms](../guide/forms).
+
+`useActionForm(action)` returns:
+
+| Name | What |
+| --- | --- |
+| `props` | `action`, `onSubmit` and `ref`, for the `<form>` |
+| `key` | another one after each success. On the `<form>` it clears the fields |
+| `field(name, default?)` | `name`, `defaultValue` and `aria-invalid`. The default is a string, a number, or a list for a select of many |
+| `checkbox(name, { value?, checked? })` | `name`, `value`, `defaultChecked` and `aria-invalid` |
+| `error(name)` | the field's first message, or `undefined`. `""` is the whole form |
+| `errors` | every message by field name, as `Record<string, string[]>` |
+| `state` | the action's result, or `Idle` |
+| `pending` | `true` while the action runs |
+
+Types: `ActionForm<A, E>` is what the hook returns. `FieldName<E>` names a field of the action's input, or a path under one.
+
 ## ActionResult
 
 Import from `effect-seam/client` in client components.
@@ -207,6 +226,7 @@ Import from `effect-seam/client` in client components.
 | `ActionResult.fieldErrors(state)` | messages keyed by form field name, typed from the input. Form-level issues use `""` |
 | `ActionResult.match(state, { onIdle, onSuccess, onFailure })` | folds a state into one value |
 | `ActionResult.success(value)`, `ActionResult.failure(error)` | build a result, for component test fixtures |
+| `ActionResult.FormValues` | the type of a failure's `values`: what was typed, only for a form posted without JavaScript |
 | `ActionResult.ResultOf<typeof action>` | what a data call resolves to: `Success` or `Failure` |
 | `ActionResult.StateOf<typeof action>` | the `useActionState` state: the result, or `Idle` |
 
@@ -230,3 +250,5 @@ Import from `effect-seam/client` in client components.
 | `Form.File` | a schema for a `File` field in form data. Use it instead of `Schema.File`. A file input with no file chosen fails |
 | `Form.Checkbox` | a checkbox: `true` when posted, `false` when missing |
 | `Form.Optional(schema)` | a field the user may leave empty: missing, `""` or an untouched file input decode to `undefined` |
+| `Form.invalid(messages)` | an Effect that fails with your own messages, by field name. See [Blame a field](../guide/forms#blame-a-field-from-your-own-code) |
+| `Form.Invalid<Field>` | the error type of such an Effect, for a service's signature |

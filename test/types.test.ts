@@ -7,6 +7,7 @@ import { describe, expect, expectTypeOf, it } from "@effect/vitest"
 import { Context, Effect, Layer, Schema, type Scope, Stream } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { type ReactNode, useActionState } from "react"
+import { useActionForm } from "../src/client.ts"
 import { ActionResult, Form, Nav, Seam } from "../src/index.ts"
 
 class Jobs extends Context.Service<Jobs, { readonly count: Effect.Effect<number> }>()("types/Jobs") {}
@@ -106,6 +107,27 @@ const typeChecks = () => {
   expectTypeOf<ActionResult.StateOf<typeof createJob>>().toEqualTypeOf<ActionResult.ActionState<number, JobError>>()
   const [typed] = useActionState<ActionResult.StateOf<typeof createJob>, FormData>(createJob, ActionResult.initial)
   void typed
+
+  // useActionForm names the input's fields, and its props fit a field that wants a plain string.
+  const form = useActionForm(createJob)
+  expectTypeOf(form.state).toEqualTypeOf<ActionResult.StateOf<typeof createJob>>()
+  expectTypeOf(form.field("type").defaultValue).toEqualTypeOf<string | undefined>()
+  expectTypeOf(form.field("type", ["a"]).defaultValue).toEqualTypeOf<Array<string> | undefined>()
+  expectTypeOf(form.error("count")).toEqualTypeOf<string | undefined>()
+  void [form.field("count", 1), form.field("type[0]"), form.checkbox("type", { value: "a", checked: true }), form.error("")]
+  // @ts-expect-error Not a field of the input.
+  void form.field("cuont")
+  // @ts-expect-error Not a field of the input.
+  void form.checkbox("cuont")
+  // @ts-expect-error Not a field of the input.
+  void form.error("cuont")
+  // Options typed wider than they are keep their fields, by any name.
+  const wideOptions: Seam.ActionOptions = { input: Schema.Struct({ email: Schema.String }) }
+  void useActionForm(App.action(wideOptions, Effect.succeed(1))).field("email")
+  // An action with no input has no fields, and still fits.
+  const bare = useActionForm(App.action(Effect.succeed(1)))
+  // @ts-expect-error It has no fields.
+  void bare.field("anything")
 
   // Typed params.
   App.page(

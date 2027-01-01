@@ -20,7 +20,8 @@ const formOf = (entries: Record<string, string | File>) => {
   return form
 }
 
-const untouched = () => new File([], "", { type: "application/octet-stream" })
+/** As the browser posts it, and as it arrives when React's client sent the form. */
+const untouched = (name = "") => new File([], name, { type: "application/octet-stream" })
 
 describe("Form.Checkbox", () => {
   const Terms = Schema.Struct({ agree: Form.Checkbox })
@@ -61,14 +62,14 @@ describe("Form.Optional", () => {
   })
 })
 
-describe("an untouched file input", () => {
+describe.each([[""], ["undefined"]])("an untouched file input, named %j", (name) => {
   it("fails a required Form.File", async () => {
-    const state = await submit(Schema.Struct({ avatar: Form.File }), formOf({ avatar: untouched() }))
+    const state = await submit(Schema.Struct({ avatar: Form.File }), formOf({ avatar: untouched(name) }))
     expect(state).toMatchObject({ _tag: "Failure", error: { _tag: "InvalidInput", issues: [{ path: ["avatar"] }] } })
   })
 
   it("is absent for Form.Optional(Form.File)", async () => {
-    const state = await submit(Schema.Struct({ avatar: Form.Optional(Form.File) }), formOf({ avatar: untouched() }))
+    const state = await submit(Schema.Struct({ avatar: Form.Optional(Form.File) }), formOf({ avatar: untouched(name) }))
     expect(state).toEqual(ActionResult.success({ avatar: undefined }))
   })
 

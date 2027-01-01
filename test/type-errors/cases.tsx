@@ -3,7 +3,7 @@
 import { Effect, Layer, Schema } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
-import { Nav, Seam } from "../../src/index.ts"
+import { Form, Nav, Seam } from "../../src/index.ts"
 import { App, CurrentUser, Jobs, Mailer, QueueFull, Secret } from "./app.ts"
 
 // expect: seam: the app layer does not provide
@@ -138,4 +138,76 @@ export const AuthCall = App.page(Effect.gen(function*() {
   const headers = yield* Seam.headers
   const session = yield* Effect.promise(() => getSession({ headers }))
   return <p>{session.user}{new Headers(headers).get("x-who")}</p>
+}))
+
+const SignUp = Schema.Struct({ email: Schema.String, address: Schema.Struct({ zip: Schema.String }) })
+
+// expect: seam: the input has no such field
+export const MisspelledField = App.action({ input: SignUp }, Effect.fn(function*() {
+  return yield* Form.invalid({ emial: "Taken" })
+}))
+
+// expect: seam: the input has no such field
+export const MisspelledBesideRight = App.action({ input: SignUp, errors: [QueueFull] }, Effect.fn(function*({ email }) {
+  if (email === "") return yield* Form.invalid({ email: "Taken", "adress[zip]": "No" })
+  return yield* new QueueFull({ retryAfterMs: 1 })
+}))
+
+// expect: seam: the input has no such field
+export const MisspelledInRoute = App.route({ body: SignUp }, Effect.fn(function*() {
+  return yield* Form.invalid({ emial: "Taken" })
+}))
+
+// expect: seam: Form.invalid needs an `input` schema
+export const BlamesNoInput = App.action(Effect.fn(function*() {
+  return yield* Form.invalid({ email: "Taken" })
+}))
+
+// expect: seam: Form.invalid needs an `input` schema
+export const BlamesNoInputBesideErrors = App.action({ errors: [QueueFull] }, Effect.fn(function*() {
+  return yield* Form.invalid({ "": "Closed" })
+}))
+
+// expect: seam: list this error in `errors`, or hide it with Effect.orDie
+export const BlamesAndHides = App.action({ input: SignUp }, Effect.fn(function*({ email }) {
+  if (email === "") return yield* Form.invalid({ email: "Taken" })
+  return yield* new QueueFull({ retryAfterMs: 1 })
+}))
+
+// expect: seam: a guard may fail only with a Nav navigation
+export const GuardBlames = App.with(Form.invalid({ "": "Closed" }))
+
+const wrongOne = { emial: "Taken" } as const
+const wrongTwo = { emali: "Taken" } as const
+// expect: seam: the input has no such field
+export const MisspelledInEither = App.action({ input: SignUp }, Effect.fn(function*({ email }) {
+  return yield* Form.invalid(email === "" ? wrongOne : wrongTwo)
+}))
+
+class InvalidInput extends Schema.TaggedError<InvalidInput>()("InvalidInput", {
+  issues: Schema.Array(Schema.Struct({ path: Schema.Array(Schema.String), message: Schema.String })),
+}) {}
+// expect: seam: list this error in `errors`, or hide it with Effect.orDie
+export const OwnErrorWithOurTag = App.action({ input: SignUp }, Effect.fn(function*() {
+  return yield* new InvalidInput({ issues: [] })
+}))
+
+// These compile.
+const wide: Seam.ActionOptions = { input: SignUp }
+export const BlamesWithWideOptions = App.action(wide, Effect.fn(function*() {
+  return yield* Form.invalid({ email: "Taken" })
+}))
+const claim = (_email: string): Effect.Effect<void, Form.Invalid<"email">> => Form.invalid({ email: "Taken" })
+export const BlamesInService = App.action({ input: SignUp }, ({ email }) => claim(email))
+export const Blames = App.action({ input: SignUp, errors: [QueueFull] }, Effect.fn(function*({ email }) {
+  if (email === "a") return yield* Form.invalid({ email: "Taken", "address[zip]": ["Too short", "No such place"], "": undefined })
+  if (email === "b") return yield* new QueueFull({ retryAfterMs: 1 })
+  // Names that come from elsewhere, such as a payment provider's answer.
+  if (email === "c") return yield* Form.invalid({} as Record<string, string>)
+  return email.length
+}))
+export const BlamesQuery = App.route({ searchParams: Schema.Struct({ page: Schema.Int }), body: SignUp }, () =>
+  Form.invalid({ page: "No such page", email: "Taken" }))
+export const BlamesOwnBody = App.route(Effect.fn(function*(request) {
+  return request.body === null ? yield* Form.invalid({ anything: "Required" }) : new Response()
 }))

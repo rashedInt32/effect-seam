@@ -16,6 +16,8 @@ export const TOPICS = [
   "slow-reporter",
   "bound-argument",
   "dropped-failure",
+  "values-too-big",
+  "invalid-without-message",
   "error-not-encoded",
   "open-error-field",
   "unsendable-value",

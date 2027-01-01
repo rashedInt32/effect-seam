@@ -75,40 +75,59 @@ export function QuickSubmit() {
 }
 ```
 
-As a plain form action. It works without JavaScript, and the result is dropped: on success it does whatever the action does (often `Nav.redirect`), and on a declared error or `InvalidInput` the page re-renders with no message. In dev, seam warns `seam: a plain <form action> dropped a Failure`. Use `useActionState` to show errors.
+As a plain form action. It works without JavaScript, and the result is dropped: on success it does whatever the action does (often `Nav.redirect`), and on a declared error or `InvalidInput` the page re-renders with no message. In dev, seam warns `seam: a plain <form action> dropped a Failure`. Use `useActionForm` to show errors.
 
 ```tsx
 <form action={submitJob}>...</form>
 ```
 
-With `useActionState`, which hands the result back as state:
+With `useActionForm`, the way to write a form:
 
 ```tsx
 "use client"
 
-import { ActionResult } from "effect-seam/client"
-import { useActionState } from "react"
+import { ActionResult, useActionForm } from "effect-seam/client"
 import { submitJob } from "./actions"
 
 export function JobForm() {
-  const [state, formAction, pending] = useActionState(submitJob, ActionResult.initial)
-  const errors = ActionResult.fieldErrors(state)
+  const form = useActionForm(submitJob)
   return (
-    <form action={formAction}>
-      <select name="type">
+    <form key={form.key} {...form.props}>
+      <select {...form.field("type", "resize-image")}>
         <option value="resize-image">Resize</option>
         <option value="send-email">Email</option>
       </select>
-      <input name="priority" defaultValue="1" />
-      <input name="note" />
-      {errors.priority?.map((message) => <p key={message}>{message}</p>)}
-      {ActionResult.isFailure(state) && state.error._tag === "QueueFull" && <p>Busy, try again shortly.</p>}
-      <button type="submit" disabled={pending}>Add job</button>
+      <input {...form.field("priority", 1)} />
+      <p>{form.error("priority")}</p>
+      <input {...form.field("note")} />
+      <p>{form.error("note")}</p>
+      {ActionResult.isFailure(form.state) && form.state.error._tag === "QueueFull" && <p>Busy, try again shortly.</p>}
+      <button type="submit" disabled={form.pending}>Add job</button>
     </form>
   )
 }
 ```
 
+- React clears a form once its action returns, also on a failure. The hook prevents that, so every field keeps its text, a password and a file too. Don't add state per field.
+- `form.field(name, default?)` is for an input, a textarea, a select and a radio group. `form.checkbox(name, { value?, checked? })` is for a checkbox, a switch, one box of a group, and a plain radio. Both give `name`, the default and `aria-invalid`. A file input takes only its `name`.
+- `form.error(name)` is the field's first message. `form.error("")` is the whole form's. Names are typed from the input schema, and a nested one is `"address[zip]"`.
+- `key={form.key}` clears the form after a success. Leave it out of a form that edits something. Never call `form.reset()`: Base UI then shows one choice and sends another.
+- shadcn: `<Input {...form.field("email")} />`, `<Checkbox {...form.checkbox("news")} />`, `<Select {...form.field("plan", "free")}>`. Put `aria-invalid={!!form.error("plan")}` on the `SelectTrigger`, `data-invalid={!!form.error("email")}` on the `Field`, and the message in `<FieldError>{form.error("email")}</FieldError>`. Base UI's own form is `<Form key={form.key} {...form.props} errors={form.errors}>`.
+- Before JavaScript loads, and without it, a form of plain HTML fields posts and comes back filled in. Radix's and shadcn's `Select` sends nothing then, so use a plain `<select>` or `NativeSelect` where that matters. Files, undeclared fields, redacted fields and fields named like a secret stay out. Declare private fields as `Schema.RedactedFromValue(...)`.
+
+### Blame a field from server code
+
+What a schema can't know, such as a taken email, is `Form.invalid`. It reaches `form.error` and needs no entry in `errors`:
+
+```ts
+if (yield* members.has(input.email)) return yield* Form.invalid({ email: "Already taken" })
+```
+
+It works from any service. Keys are field names, `"address[zip]"` for a nested one and `""` for the whole form. A field the input doesn't have doesn't compile. Type a service that does this as `Effect.Effect<void, Form.Invalid<"email">>`. In a route it answers 400 with `InvalidInput`.
+
+### More about results
+
+- React's `useActionState(submitJob, ActionResult.initial)` works too, when something needs the bare state.
 - `fieldErrors(state)` keys issues by form field name (`"title"`, `"address[zip]"`, `"tags[0]"`). Form-level issues use the key `""`. The keys are typed from the input schema's fields, so a misspelled name is a type error.
 - seam's messages are written for people: `Required`, `Must be at least 8 characters`, `Must be one of: free, pro`. Write your own only for a pattern, a filter of your own, or different words. `messages` on `Seam.make` replaces them for the whole app: a function `({ rule, values, path, message }) => string | undefined`, or an Effect that gives one, such as for the visitor's language.
 - A missing key, a wrong type and a failed check take their messages from different annotations. For one message per field, set all three: `Schema.String.annotate({ message }).check(Schema.makeFilter((v) => v.length > 0 || message)).annotateKey({ messageMissingKey: message })`. Wrap an optional field in `Schema.optionalKey`, since `Schema.optional` loses the messages inside it.
@@ -119,7 +138,7 @@ export function JobForm() {
 ## What the browser receives
 
 - Success: `{ _tag: "Success", value }`.
-- A declared error or `InvalidInput`: `{ _tag: "Failure", error }`. The error arrives as plain fields with its `_tag`, so narrow on `error._tag`. Every declared field reaches the browser. Never declare an error with a `Schema.Defect()`, `Unknown` or `Any` field, since it would send a raw error message. Dev warns about one.
+- A declared error, bad input or `Form.invalid`: `{ _tag: "Failure", error }`. The error arrives as plain fields with its `_tag`, so narrow on `error._tag`. Every declared field reaches the browser. Never declare an error with a `Schema.Defect()`, `Unknown` or `Any` field, since it would send a raw error message. Dev warns about one.
 - A defect throws. The browser shows the nearest error boundary, and production hides the message behind a digest. Next.js logs the detail on the server.
 - An undeclared error doesn't compile: the type error ends in "seam: list this error in `errors`, or hide it with Effect.orDie". Declare it, or call `Effect.orDie` on the step that fails with it.
 - `Nav.redirect` redirects the browser.

@@ -85,7 +85,8 @@ A handler is an Effect, or a function from props to an Effect. `Effect.fn("Name"
 - Read the request with `Seam.header`, `Seam.headers`, `Seam.cookie` and `Seam.cookies`. Write cookies with `Seam.setCookie` and `Seam.deleteCookie`.
 - Keep the app layer to services most entry points use. Every page imports it, so a service whose imports reach a client component, as auth and plugin modules often do, ships that component to every page. See RUNTIME.md.
 - Start long-lived work (workers, subscriptions, pools) inside the layer with `Effect.forkScoped` or `Effect.acquireRelease`, so a dev reload disposes it. Fork a worker last in its layer: seam reports one that dies as entry `"background"`. In production, finalizers run only through `App.dispose()`, for example from a `SIGTERM` handler in `instrumentation.ts`.
-- Client components import from `effect-seam/client`: `ActionResult`, `Form` and `Sse`. The main entry is server code.
+- Write a form with `useActionForm(action)`, never with `useActionState` or `useState` per field: it keeps the text after a failure, and works with plain HTML, shadcn, Radix and Base UI. Blame a field from server code with `return yield* Form.invalid({ email: "Already taken" })`. See ACTIONS.md.
+- Client components import from `effect-seam/client`: `useActionForm`, `ActionResult`, `Form` and `Sse`. The main entry is server code.
 - A `"use server"` file exports only `App.action(...)` results. Next.js registers every export there as an action, so schemas, errors and programs live in `lib/`.
 
 ## Branches
@@ -93,7 +94,7 @@ A handler is an Effect, or a function from props to an Effect. `Effect.fn("Name"
 Read every reference that matches the task before writing code:
 
 - Pages, layouts, params, search params, metadata, static or dynamic rendering, guards and sign-in: [references/PAGES.md](references/PAGES.md)
-- Server actions, forms, `useActionState`, field errors: [references/ACTIONS.md](references/ACTIONS.md)
+- Server actions, forms, `useActionForm`, `Form.invalid`, field errors: [references/ACTIONS.md](references/ACTIONS.md)
 - Route handlers, request bodies, streaming and SSE, `App.api` with HttpApi: [references/ROUTES.md](references/ROUTES.md)
 - Redirects, 404, 403, 401, error handling, what users see, tracing and error reports: [references/ERRORS.md](references/ERRORS.md)
 - Layer lifecycle, dev reloads, build-time construction, background work, several apps: [references/RUNTIME.md](references/RUNTIME.md)

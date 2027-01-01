@@ -14,7 +14,9 @@ import * as Nav from "../Nav.ts"
 import { problemsOf, toIssue } from "./messages.ts"
 import * as Runtime from "./runtime.ts"
 import { inDev, readable } from "./devErrors.ts"
+import { beforeTooDeep, MAX_NAME_DEPTH } from "./fieldName.ts"
 import { help } from "./help.ts"
+import { INVALID } from "./invalid.ts"
 
 /** Any schema that decodes and encodes without services. */
 export type Codec = Schema.Constraint & {
@@ -89,6 +91,21 @@ export const isFormData = (u: unknown): u is FormData => typeof FormData !== "un
 export class InvalidInputFailure {
   readonly _tag = "InvalidInput"
   constructor(readonly issues: ReadonlyArray<ActionResult.Issue>) {}
+}
+
+/** True for bad input: what a schema refused, or what `Form.invalid` says, which the other module copy may have made. */
+const isInvalidInput = (u: unknown): u is { readonly issues: ReadonlyArray<ActionResult.Issue> } =>
+  u instanceof InvalidInputFailure || (u instanceof Error && INVALID in u)
+
+/** The issues of a cause that is bad input and nothing else. A defect beside it makes it a fault. */
+export const issuesIn = (cause: Cause.Cause<unknown>): ReadonlyArray<ActionResult.Issue> | undefined => {
+  const issues: Array<ActionResult.Issue> = []
+  for (const reason of cause.reasons) {
+    if (Cause.isInterruptReason(reason)) continue
+    if (!Cause.isFailReason(reason) || !isInvalidInput(reason.error)) return undefined
+    for (const { path, message } of reason.error.issues) issues.push({ path: [...path], message })
+  }
+  return issues.length === 0 ? undefined : issues.slice(0, MAX_ISSUES)
 }
 
 /** Enough to fix a form, small enough that a hostile payload cannot inflate the reply. */
@@ -191,20 +208,10 @@ const issueDecoder = (codec: Codec, messages: Messages | undefined) => {
     )
 }
 
-/**
- * How deep a form field name may nest, counting each `[` and `.`. A form
- * field such as `a[b][c]` becomes nested data, and one hostile name 1 MiB
- * long would build a tree 300,000 levels deep on every decode.
- */
-const MAX_FORM_KEY_DEPTH = 32
-
 const tooDeep = (form: FormData): string | undefined => {
-  for (const key of form.keys()) {
-    let depth = 0
-    for (let i = 0; i < key.length; i++) {
-      const c = key.charCodeAt(i)
-      if ((c === 91 || c === 46) && ++depth > MAX_FORM_KEY_DEPTH) return key.slice(0, i)
-    }
+  for (const name of form.keys()) {
+    const before = beforeTooDeep(name)
+    if (before !== undefined) return before
   }
   return undefined
 }
@@ -217,7 +224,7 @@ export const inputDecoder = (schema: Codec, messages?: Messages) => {
     if (!isFormData(raw)) return data(raw)
     const deep = tooDeep(raw)
     if (deep === undefined) return form(raw)
-    const message = `Expected a form field nested at most ${MAX_FORM_KEY_DEPTH} levels deep`
+    const message = `Expected a form field nested at most ${MAX_NAME_DEPTH} levels deep`
     return Effect.fail(new InvalidInputFailure([{ message, path: [deep.slice(0, 64)] }]))
   }
 }

@@ -51,6 +51,10 @@ export const findNavigation = (cause: Cause.Cause<unknown>): Navigation | undefi
  */
 export const navigate = (nav: Navigation): never => host().navigate(nav)
 
+/** The content types a browser gives a form it posts. */
+export const isFormType = (type: string | null): boolean =>
+  type === "application/x-www-form-urlencoded" || type?.startsWith("multipart/form-data") === true
+
 /**
  * True for a request Next treats as a possible server action: a POST with
  * Next's action header, or a urlencoded or multipart body. Next answers a
@@ -59,9 +63,7 @@ export const navigate = (nav: Navigation): never => host().navigate(nav)
  */
 const isFormPost = (request: Request): boolean => {
   if (request.method !== "POST") return false
-  if (request.headers.has("next-action")) return true
-  const type = request.headers.get("content-type")
-  return type === "application/x-www-form-urlencoded" || type?.startsWith("multipart/form-data") === true
+  return request.headers.has("next-action") || isFormType(request.headers.get("content-type"))
 }
 
 /**

@@ -5,8 +5,9 @@
 // with `cacheComponents: true`. A third, e2e/new-app, is set up as
 // create-next-app sets up a new app, and runs in production and in dev. The
 // getting-started scenario copies the files that docs page shows into such an app.
+// A fourth, e2e/forms, is driven by the installed Chrome. See forms.mjs.
 //
-// Usage: node e2e/run.mjs <all|dev|drain|webpack|prod|cache-components|new-app|getting-started> [...more]
+// Usage: node e2e/run.mjs <all|dev|drain|webpack|prod|cache-components|new-app|getting-started|forms> [...more]
 // Exit code 1 if any check fails. Numbers in [brackets] are SPEC criteria.
 import { spawn } from "node:child_process"
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -14,11 +15,13 @@ import { createServer, request as httpRequest } from "node:http"
 import { createRequire } from "node:module"
 import { join } from "node:path"
 import { setTimeout as wait } from "node:timers/promises"
+import { driveForms } from "./forms.mjs"
 
 const repo = new URL("..", import.meta.url).pathname
 const fixture = join(repo, "e2e/fixture")
 const ccFixture = join(repo, "e2e/cache-components")
 const newAppFixture = join(repo, "e2e/new-app")
+const formsFixture = join(repo, "e2e/forms")
 const outDir = join(repo, "e2e/out")
 const nextBin = join(repo, "node_modules/.bin/next")
 const require = createRequire(import.meta.url)
@@ -956,6 +959,28 @@ const gettingStartedScenario = async () => {
   await Promise.all([run("prod", true), run("prod", false), run("dev", true)])
 }
 
+// [50] to [52] useActionForm in a browser, on native, Radix and Base UI fields.
+const formsScenario = async () => {
+  const scenario = "forms"
+  const run = async (mode, bundler, where) => {
+    const server = new Server(`${scenario}-${mode}-${bundler}`, mode, bundler, formsFixture)
+    if (mode === "prod") await server.build()
+    await server.start()
+    try {
+      await driveForms(server.base, (criterion, name, pass, detail) => check(scenario, criterion, `${where}: ${name}`, pass, detail))
+      // Next's dev log prints each action's arguments, and the last state is one. It also notes a page that is
+      // opened with the browser's cache off, as Playwright does where it holds scripts back.
+      const errors = errorLines(server).filter((line) => !/ƒ \w+\(|server caches disabled/.test(line))
+      check(scenario, "50", `${where}: the server logs no errors`, errors.length === 0, errors.slice(0, 2).join(" | "))
+    } finally {
+      await server.stopAndWait()
+    }
+  }
+  await run("prod", "turbopack", "next start")
+  await run("prod", "webpack", "next start, webpack")
+  await run("dev", "turbopack", "next dev")
+}
+
 // ---- main ----
 const wanted = process.argv.slice(2)
 const all = wanted.length === 0 || wanted.includes("all")
@@ -967,6 +992,7 @@ try {
   if (all || wanted.includes("cache-components")) await cacheComponentsScenario()
   if (all || wanted.includes("new-app")) await newAppScenario()
   if (all || wanted.includes("getting-started")) await gettingStartedScenario()
+  if (all || wanted.includes("forms")) await formsScenario()
 } finally {
   setVersion("v1")
   writeFileSync(pageFile, pageSource)

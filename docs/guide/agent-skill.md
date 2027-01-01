@@ -14,7 +14,7 @@ The skill is short. It gives the agent the defaults on this site and points it a
 | --- | --- |
 | `SKILL.md` | setup, the entry point table, defaults, scope |
 | `references/PAGES.md` | pages, layouts, params, metadata, static or dynamic |
-| `references/ACTIONS.md` | actions, forms, `useActionState`, field errors |
+| `references/ACTIONS.md` | actions, forms, `useActionForm`, field errors |
 | `references/ROUTES.md` | route handlers, bodies, streaming, `App.api` |
 | `references/ERRORS.md` | navigation, the failure table, recovery |
 | `references/RUNTIME.md` | lifecycle, dev reloads, build time, background work |

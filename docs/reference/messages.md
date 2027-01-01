@@ -52,7 +52,19 @@ In a data call, pass one object that holds every value.
 
 ### A plain form dropped a Failure {#dropped-failure}
 
-`<form action={save}>` throws the action's result away, so nobody sees the error. Read it with `useActionState`. See [Calling an action](../guide/actions#call-it-three-ways).
+`<form action={save}>` throws the action's result away, so nobody sees the error. Read it with `useActionForm`. See [Forms](../guide/forms).
+
+### Fields of a form came back empty {#values-too-big}
+
+Only for a form posted without JavaScript. After a failure seam writes the text back into the page, up to 256 KB in all. The browser sends that text again with the next submit, and Next.js stops a body at 1 MB. The fields named in the message did not fit. Limit long text in the schema, with `Schema.isMaxLength`.
+
+### Form.invalid got no message {#invalid-without-message}
+
+`Form.invalid({})`, or one whose messages are all `undefined`, would fail the form and say nothing. Call it only when something is wrong:
+
+```ts
+if (taken) return yield* Form.invalid({ email: "Already taken" })
+```
 
 ### The action returned a value React can't send {#unsendable-value}
 

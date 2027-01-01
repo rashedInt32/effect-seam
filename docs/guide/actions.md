@@ -66,18 +66,22 @@ This works without JavaScript. The result is dropped:
 
 In dev, seam logs a warning when this drops a Failure. To show errors, use the third shape.
 
-### 3. With `useActionState`
+### 3. With `useActionForm`
 
 <<< @/snippets/actions/JobForm.tsx
 
-Helpers from `effect-seam/client`:
+The hook keeps what people typed when the action fails, puts each message at its field, and works with shadcn and other UI libraries. [Forms](./forms) has the whole story.
 
-- `ActionResult.initial` is the starting state.
+React's own `useActionState(submitJob, ActionResult.initial)` works too. You then wire each field yourself, and React clears the form after a failure as well.
+
+Helpers from `effect-seam/client`, for both:
+
+- `ActionResult.initial` is the starting state for `useActionState`.
 - `ActionResult.fieldErrors(state)` keys messages by form field name, like `"note"` or `"address[zip]"`. Form-level issues use the key `""`. The keys are typed from the input schema, so a misspelled field name doesn't compile.
 - `ActionResult.isSuccess`, `isFailure` and `isIdle` narrow the state.
 - `ActionResult.match(state, { onIdle, onSuccess, onFailure })` folds it into one value.
 - `ActionResult.ResultOf<typeof submitJob>` names the result of a data call. `ActionResult.StateOf<typeof submitJob>` adds `Idle`, for `useActionState`.
-- An argument bound with `.bind` is not supported. seam reads the form and drops the bound value, with `useActionState` too, and warns in dev. Send the value as a hidden field. In a data call seam reads only the first argument, so pass one object.
+- An argument bound with `.bind` is not supported. seam reads the form and drops the bound value, and warns in dev. [Send the value as a hidden field](./forms#an-id-or-another-fixed-value). In a data call seam reads only the first argument, so pass one object.
 
 ### Words for every form
 
@@ -120,7 +124,7 @@ The main entry is server code. The client entry has no Next.js server or Node.js
 | --- | --- |
 | succeeds | `{ _tag: "Success", value }` |
 | fails with a listed error | `{ _tag: "Failure", error }`, with the error's fields and `_tag` |
-| gets bad input | `{ _tag: "Failure", error: { _tag: "InvalidInput", issues } }` |
+| gets bad input, or yields `Form.invalid` | `{ _tag: "Failure", error: { _tag: "InvalidInput", issues } }` |
 | yields `Nav.redirect` | a redirect |
 | dies | a throw to the nearest error boundary. Production shows only a digest |
 

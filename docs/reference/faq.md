@@ -74,7 +74,11 @@ React can't serialize class instances such as `Option` or `DateTime`. In dev, se
 
 ### My form shows nothing when the action fails
 
-A plain `<form action={action}>` drops the result. In dev, seam warns `seam: a plain <form action> dropped a Failure`. Read the result with `useActionState` to show it. See [Calling an action](../guide/actions#_3-with-useactionstate).
+A plain `<form action={action}>` drops the result. In dev, seam warns `seam: a plain <form action> dropped a Failure`. Read the result with `useActionForm` to show it. See [Forms](../guide/forms).
+
+### My form is empty after an error
+
+React clears a form once its action returns, also when it returns an error. `useActionForm` keeps the text. See [Forms](../guide/forms).
 
 ### The error says `the runtime for the key "app" has no` a service
 

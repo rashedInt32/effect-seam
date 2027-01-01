@@ -670,6 +670,74 @@ but for two problems of one field in the same words, which are said once. `messa
 for a wrong input and can read the request. If it fails, that is logged, and the
 form gets seam's words.
 
+**D46. `useActionForm(action)` is the way to write a form.** Added in 0.8.0. A
+form needs a name, a default, `aria-invalid` and a message on each field, and by
+hand a typo in `name` compiles. The hook, from `effect-seam/client`, wraps
+`useActionState` and gives plain props: `props` and `key` for the `<form>`,
+`field` and `checkbox` for its fields, and `error`, `errors`, `state` and
+`pending`. Names come from the input schema. It imports no UI library. The file
+starts with `"use client"`, since a server file may import `Form` from the same
+entry.
+
+**D47. A failed form is never reset.** Added in 0.8.0. React resets a form once
+its action returns, also when it returns a failure, and UI libraries each answer
+a reset in their own way. Radix before 1.10.0 went back to the default a field
+first had. Base UI 1.10.0 has no answer at all, so it shows one choice and sends
+another. The hook's `onSubmit` prevents the default and runs the action in a
+transition, and there React resets nothing. So a password and a chosen file stay
+too. seam never calls `reset()` itself. After a success `key` changes, which
+starts the fields over in every library, and a form that edits something leaves
+the key out. After a failure the focus goes to the first `aria-invalid="true"`.
+Focus that was lost, to a disabled control or a form that started over, goes back
+to the control it was last on. In a new form that is the one that looks the same,
+never just the one in its place, since a wrong button could then be pressed. A
+person who went on to something else keeps the focus. Each answer moves it once,
+and one that came while Next.js kept the page out of sight never does. A
+button with a `formAction` of its own is left to React, and so is a form in a
+dialog, whose submit React brings to the form around it. What came with the page
+is set once more as if typed, since React replaces the text of an untouched field
+when its default changes. That covers a field outside the form, tied to it by its
+`form` attribute.
+
+**D48. Without JavaScript, the server gives the text back.** Added in 0.8.0. The
+form still posts, and only then does a `Failure` carry `values`, which the hook
+uses as defaults. Next's client marks its calls with a `next-action` header, so a
+form body without it came from no script. The text goes into the page's HTML, so
+whatever can't be told is left out: files, names the encoded schema doesn't have,
+a field that is redacted or holds something that is, and a field named like a
+secret at any level. A schema can be read through layers, and only the lowest has
+the form's names. So when a layer above it hides something, nothing goes back. A
+class is its own struct, and is looked through. A field that was sent and stays
+here is `null`, so a box that was on does not come back off. At most 256 KB goes
+back, names included, since React posts the last state again with the next submit,
+and Next.js stops a body at 1 MB. A name past the nesting limit is not read. The values are
+added after the call was observed, so no log line, span or report holds them. The
+state a browser sends is never read. A library's field may need JavaScript to send
+anything, as Radix's `Select` does.
+
+**D49. `Form.invalid` blames a field from the app's own code.** Added in 0.8.0.
+An action's schema can't use services, so a taken email needed an error class and
+a match by hand. `Form.invalid({ email: "Already taken" })` fails with
+`InvalidInput`, from any depth. It carries a mark from the symbol registry, which
+both module copies share, so neither needs the other's class (D6). The tag alone
+would also match an error of the app's own and send its message out, as a review
+showed. The type `Form.Invalid` has the mark too, so such an error still has to be
+declared. A route answers its usual 400, and `errorResponse` hears `invalidInput`.
+Beside a defect it stays a fault. A field the input doesn't have, or an action
+without `input`, is a named compile error like D20's. What is in brackets isn't
+checked, and names typed `string` are let through. With no message at all it is a
+defect.
+
+**D50. One state gives one object of errors.** Added in 0.8.0. Base UI's `<Form
+errors>` compares by identity, so a new object on each render brought back an
+error the person had just fixed. `fieldErrors` keeps what it read from a state.
+The hook's `errors` has a plain type, since Base UI refuses the strict one.
+
+**D51. Bound arguments stay out.** Decided for 0.8.0. Next's guide binds a bare
+string, and a value merged into the input could only be an object. A hidden field
+does the same job, through the same schema. Neither can be trusted, so the docs
+say to check who may touch the row.
+
 ## API
 
 Names below are the V1 contract. The Success Criteria define the behavior. V1.1
@@ -742,7 +810,8 @@ Effect.provide(handlerEffect, Seam.testLayer({ headers: { "x-id": "1" } }))
 - `react` 19.3.1. Peer range `^19.2.0`.
 - TypeScript 7.0.2, strict.
 - Node `>=20.9`, the same floor as Next 16.
-- Dev only: `vitest` and `@effect/vitest` 4.2.3.
+- Dev only: `vitest` and `@effect/vitest` 4.2.3. For the forms scenario,
+  `playwright-core`, `radix-ui` and `@base-ui/react`.
 - No runtime dependencies beyond the peers.
 
 ## Commands
@@ -761,13 +830,14 @@ Smoke:      npm run test:pack        # npm pack, install the tarball into a clea
 ```
 src/
   index.ts         server entry: Seam, Nav, ActionResult, Form, types
-  client.ts        client entry: ActionResult, Form, Sse
+  client.ts        client entry: useActionForm, ActionResult, Form, Sse
   testing.ts       test entry: SeamTest
   Seam.ts          Seam.make and the Seam namespace
   App.ts           page, layout, component, fn, run, action, route, api, with, dispose
   Nav.ts           Navigation error and constructors
   Request.ts       D4 lazy headers and cookies, CookieWriter, testLayer
   ActionResult.ts  result type and client helpers
+  useActionForm.ts D46 + D47 the form hook, client only
   Form.ts, Sse.ts, After.ts, Cache.ts, Cached.ts, CacheControl.ts,
   ErrorReporter.ts, PrerenderClock.ts, SeamTest.ts
   internal/
@@ -777,6 +847,7 @@ src/
     action.ts      D3 App.action
     route.ts       D7 + D13 App.route
     exit.ts        D2 + D7: Exit to Next behavior, digest safety net
+    formValues.ts  D48: the text a failed form gets back
     api.ts         D5 HttpApi mount
     host.ts        the only module that imports Next
     body.ts, decode.ts, duration.ts, observe.ts, sendable.ts, sse.ts,
@@ -818,8 +889,10 @@ export const redirect = (url: string): Effect.Effect<never, Navigation> =>
   - Action call shapes, FormData decoding, declared error encoding and `InvalidInput`.
   - `ActionResult` helpers.
   - The test layer.
-- E2E tests drive a real Next fixture app through `fetch`, with no browser and
-  no Playwright. Each e2e Success Criterion has a scenario.
+- E2E tests drive a real Next fixture app through `fetch`, with no browser. Since
+  0.8.0 one scenario, `forms`, drives the installed Chrome through
+  `playwright-core`, since a form lives there. Each e2e Success Criterion has a
+  scenario.
 - A smoke test installs the packed tarball into a clean Next app and builds it.
   That proves the published shape works.
 - No coverage percentage target. Every Success Criterion has a test.
@@ -1005,6 +1078,32 @@ V1.3:
     kinds of field, in seven places, sent under each spelling of a form's names,
     say what is wrong, and `Required` only when empty. Unit.
 49. Every `seam:` message links a section that exists.
+
+0.8.0:
+
+50. In Chrome, under `next start` with Turbopack and with webpack, and under `next
+    dev`, a form of native fields, one of Radix and one of Base UI keep every field
+    after bad input, a declared error and `Form.invalid`: text, textarea, select,
+    radio, checkbox, a group of them, switch, password and file. What is sent is
+    what is shown. Tested by e2e.
+51. A success clears the form with `key`, and keeps it without. What is sent after
+    that is still what is shown. A failure focuses the first wrong field, in a
+    group too. The focus stays with a person who moved on, and coming back to a
+    page moves nothing. Tested by e2e.
+52. Without JavaScript the same forms come back filled in, as far as their library
+    works without it. The HTML holds no password, redacted value, undeclared field
+    or file name. A form sent before JavaScript started keeps its text through the
+    next failure, and an edit form through the next success. Tested by e2e.
+53. Each rule of D48, every spelling of a nested name, lists and the cap. With
+    JavaScript on, a `Failure` carries no values. Unit.
+54. `Form.invalid` from a service reaches `fieldErrors` in an action and gives a 400
+    in a route, with and without `errorResponse`. It is not logged or reported, and
+    another copy of seam may have made it. An error of the app's own with the same
+    tag and shape stays a fault. Unit.
+55. A misspelled field in `Form.invalid` fails to compile in at most four lines, the
+    last one naming it. One in the hook fails too.
+56. Data calls, successes and a `useActionState` by hand return what they did in
+    0.7.0, but for the `values` of D48.
 
 ## Out of Scope (Deferred)
 

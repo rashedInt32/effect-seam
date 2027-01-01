@@ -70,7 +70,7 @@ describe("in dev, a plain form post", () => {
       await failing()(new FormData() as never)
       expect(warn).toHaveBeenCalledTimes(1)
       expect(String(warn.mock.calls[0]![0])).toContain("seam: a plain <form action> dropped a Failure (Busy)")
-      expect(String(warn.mock.calls[0]![0])).toContain("useActionState")
+      expect(String(warn.mock.calls[0]![0])).toContain("useActionForm")
     } finally {
       warn.mockRestore()
     }
