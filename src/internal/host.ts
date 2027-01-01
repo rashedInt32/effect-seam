@@ -14,6 +14,7 @@ import { after as nextAfter, connection as nextConnection } from "#next/server"
 import type { Navigation } from "../Nav.ts"
 import type { ReadonlyHeaders } from "../Request.ts"
 import { type CacheCall, type TestRequest, testNavigation, testRequests } from "./testStore.ts"
+import { help } from "./help.ts"
 
 type Jar = Awaited<ReturnType<typeof nextCookies>>
 
@@ -93,13 +94,13 @@ const next: Host = {
 const test = (request: TestRequest): Host => {
   const read = <A>(what: string, value: () => A): Promise<A> => {
     if (request.phase === "after" && request.kind === "render") {
-      return Promise.reject(new Error(`seam: Seam.after work in a page cannot read ${what}, as in Next.js. Read it before Seam.after and pass it in.`))
+      return Promise.reject(new Error(help(`seam: Seam.after work in a page cannot read ${what}, as in Next.js. Read it before Seam.after and pass it in.`, "after-request")))
     }
     return Promise.resolve(value())
   }
   const write = (what: string, f: () => void): Promise<void> => {
     if (request.phase === "after") {
-      return Promise.reject(new Error(`seam: Seam.after work cannot ${what}, as in Next.js. Do it in the call itself.`))
+      return Promise.reject(new Error(help(`seam: Seam.after work cannot ${what}, since the response is already sent. Do it in the call itself.`, "after-response")))
     }
     f()
     return Promise.resolve()
@@ -113,7 +114,7 @@ const test = (request: TestRequest): Host => {
     after: (task) => void request.after.push(task),
     cache: (call) => {
       if (call._tag === "refresh" && request.phase === "after") {
-        throw new Error("seam: Seam.after work cannot call refresh, as in Next.js. Call it in the action itself.")
+        throw new Error(help("seam: Seam.after work cannot call refresh, since the response is already sent. Call it in the action itself.", "after-response"))
       }
       request.cache.push(call)
     },

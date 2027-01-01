@@ -1,6 +1,6 @@
 # seam
 
-An Effect v4 adapter for the Next.js App Router. `SPEC.md` is the contract: decisions D1 to D41 and 45 success criteria. Read the decision that covers the code you touch before changing it. `README.md` is the user-facing story, and `skills/effect-seam/` is the agent skill that ships in the package.
+An Effect v4 adapter for the Next.js App Router. `SPEC.md` is the contract: decisions D1 to D45 and 49 success criteria. Read the decision that covers the code you touch before changing it. `README.md` is the user-facing story, and `skills/effect-seam/` is the agent skill that ships in the package.
 
 ## Checks
 

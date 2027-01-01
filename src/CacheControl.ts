@@ -5,6 +5,7 @@
  */
 import { Duration } from "effect"
 import { readDuration } from "./internal/duration.ts"
+import { help } from "./internal/help.ts"
 
 /**
  * An age, as an Effect duration: `"1 minute"` or `Duration.hours(1)`. Never a
@@ -54,10 +55,10 @@ const MAX_SECONDS = 2147483648
 const seconds = (name: string, age: CacheAge): number => {
   const duration = readDuration(age)
   if (duration === undefined) {
-    throw new Error(`seam: cacheControl ${name} must be a duration such as "1 minute"${typeof age === "number" ? ", not a number" : ""}. Got ${String(age)}.`)
+    throw new Error(help(`seam: cacheControl ${name} must be a duration such as "1 minute"${typeof age === "number" ? ", not a number" : ""}. Got ${String(age)}.`, "cache-control"))
   }
   if (!Duration.isFinite(duration) || Duration.isNegative(duration)) {
-    throw new Error(`seam: cacheControl ${name} must be a finite duration, zero or more. Got ${String(age)}.`)
+    throw new Error(help(`seam: cacheControl ${name} must be a finite duration, zero or more. Got ${String(age)}.`, "cache-control"))
   }
   return Math.min(Math.floor(Duration.toSeconds(duration)), MAX_SECONDS)
 }
@@ -78,7 +79,7 @@ export const cacheControl = (options: CacheControlOptions): string => {
   if ("noStore" in options && options.noStore === true) return "no-store"
   const parts = options as CacheCommon & { readonly visibility?: unknown; readonly sMaxAge?: CacheAge | undefined }
   if (parts.visibility !== "public" && parts.visibility !== "private") {
-    throw new Error(`seam: cacheControl needs visibility "public" or "private", or noStore. Got ${String(parts.visibility)}.`)
+    throw new Error(help(`seam: cacheControl needs visibility "public" or "private", or noStore. Got ${String(parts.visibility)}.`, "cache-control"))
   }
   const out: Array<string> = [parts.visibility]
   if (parts.noCache === true) out.push("no-cache")

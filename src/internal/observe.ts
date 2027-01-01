@@ -5,8 +5,10 @@
 import { Cause, Effect, ErrorReporter as Core, Exit, Option, References, Tracer } from "effect"
 import { type Entry, ErrorReporter } from "../ErrorReporter.ts"
 import { isBuiltIn } from "./defaults.ts"
+import { inDev, readable } from "./devErrors.ts"
 import { type Origin, originOf, RequestContext } from "../Request.ts"
 import { hintMissingService, isControlFlow } from "./exit.ts"
+import { help } from "./help.ts"
 
 /** W3C trace context, version 00: lowercase hex, fixed lengths. */
 const TRACEPARENT = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/
@@ -87,7 +89,10 @@ const callReporter = (run: Effect.Effect<void>): Effect.Effect<void> =>
         resume(Effect.succeed(true))
       })
     })
-    if (!ended) yield* Effect.logWarning(`seam: Seam.ErrorReporter took over ${reportGrace.ms} ms, so seam stopped waiting for it.`)
+    if (!ended) yield* Effect.logWarning(help(
+      `seam: Seam.ErrorReporter took over ${reportGrace.ms} ms, so seam stopped waiting for it. Fork slow work inside it with Effect.forkDetach.`,
+      "slow-reporter",
+    ))
   })
 
 /**
@@ -115,7 +120,7 @@ export const report = (entry: Entry, cause: Cause.Cause<unknown>, log: boolean, 
       // In the message, not only an annotation, which the default logger prints below the whole stack.
       const where = from === undefined || route === undefined ? "" : `: ${from.request.method} ${route}`
       // stderr for the default logger, as console.error was, since hosts grade stderr as errors.
-      yield* Effect.provideService(Effect.logError(`seam: ${what} failed${where}`, cause), References.LogToStderr, true)
+      yield* Effect.provideService(Effect.logError(`seam: ${what} failed${where}`, inDev() ? readable(cause) : cause), References.LogToStderr, true)
     }
     // Effect's HTTP server has already told Effect's reporters what App.api answered.
     if (entry !== "api") yield* reportToEffect(cause)

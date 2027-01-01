@@ -32,7 +32,7 @@ A browser lets any site post a form to your route without asking you first. So a
 A 400 carries the same shape an action returns for bad input:
 
 ```json
-{ "_tag": "InvalidInput", "issues": [{ "message": "Expected \"resize-image\" | \"send-email\"", "path": ["type"] }] }
+{ "_tag": "InvalidInput", "issues": [{ "message": "Must be one of: resize-image, send-email", "path": ["type"] }] }
 ```
 
 ::: tip Declaring body consumes it

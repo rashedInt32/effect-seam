@@ -7,10 +7,14 @@
  * Input with more than 1,000 values reports only its first issue, so a
  * hostile payload cannot stall the server collecting them.
  */
-import { Effect, Exit, Result, Schema, SchemaIssue } from "effect"
+import { Cause, Effect, Exit, Result, Schema } from "effect"
 import type * as ActionResult from "../ActionResult.ts"
+import type { InputMessages } from "../App.ts"
 import * as Nav from "../Nav.ts"
+import { problemsOf, toIssue } from "./messages.ts"
 import * as Runtime from "./runtime.ts"
+import { inDev, readable } from "./devErrors.ts"
+import { help } from "./help.ts"
 
 /** Any schema that decodes and encodes without services. */
 export type Codec = Schema.Constraint & {
@@ -41,7 +45,7 @@ export const paramsDecoder = (
       Runtime.currentMode() === "production"
         ? Nav.notFound
         : Effect.andThen(
-          Effect.logWarning(`seam: the ${what} do not match the schema, so the response is a 404.\n${error.message}`),
+          Effect.logWarning(help(`seam: the ${what} do not match the schema, so the response is a 404.\n${error.message}`, "params-404")),
           Nav.notFound,
         ))
 }
@@ -87,19 +91,29 @@ export class InvalidInputFailure {
   constructor(readonly issues: ReadonlyArray<ActionResult.Issue>) {}
 }
 
-const issueFormatter = SchemaIssue.makeFormatterStandardSchemaV1()
-
 /** Enough to fix a form, small enough that a hostile payload cannot inflate the reply. */
 const MAX_ISSUES = 100
 
-const toIssues = (error: Schema.SchemaError): ReadonlyArray<ActionResult.Issue> =>
-  issueFormatter(error.issue).issues.slice(0, MAX_ISSUES).map((issue) => ({
-    message: issue.message,
-    path: (issue.path ?? []).map((segment) => {
-      const key = typeof segment === "object" && segment !== null ? segment.key : segment
-      return typeof key === "number" ? key : String(key)
-    }),
-  }))
+/** The `messages` option of `Seam.make`: a function, or an Effect that gives one, such as for the visitor's language. */
+export type Messages = InputMessages | Effect.Effect<InputMessages, unknown, unknown>
+
+/** The issues of a failed decode, in seam's words or the app's. Words that can't be had are no reason to fail a form. */
+const toIssues = (error: Schema.SchemaError, raw: unknown, messages: Messages | undefined): Effect.Effect<ReadonlyArray<ActionResult.Issue>> => {
+  const problems = problemsOf(error.issue, raw).slice(0, MAX_ISSUES)
+  const plain = problems.map(toIssue)
+  if (messages === undefined || problems.every((problem) => problem.written)) return Effect.succeed(plain)
+  // Seam.make's types hold it to what an entry point provides.
+  const say = Effect.isEffect(messages) ? messages as Effect.Effect<InputMessages, unknown> : Effect.succeed(messages)
+  return Effect.map(say, (say) =>
+    problems.map((problem) => {
+      const { rule, values, path, message, written } = problem
+      return written ? toIssue(problem) : { path, message: say({ rule, values, path, message }) ?? message }
+    })).pipe(Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.failCause(cause as Cause.Cause<never>)
+        : Effect.as(Effect.logError(help("seam: the messages option failed, so these form messages are seam's own.", "messages-option"), inDev() ? readable(cause) : cause), plain)
+    ))
+}
 
 /**
  * Input with more values than this reports only its first issue. Collecting
@@ -159,15 +173,15 @@ const isStackOverflow = (defect: unknown): boolean => defect instanceof RangeErr
  * input too. The check runs only after an overflow, and only deep input
  * counts, so a schema that recurses forever on its own stays a defect.
  */
-const issueDecoder = (codec: Codec) => {
+const issueDecoder = (codec: Codec, messages: Messages | undefined) => {
   const first = Schema.decodeUnknownEffect(codec, { errors: "first" })
   const all = Schema.decodeUnknownExit(codec, { errors: "all" })
   return (raw: unknown): Effect.Effect<unknown, InvalidInputFailure> =>
     Effect.suspend(() => first(raw)).pipe(
-      Effect.mapError((error) => {
-        if (!hasAtMostValues(raw, MAX_VALUES_FOR_ALL_ISSUES)) return new InvalidInputFailure(toIssues(error))
-        const every = Exit.findError(all(raw))
-        return new InvalidInputFailure(toIssues(Result.isSuccess(every) ? every.success : error))
+      Effect.catch((error) => {
+        const every = hasAtMostValues(raw, MAX_VALUES_FOR_ALL_ISSUES) ? Exit.findError(all(raw)) : undefined
+        const found = every !== undefined && Result.isSuccess(every) ? every.success : error
+        return Effect.flatMap(toIssues(found, raw, messages), (issues) => Effect.fail(new InvalidInputFailure(issues)))
       }),
       Effect.catchDefect((defect) =>
         isStackOverflow(defect) && nestsPast(raw, DEEP_INPUT)
@@ -196,9 +210,9 @@ const tooDeep = (form: FormData): string | undefined => {
 }
 
 /** Decodes an action input or a route body: FormData from strings, anything else as written. */
-export const inputDecoder = (schema: Codec) => {
-  const data = issueDecoder(schema)
-  const form = issueDecoder(Schema.fromFormData(fromStrings(schema)))
+export const inputDecoder = (schema: Codec, messages?: Messages) => {
+  const data = issueDecoder(schema, messages)
+  const form = issueDecoder(Schema.fromFormData(fromStrings(schema)), messages)
   return (raw: unknown): Effect.Effect<unknown, InvalidInputFailure> => {
     if (!isFormData(raw)) return data(raw)
     const deep = tooDeep(raw)
@@ -209,4 +223,4 @@ export const inputDecoder = (schema: Codec) => {
 }
 
 /** Decodes a route's query from strings into `InvalidInputFailure` on a mismatch. */
-export const queryDecoder = (schema: Codec) => issueDecoder(fromStrings(schema))
+export const queryDecoder = (schema: Codec, messages?: Messages) => issueDecoder(fromStrings(schema), messages)

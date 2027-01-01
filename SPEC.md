@@ -622,7 +622,7 @@ token. Every log line in a route also carries the pattern as `http.route`, but
 only when Next's store gives it, never a guess.
 
 **D41. What seam throws to Next.js has a message Next.js can write to.** Added in
-0.6.2. `next dev` writes to an error's `message` before it prints it. A schema
+0.7.0. `next dev` writes to an error's `message` before it prints it. A schema
 error's message is a getter, and so is that of a tagged error with a
 `get message()`, which these docs teach. Next.js then failed with a `TypeError`
 of its own, and the terminal never named the real error. A failed
@@ -631,6 +631,44 @@ which variable a `Config` missed. seam gives such an error an own `message` that
 takes a write and says the same words until then, on the same object. That goes
 for what a page, an action, `App.ready()` and `App.api` throw. An error it can't
 change, such as a frozen one, goes out as it is.
+
+**D42. In `next dev`, a failure shows the user's file, line and code.** Added in
+0.7.0. Next.js turns a bundled path into a file when it prints an Error, but not
+for the text a logger was given, nor for an error that prints itself, as Effect's
+do. So a route's failure named a file in `.next`, and a typed error in a page
+named none. Effect knows the steps: each `Effect.fn` leaves where it was called.
+seam gives Next.js a plain Error with those steps, and takes back the text it
+prints. A logger gets a cause that holds that text, so any logger shows it, and
+the reporters still get the real one. Each line names the function its place is
+in, as in a JavaScript stack, where Effect names the one called there. Only under
+`NODE_ENV=development`. A test and production see the error as it is. An error
+that breaks when it is read prints as before, and is never lost. One that holds
+itself prints a mark where it would start over. After an edit, and under webpack,
+every frame is called `eval`, so only a name that says something is kept.
+
+**D43. In `next dev`, a typed error says what it holds.** Added in 0.7.0. A tagged
+error often has no message, so its fields stand in for one, in the terminal, the
+overlay and a dev `error.tsx`. Not in production, where a field can be private. A
+thrown value that is not an Error, such as a `Config` error, puts its message in
+the Error that wraps it, in production too, since it names a missing variable.
+
+**D44. A message of seam's own says what happened, why and how to fix it, and
+links its section.** Added in 0.7.0. The sections are in
+`docs/reference/messages.md`. `src/internal/help.ts` lists them, and a test
+checks that each exists, that each is used and that no message goes without.
+
+**D45. Input problems are said in words people read.** Added in 0.7.0. Effect
+names types and code, such as `Expected a value with a length of at least 8`.
+Each of its checks carries an id and its values, so seam says `Must be at least 8
+characters`, and `Required` for whatever was left empty. The schema tells a list
+from text, since a form sends one value of a list as text. A field is empty only
+when what was sent for it is empty: a path that leads into a JSON field's text or
+a `Set` says nothing about that. A message written in the schema always wins, and
+so does an `expected` the author chose. The fields and their order are Effect's,
+but for two problems of one field in the same words, which are said once. `messages` on `Seam.make` replaces the rest: a function of
+`{ rule, values, path, message }`, or an Effect that gives one, which runs only
+for a wrong input and can read the request. If it fails, that is logged, and the
+form gets seam's words.
 
 ## API
 
@@ -950,12 +988,23 @@ V1.3:
 44. The log line of a failed route names its method and pattern, also for what it
     streams, its `after` work and `App.api`. Since 0.6.1. Unit, and e2e.
 
-0.6.2:
+0.7.0:
 
 45. In a new app, a page that fails on a schema error, or on an error whose
     message is a getter, says why in the terminal, under `next dev` and
     `next start`. Tested by e2e. `App.ready()` names a missing `Config` variable
     after Next.js wrote to the message. Unit.
+46. In a new app under `next dev`, a typed error in a page, a route, `after` work
+    and a worker shows the file and line it was made at, and the code. Also after
+    an edit, and with webpack. Tested by e2e. Eighteen kinds of failure print in
+    full, both in a log line and as what a page throws. Unit.
+47. Under `next start`, the fields of a typed error reach neither the message of
+    the log line nor the response. Tested by e2e.
+48. Each check Effect ships has words in the table of `test/messages.test.ts`, or
+    is named there as one that says what it expects. A new one fails the test. Nine
+    kinds of field, in seven places, sent under each spelling of a form's names,
+    say what is wrong, and `Required` only when empty. Unit.
+49. Every `seam:` message links a section that exists.
 
 ## Out of Scope (Deferred)
 

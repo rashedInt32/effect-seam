@@ -13,6 +13,7 @@ import { observe, parentFrom, whenTracing } from "./observe.ts"
 import * as Runtime from "./runtime.ts"
 import { findUnsendable, openFieldWarning, unsendableMessage } from "./sendable.ts"
 import { snapshot } from "./snapshot.ts"
+import { help } from "./help.ts"
 
 /** What `useActionState` passes before the form: nothing yet, or the last result. */
 const isActionState = (u: unknown): boolean =>
@@ -31,13 +32,19 @@ const pickInput = (args: ReadonlyArray<unknown>): unknown => {
   if (args.length > 1 && Runtime.currentMode() === "development") {
     if (!isForm) {
       console.warn(
-        `seam: an action got ${args.length} arguments and no FormData, and reads only the first. ` +
-          "Arguments bound with .bind are not supported. Pass one object with every value instead.",
+        help(
+          `seam: an action got ${args.length} arguments and no FormData, and reads only the first. ` +
+            "Arguments bound with .bind are not supported. Pass one object with every value instead.",
+          "bound-argument",
+        ),
       )
     } else if (args.length > 2 || !isActionState(args[0])) {
       console.warn(
-        "seam: an action got an argument before its FormData that is not an action state, and dropped it. " +
-          "Arguments bound with .bind are not supported. Send the value as a hidden field instead.",
+        help(
+          "seam: an action got an argument before its FormData that is not an action state, and dropped it. " +
+            "Arguments bound with .bind are not supported. Send the value as a hidden field instead.",
+          "bound-argument",
+        ),
       )
     }
   }
@@ -52,8 +59,10 @@ const dropped = <F extends ActionResult.ActionResult<unknown, unknown>>(args: Re
   if (args.length === 1 && Decode.isFormData(args[0]) && Runtime.currentMode() === "development" && result._tag === "Failure") {
     const tag = (result.error as { readonly _tag?: unknown } | null)?._tag
     console.warn(
-      `seam: a plain <form action> dropped a Failure (${String(tag)}). The browser never sees it. ` +
-        "Use useActionState to show it.",
+      help(
+        `seam: a plain <form action> dropped a Failure (${String(tag)}). The browser never sees it. Use useActionState to show it.`,
+        "dropped-failure",
+      ),
     )
   }
   return result
@@ -73,7 +82,7 @@ const pickFields = (value: unknown, fields: Schema.Struct.Fields): Record<string
 }
 
 /** Builds `App.action` for one app key and its guards. The types are in `App.ts`. */
-export const makeAction = (key: string, guards: Guards) => (
+export const makeAction = (key: string, guards: Guards, messages?: Decode.Messages) => (
   optionsOrHandler: ActionOptions | Handler<any, unknown, unknown, unknown>,
   maybeHandler?: Handler<any, unknown, unknown, unknown>,
 ) => {
@@ -113,12 +122,19 @@ export const makeAction = (key: string, guards: Guards) => (
     return match.encode(pickFields(error, match.fields)).pipe(
       Effect.map(ActionResult.failure),
       Effect.mapError((issue) =>
-        new Error(`seam: the declared error ${String((error as { _tag?: unknown })._tag)} failed to encode.`, { cause: issue })
+        new Error(
+          help(
+            `seam: the declared error ${String((error as { _tag?: unknown })._tag)} failed to encode, so the browser can't get it. ` +
+              "A field holds a value its schema refuses. The cause below names it.",
+            "error-not-encoded",
+          ),
+          { cause: issue },
+        )
       ),
       Effect.orDie,
     )
   }
-  const decodeInput = options.input === undefined ? undefined : Decode.inputDecoder(options.input)
+  const decodeInput = options.input === undefined ? undefined : Decode.inputDecoder(options.input, messages)
   return async (...args: ReadonlyArray<unknown>): Promise<ActionResult.ActionResult<unknown, unknown>> => {
     const snap = snapshot()
     const raw = pickInput(args)

@@ -3,9 +3,10 @@
  *
  * @since 0.1.0
  */
-import type { Layer } from "effect"
-import { type App, type ErrorResponse, makeApp } from "./App.ts"
+import type { Effect, Layer } from "effect"
+import { type App, type ErrorResponse, type InputMessages, makeApp } from "./App.ts"
 import * as Runtime from "./internal/runtime.ts"
+import type { RequestContext as Request } from "./Request.ts"
 
 export type {
   Action,
@@ -17,6 +18,9 @@ export type {
   ErrorResponse,
   GuardedApp,
   Handler,
+  InputMessages,
+  InputProblem,
+  InputRule,
   LayoutOptions,
   LayoutProps,
   PageOptions,
@@ -63,7 +67,7 @@ export {
 /**
  * @since 0.1.0
  */
-export interface MakeOptions {
+export interface MakeOptions<R = never> {
   /**
    * Registry key for this app. Defaults to `"app"`. Only needed when one
    * process runs more than one seam app.
@@ -87,6 +91,21 @@ export interface MakeOptions {
    * @since 0.6.0
    */
   readonly errorResponse?: ErrorResponse | undefined
+  /**
+   * Your own words for what is wrong with a form field or a route's input, in
+   * place of seam's English, such as `Required` or `Must be at least 8 characters`.
+   * A function from the problem to its message, or an Effect that gives one, for
+   * the visitor's language. `undefined` keeps seam's. A message written in the
+   * schema always wins.
+   *
+   * @example
+   * Seam.make(AppLive, {
+   *   messages: ({ rule, values }) => rule === "required" ? "Pflichtfeld" : undefined,
+   * })
+   *
+   * @since 0.7.0
+   */
+  readonly messages?: InputMessages | Effect.Effect<InputMessages, never, R | Request> | undefined
 }
 
 /**
@@ -105,8 +124,8 @@ export interface MakeOptions {
  *
  * @since 0.1.0
  */
-export const make = <R, ER>(layer: Layer.Layer<R, ER, never>, options?: MakeOptions): App<R> => {
+export const make = <R, ER>(layer: Layer.Layer<R, ER, never>, options?: MakeOptions<NoInfer<R>>): App<R> => {
   const key = options?.key ?? "app"
   Runtime.install(key, layer)
-  return makeApp<R>(key, undefined, options?.errorResponse)
+  return makeApp<R>(key, undefined, options)
 }

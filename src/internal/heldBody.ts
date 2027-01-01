@@ -4,6 +4,7 @@
  * See SPEC D1 and D24.
  */
 import { hold, type HeldBody, type Slot, track } from "./runtime.ts"
+import { help } from "./help.ts"
 
 const isEventStream = (response: Response): boolean =>
   (response.headers.get("content-type") ?? "").toLowerCase().startsWith("text/event-stream")
@@ -135,8 +136,12 @@ export const holdForBody = (
   return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers })
 }
 
-const usedBody = (from: string) => `seam: ${from} returned a Response whose body was already read or locked. A body can be sent once, ` +
-  "so build the Response inside the Effect on each call, with Effect.sync(() => new Response(...)), not Effect.succeed."
+const usedBody = (from: string) =>
+  help(
+    `seam: ${from} returned a Response whose body was already read or locked. A body can be sent once, ` +
+      "so build the Response inside the Effect on each call, with Effect.sync(() => new Response(...)), not Effect.succeed.",
+    "used-response",
+  )
 
 const describe = (value: unknown): string =>
   value === null || value === undefined ? String(value) : `${/^[aeiou]/.test(typeof value) ? "an" : "a"} ${typeof value}`
@@ -148,9 +153,9 @@ const describe = (value: unknown): string =>
  */
 export const unsendableResponse = (value: unknown, from = "the route"): string | undefined => {
   if (typeof value !== "object" || value === null || !("headers" in value) || !("body" in value)) {
-    return `seam: ${from} returned ${describe(value)}, not a Response. Return one, such as Response.json(value).`
+    return help(`seam: ${from} returned ${describe(value)}, not a Response. Return one, such as Response.json(value).`, "not-a-response")
   }
   const { body, bodyUsed, status } = value as Response
-  if (status === 0) return `seam: ${from} returned Response.error(), which has no status to send. Return a Response with one.`
+  if (status === 0) return help(`seam: ${from} returned Response.error(), which has no status to send. Return a Response with one.`, "no-status")
   return bodyUsed || body?.locked === true ? usedBody(from) : undefined
 }

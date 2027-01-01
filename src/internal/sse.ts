@@ -6,6 +6,7 @@ import { Deferred, Duration, Effect, Exit, type Scope, Schema, Stream } from "ef
 import { type DurationOption, readDuration } from "./duration.ts"
 import { dataCodec } from "./sseData.ts"
 import { isQuiet, report } from "./observe.ts"
+import { help } from "./help.ts"
 
 /** A comment frame. Sent once the stream has subscribed, it flushes the headers. */
 const OPENED = ": connected\n\n"
@@ -34,7 +35,7 @@ const keepAliveOf = (keepAlive: SseOptions["keepAlive"]): Duration.Duration | un
   const given = keepAlive ?? "15 seconds"
   const interval = readDuration(given)
   if (interval === undefined || !Duration.isFinite(interval) || Duration.toMillis(interval) <= 0) {
-    throw new Error(`seam: sse keepAlive must be a duration above zero, such as "15 seconds", or false. Got ${String(given)}.`)
+    throw new Error(help(`seam: sse keepAlive must be a duration above zero, such as "15 seconds", or false. Got ${String(given)}.`, "keep-alive"))
   }
   return interval
 }

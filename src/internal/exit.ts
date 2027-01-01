@@ -3,7 +3,9 @@
  */
 import { Cause, Context } from "effect"
 import { isNavigation, type Navigation } from "../Nav.ts"
+import { inDev, showIn } from "./devErrors.ts"
 import { host, rethrowNext } from "./host.ts"
+import { help } from "./help.ts"
 
 /** Every error value in a cause, typed failures and defects, in order. */
 export const causeValues = (cause: Cause.Cause<unknown>): ReadonlyArray<unknown> => {
@@ -29,9 +31,12 @@ export const hintMissingService = (cause: Cause.Cause<unknown>, key: string): vo
     const error = reason.defect
     if (!Context.isServiceNotFoundError(error) || !(error instanceof Error) || HINTED in error) continue
     const before = error.message
-    error.message = `seam: the runtime for the key "${key}" has no ${String(error.key)}. ` +
-      `If your types passed, another Seam.make call shares the key "${key}". ` +
-      `Give each app its own key: Seam.make(layer, { key: "admin" }).`
+    error.message = help(
+      `seam: the runtime for the key "${key}" has no ${String(error.key)}. ` +
+        `If your types passed, another Seam.make call shares the key "${key}". ` +
+        `Give each app its own key: Seam.make(layer, { key: "admin" }).`,
+      "missing-service",
+    )
     if (error.stack !== undefined) error.stack = error.stack.replace(before, error.message)
     Object.defineProperty(error, HINTED, { value: true })
   }
@@ -186,12 +191,36 @@ export const withWritableMessage = <E>(error: E): E => {
   return error
 }
 
+/** What goes to Next.js as it is: a message that takes a write, and in dev, the way `readable` prints it. */
+export const forNext = (value: unknown, cause: Cause.Cause<unknown>): unknown => {
+  withWritableMessage(value)
+  if (value instanceof Error && inDev()) showIn(value, cause)
+  return value
+}
+
+/** A value that is not an Error, in words: its tag, its message, or both. A Config error's message names the variable the app is missing. */
+const inWords = (value: unknown): string => {
+  try {
+    if (typeof value !== "object" || value === null) return String(value)
+    const tag = "_tag" in value ? String(value._tag) : undefined
+    let message: unknown
+    try {
+      message = (value as { readonly message?: unknown }).message
+    } catch {
+      message = undefined
+    }
+    const words = typeof message === "string" && message !== "" ? message : undefined
+    return tag === undefined ? words ?? String(value) : words === undefined ? tag : `${tag}: ${words}`
+  } catch {
+    return "a value that can't be read"
+  }
+}
+
 /** The value to throw for an unhandled failure: the original Error when there is one. */
 export const toThrowable = (cause: Cause.Cause<unknown>): unknown => {
   const value = Cause.squash(cause)
-  if (value instanceof Error) return withWritableMessage(value)
-  const tag = typeof value === "object" && value !== null && "_tag" in value ? String(value._tag) : undefined
-  return new Error(tag ? `Unhandled failure: ${tag}` : `Unhandled failure: ${String(value)}`, { cause: value })
+  if (value instanceof Error) return forNext(value, cause)
+  return forNext(new Error(`Unhandled failure: ${inWords(value)}`, { cause: value }), cause)
 }
 
 /** Page, layout, `App.run` and `App.fn` mapping: navigate, rethrow Next errors, else throw. */

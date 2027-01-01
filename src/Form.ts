@@ -13,15 +13,15 @@ import { Effect, Schema, SchemaTransformation } from "effect"
 /** Under `fromFormData`, keep the value as posted instead of reading a string encoding. */
 const asPosted = { toCodecStringTree: () => undefined }
 
-/** What a browser posts for a file input with no file chosen. */
-const isUntouched = (u: unknown): boolean =>
+/** What a browser posts for a file input with no file chosen. @internal */
+export const isUntouched = (u: unknown): boolean =>
   typeof globalThis.File !== "undefined" && u instanceof globalThis.File && u.size === 0 && u.name === ""
 
 /**
  * A file upload field. Use it in an action's `input` instead of
  * `Schema.File`: a form post then passes the `File` through as is, where
  * `Schema.File` would expect its JSON encoding. A file input with no file
- * chosen fails with "Expected a file". Wrap it in `Form.Optional` when the
+ * chosen fails with "Required". Wrap it in `Form.Optional` when the
  * file may be left out.
  *
  * @example
@@ -30,7 +30,7 @@ const isUntouched = (u: unknown): boolean =>
  * @since 0.1.0
  */
 export const File = Schema.File.annotate(asPosted).check(
-  Schema.makeFilter((file: globalThis.File) => !isUntouched(file) || "Expected a file"),
+  Schema.makeFilter((file: globalThis.File) => !isUntouched(file), { expected: "a file" }),
 )
 
 /**
@@ -60,10 +60,13 @@ const toUndefined = <E>(encoded: E) =>
 /** An empty text input, decoded to `undefined`. */
 const Blank = Schema.Literal("").pipe(Schema.decodeTo(Schema.Undefined, toUndefined<"">("")))
 
+/** Names the branch of `Optional` that takes a file input left alone, whose own complaint helps nobody. @internal */
+export const UNTOUCHED = "no file chosen"
+
 /** An empty text input or an untouched file input, decoded to `undefined`. */
 const BlankOrUntouched = Schema.Union([
   Schema.Literal(""),
-  Schema.declare((u): u is globalThis.File => isUntouched(u), { expected: "a file" }).annotate(asPosted),
+  Schema.declare((u): u is globalThis.File => isUntouched(u), { expected: UNTOUCHED }).annotate(asPosted),
 ]).pipe(Schema.decodeTo(Schema.Undefined, toUndefined<"" | globalThis.File>("")))
 
 /**

@@ -202,10 +202,10 @@ const run = (bin, args, env, cwd = fixture) =>
 const waitFor = async (predicate, ms) => {
   const end = Date.now() + ms
   while (Date.now() < end) {
-    if (predicate()) return true
+    if (await predicate()) return true
     await wait(50)
   }
-  return predicate()
+  return await predicate()
 }
 
 // Reads an SSE response in the background and collects each `data:` payload.
@@ -853,12 +853,45 @@ const newAppScenario = async () => {
       const told = [await said("decode", 'at ["total"]'), await said("wrapped", "Error: connect ECONNREFUSED")]
       check(scenario, "45", `${mode}: the terminal says why a page failed, for a schema and for an error with a message getter`,
         told.every(Boolean) && !server.serverOutput().includes("which has only a getter"), `decode ${told[0]}, getter ${told[1]}`)
+      // [46] next dev shows the user's file and line, wherever a failure happens. [47] next start tells nothing new
+      const output = () => server.serverOutput().replace(/\x1b\[[0-9;]*m/g, "")
+      const shop = readFileSync(join(newAppFixture, "lib/shop.ts"), "utf8").split("\n")
+      const lineOf = (code) => shop.findIndex((line) => line.includes(code)) + 1
+      const bodies = await Promise.all(["/broken/typed", "/api/broken/route", "/api/broken/after"].map(async (path) => (await server.get(path)).text()))
+      const typed = (id) => new RegExp(`ProductNotFound: \\{ id: '${id}' \\}\\n +at Shop\\.find \\(lib/shop\\.ts:${lineOf("new ProductNotFound(")}:`)
+      const seen = { page: typed("page-id"), route: typed("route-id"), after: typed("after-id"), worker: new RegExp(`restock died\\n +at .*lib/shop\\.ts:${lineOf("restock died")}:`) }
+      if (mode !== "next start") {
+        await waitFor(() => Object.values(seen).every((pattern) => pattern.test(output())), 3000)
+        const missing = Object.entries(seen).filter(([, pattern]) => !pattern.test(output())).map(([where]) => where)
+        check(scenario, "46", `${mode}: a failure in a page, a route, after work and a worker shows the user's file, line and code`,
+          missing.length === 0 && output().includes("return yield* new ProductNotFound({ id })"), `missing: ${missing.join(", ") || "none"}`)
+        // After an edit the bundler runs the module through eval, which gives every frame another name.
+        const file = join(newAppFixture, "lib/shop.ts")
+        const before = readFileSync(file, "utf8")
+        try {
+          const from = output().length
+          writeFileSync(file, `// One more line, as a person types.\n${before}`)
+          const moved = new RegExp(`ProductNotFound: \\{ id: 'route-id' \\}\\n +at Shop\\.find \\(lib/shop\\.ts:${lineOf("new ProductNotFound(") + 1}:`)
+          const found = await waitFor(async () => {
+            await (await server.get("/api/broken/route")).text()
+            return moved.test(output().slice(from))
+          }, 8000)
+          check(scenario, "46", `${mode}: after an edit too, at the line it moved to`, found, output().slice(from).match(/ProductNotFound[^\n]*\n[^\n]*/)?.[0])
+        } finally {
+          writeFileSync(file, before)
+        }
+      } else {
+        await waitFor(() => output().includes("seam: after failed"), 3000)
+        const leaked = /ProductNotFound: \{/.test(output()) || bodies.some((body) => /(page|route|after)-id/.test(body))
+        check(scenario, "47", `${mode}: a typed error's fields stay out of the log line and the response`, !leaked, `leaked ${leaked}`)
+      }
     } finally {
       await server.stopAndWait()
     }
   }
   await serve(prod, "next start")
   await serve(new Server(`${scenario}-dev`, "dev", "turbopack", newAppFixture), "next dev")
+  await serve(new Server(`${scenario}-webpack`, "dev", "webpack", newAppFixture), "next dev --webpack")
 }
 
 // [36] What a newcomer does: copy each file the Getting started page shows into

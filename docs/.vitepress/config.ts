@@ -59,6 +59,7 @@ export default defineConfig({
         items: [
           { text: "API", link: "/reference/api" },
           { text: "Gotchas and FAQ", link: "/reference/faq" },
+          { text: "Messages from seam", link: "/reference/messages" },
           { text: "Status and support", link: "/reference/status" },
         ],
       },

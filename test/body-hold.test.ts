@@ -267,7 +267,7 @@ describe("a body that never ends, in dev, after a reload", () => {
       reader.read().then(() => "ended", (error: Error) => error.message),
       settle(300).then(() => "still open"),
     ])
-    expect(next).toMatch(/runtime was replaced/)
+    expect(next).toMatch(/replaced the app runtime/)
     await vi.waitFor(() => expect(events).toEqual(["dispose a"]))
   })
 
@@ -332,7 +332,7 @@ describe("a body that is not an event stream, still open when App.dispose's time
     const drain = async () => {
       for (;;) if ((await reader.read()).done) return "closed"
     }
-    await expect(drain()).rejects.toThrow(/shut down/)
+    await expect(drain()).rejects.toThrow(/shut the app down/)
   })
 })
 

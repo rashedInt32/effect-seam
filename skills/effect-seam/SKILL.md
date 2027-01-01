@@ -3,7 +3,7 @@ name: effect-seam
 description: |
   Writing Next.js App Router code as Effect v4 programs with seam (`effect-seam`). Use when code imports `effect-seam`, or when wiring Effect into Next.js pages, layouts, server actions, route handlers or an HttpApi.
 license: MIT
-compatibility: seam 0.6 with Effect 4.2+ (4.x), Next.js 16.5+ (16.x, App Router, Node runtime) and React 19.2+ (19.x).
+compatibility: seam 0.7 with Effect 4.2+ (4.x), Next.js 16.5+ (16.x, App Router, Node runtime) and React 19.2+ (19.x).
 ---
 
 # seam
@@ -79,6 +79,8 @@ A handler is an Effect, or a function from props to an Effect. `Effect.fn("Name"
 - Navigate with `yield* Nav.redirect(url)`, `Nav.notFound`, `Nav.forbidden` or `Nav.unauthorized`. They are typed failures that return `never`.
 - A page that reads no request data is prerendered once by `next build`. Read live data, such as service state or database rows, in an `App.component` that starts with `yield* Seam.connection`, inside `<Suspense>`. It works in every app. `export const dynamic = "force-dynamic"` is an error in a new one. See PAGES.md.
 - Share a lookup between a page, its layout and `generateMetadata` with `Seam.cached`.
+- Name every step with `Effect.fn("Service.method")`. In `next dev` seam prints a failure with the user's file, line and code, and one line for each named step. A plain `Effect.gen` has no name to show.
+- A message that starts with `seam:` links its section on the docs page Messages from seam. Read it before changing code.
 - Recover with `Effect.catchTag("Tag", ...)`, never with `instanceof`: Next loads an error's class twice in production, so `instanceof` can be false there while unit tests pass. A catch-all recovery re-fails any value where `Nav.isNavigation(error)` holds.
 - Read the request with `Seam.header`, `Seam.headers`, `Seam.cookie` and `Seam.cookies`. Write cookies with `Seam.setCookie` and `Seam.deleteCookie`.
 - Keep the app layer to services most entry points use. Every page imports it, so a service whose imports reach a client component, as auth and plugin modules often do, ships that component to every page. See RUNTIME.md.
@@ -101,6 +103,6 @@ Read every reference that matches the task before writing code:
 
 Next.js 16 ships its docs in `node_modules/next/dist/docs/`. Read the guide there for file conventions, config and caching.
 
-## Scope of 0.6
+## Scope of 0.7
 
-seam 0.6 targets the App Router on the Node runtime. The Pages Router and the edge runtime are untested. Cache Components (`cacheComponents: true`), which new apps turn on, are tested in production and in dev: see PAGES.md.
+seam 0.7 targets the App Router on the Node runtime. The Pages Router and the edge runtime are untested. Cache Components (`cacheComponents: true`), which new apps turn on, are tested in production and in dev: see PAGES.md.

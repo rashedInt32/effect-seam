@@ -3,7 +3,7 @@
  *
  * @since 0.1.0
  */
-import { type Context, Duration, Effect, Exit, type FileSystem, type Layer, type Path, type Schema } from "effect"
+import { Cause, type Context, Duration, Effect, Exit, type FileSystem, type Layer, type Path, type Schema } from "effect"
 import type { Etag, HttpPlatform, HttpRouter } from "effect/http"
 import type { ReactNode } from "react"
 import type * as ActionResult from "./ActionResult.ts"
@@ -13,7 +13,7 @@ import { mountApi } from "./internal/api.ts"
 import { type Guards, runExit, split, toEffect, unguarded } from "./internal/call.ts"
 import * as Decode from "./internal/decode.ts"
 import { type DurationOption, readDuration } from "./internal/duration.ts"
-import { throwFailure, withWritableMessage } from "./internal/exit.ts"
+import { forNext, throwFailure } from "./internal/exit.ts"
 import type { Method, NextFnProps, NextLayoutProps, NextPageProps, ParamsRouteExport, RouteExport } from "./internal/exports.ts"
 import { observe } from "./internal/observe.ts"
 import { makeRoute } from "./internal/route.ts"
@@ -21,6 +21,7 @@ import * as Runtime from "./internal/runtime.ts"
 import { type Snapshot, snapshot } from "./internal/snapshot.ts"
 import * as Nav from "./Nav.ts"
 import type { CookieWriter, RequestContext } from "./Request.ts"
+import { help } from "./internal/help.ts"
 
 /**
  * Any schema that decodes and encodes without services.
@@ -193,6 +194,74 @@ export interface RouteError {
   readonly error: unknown
   readonly request: Request
 }
+
+/**
+ * What a field can get wrong. `values` of the problem holds what a rule names,
+ * such as `{ min: 8 }` for `minLength`.
+ *
+ * @since 0.7.0
+ */
+export type InputRule =
+  | "required"
+  | "text"
+  | "number"
+  | "integer"
+  | "boolean"
+  | "date"
+  | "url"
+  | "uuid"
+  | "list"
+  | "oneOf"
+  | "min"
+  | "max"
+  | "moreThan"
+  | "lessThan"
+  | "between"
+  | "multipleOf"
+  | "minLength"
+  | "maxLength"
+  | "length"
+  | "minItems"
+  | "maxItems"
+  | "items"
+  | "minSize"
+  | "maxSize"
+  | "from"
+  | "until"
+  | "after"
+  | "before"
+  | "startsWith"
+  | "endsWith"
+  | "includes"
+  | "trimmed"
+  | "lowercase"
+  | "uppercase"
+  | "unique"
+  | "pattern"
+  | "unexpected"
+  | "expected"
+  | "invalid"
+
+/**
+ * One thing wrong with an input, for the `messages` option of `Seam.make`.
+ *
+ * @since 0.7.0
+ */
+export interface InputProblem {
+  readonly rule: InputRule
+  /** What the rule names: `min`, `max`, `of`, `text`, `choices` or `expected`. */
+  readonly values: Readonly<Record<string, unknown>>
+  readonly path: ReadonlyArray<string | number>
+  /** seam's English for it. */
+  readonly message: string
+}
+
+/**
+ * Words for a problem, or `undefined` to keep seam's English.
+ *
+ * @since 0.7.0
+ */
+export type InputMessages = (problem: InputProblem) => string | undefined
 
 /**
  * Turns a failed route into a Response, or `undefined` to leave it to seam.
@@ -644,14 +713,17 @@ const timeoutMillis = (timeout: DisposeOptions["timeout"]): number | undefined =
   if (timeout === undefined) return undefined
   const duration = readDuration(timeout)
   if (duration === undefined) {
-    throw new Error(`seam: the dispose timeout must be a duration such as "10 seconds". Got ${String(timeout)}.`)
+    throw new Error(help(`seam: the dispose timeout must be a duration such as "10 seconds". Got ${String(timeout)}.`, "dispose-timeout"))
   }
   const ms = Duration.toMillis(duration)
   return Number.isFinite(ms) ? Math.min(Math.max(ms, 0), 2 ** 31 - 1) : undefined
 }
 
 /** @internal */
-export const makeApp = <R>(key: string, guards: Guards = unguarded, errorResponse?: ErrorResponse): App<R> => {
+export const makeApp = <R>(key: string, guards: Guards = unguarded, options: {
+  readonly errorResponse?: ErrorResponse | undefined
+  readonly messages?: Decode.Messages | undefined
+} = {}): App<R> => {
   /**
    * The runner for an entry point that renders: its span and failure report,
    * then Next's behavior for a failure. Take the snapshot before any await.
@@ -718,7 +790,7 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded, errorRespons
     const own: Guards = make === undefined
       ? (effect) => Effect.andThen(guard, effect)
       : (effect) => Effect.provideServiceEffect(effect, serviceOrCheck as Context.Key<unknown, unknown>, guard)
-    const derived = makeApp<unknown>(key, (effect) => guards(own(effect)), errorResponse) as unknown as Record<string, unknown>
+    const derived = makeApp<unknown>(key, (effect) => guards(own(effect)), options) as unknown as Record<string, unknown>
     delete derived.api
     delete derived.ready
     delete derived.dispose
@@ -730,15 +802,16 @@ export const makeApp = <R>(key: string, guards: Guards = unguarded, errorRespons
     with: withGuard,
     page,
     layout,
-    action: makeAction(key, guards),
-    route: makeRoute(key, guards, errorResponse),
+    action: makeAction(key, guards, options.messages),
+    route: makeRoute(key, guards, options.errorResponse, options.messages),
     component,
     api: <E, RA>(routes: Layer.Layer<never, E, RA>) => mountApi(key, routes),
     run,
     fn,
     ready: () =>
-      Runtime.withSlot(key, (_slot, runtime) => runtime.runPromise(Effect.void)).catch((error: unknown) => {
-        throw withWritableMessage(error)
+      Runtime.withSlot(key, async (_slot, runtime) => {
+        const exit = await runtime.runPromiseExit(Effect.void)
+        if (Exit.isFailure(exit)) throw forNext(Cause.squash(exit.cause), exit.cause)
       }),
     dispose: (options?: DisposeOptions) => {
       // A timeout it cannot read rejects, rather than throwing in a signal handler.

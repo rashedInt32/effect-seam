@@ -23,6 +23,7 @@ Creates the app from a fully provided layer, `Layer<R, E, never>`. Returns `App`
 | --- | --- | --- |
 | `key` | `"app"` | Only when one process runs more than one seam app |
 | `errorResponse` | seam's own answers | `(error: Seam.RouteError) => Response \| undefined`, for every route that fails. See [One error format](../guide/routes#one-error-format-for-the-whole-api) |
+| `messages` | seam's English | your words for wrong input: `(problem: Seam.InputProblem) => string \| undefined`, or an Effect that gives such a function. See [Words for every form](../guide/actions#words-for-every-form) |
 
 ### Reading the request
 

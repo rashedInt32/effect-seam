@@ -110,6 +110,7 @@ export function JobForm() {
 ```
 
 - `fieldErrors(state)` keys issues by form field name (`"title"`, `"address[zip]"`, `"tags[0]"`). Form-level issues use the key `""`. The keys are typed from the input schema's fields, so a misspelled name is a type error.
+- seam's messages are written for people: `Required`, `Must be at least 8 characters`, `Must be one of: free, pro`. Write your own only for a pattern, a filter of your own, or different words. `messages` on `Seam.make` replaces them for the whole app: a function `({ rule, values, path, message }) => string | undefined`, or an Effect that gives one, such as for the visitor's language.
 - A missing key, a wrong type and a failed check take their messages from different annotations. For one message per field, set all three: `Schema.String.annotate({ message }).check(Schema.makeFilter((v) => v.length > 0 || message)).annotateKey({ messageMissingKey: message })`. Wrap an optional field in `Schema.optionalKey`, since `Schema.optional` loses the messages inside it.
 - `ActionResult.match(state, { onIdle, onSuccess, onFailure })` folds a state into one value.
 - Never bind arguments with `.bind`. seam reads the form, or the first argument of a data call, drops the rest, and warns in dev. Send the value as a hidden field.

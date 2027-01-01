@@ -79,6 +79,31 @@ Helpers from `effect-seam/client`:
 - `ActionResult.ResultOf<typeof submitJob>` names the result of a data call. `ActionResult.StateOf<typeof submitJob>` adds `Idle`, for `useActionState`.
 - An argument bound with `.bind` is not supported. seam reads the form and drops the bound value, with `useActionState` too, and warns in dev. Send the value as a hidden field. In a data call seam reads only the first argument, so pass one object.
 
+### Words for every form
+
+seam says what is wrong in words people read, so a form needs no messages of its own to start with:
+
+| The field | The message |
+| --- | --- |
+| is empty or missing | Required |
+| is text and wants a number | Must be a number |
+| fails `Schema.isMinLength(8)` | Must be at least 8 characters |
+| is a list and fails `Schema.isMinLength(2)` | Must have at least 2 items |
+| fails `Schema.Literals(["free", "pro"])` | Must be one of: free, pro |
+| fails `Schema.isBetween({ minimum: 1, maximum: 5 })` | Must be between 1 and 5 |
+| fails a pattern | Not in the right format |
+
+A pattern or a filter of your own knows best what it wants, so give those a message.
+
+To change the words everywhere, or to speak another language, pass `messages` to `Seam.make`. It is a function from the problem to a message, or an Effect that gives one, so it can read the visitor's language:
+
+<<< @/snippets/actions/app-messages.ts
+
+- `rule` is what went wrong, and `values` what it names, such as `{ min: 8 }`. `path` is the field, and `message` is seam's English.
+- `undefined` keeps seam's words.
+- A message you wrote in a schema always wins. So does an `expected`: `Schema.isPattern(/^\d{5}$/, { expected: "a 5-digit postcode" })` says `Must be a 5-digit postcode`.
+- It covers a route's `body` and `searchParams` too.
+
 ### Your own words for a field
 
 A missing key, a wrong type and a failed check each take their message from a different annotation. Set all three to say one thing however the field is wrong:

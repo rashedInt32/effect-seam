@@ -17,6 +17,8 @@ import { observe, parentFrom } from "./observe.ts"
 import { type Asked, defect, type Failed, makeAsk, routeErrorOf, toldAfter } from "./routeError.ts"
 import * as Runtime from "./runtime.ts"
 import { snapshot } from "./snapshot.ts"
+import { inDev, readable } from "./devErrors.ts"
+import { help } from "./help.ts"
 
 type RouteFn = (request: Request, context: RouteContext<unknown, unknown, unknown>) => Effect.Effect<Response, unknown, unknown>
 
@@ -83,11 +85,14 @@ const failureResponse = (cause: Cause.Cause<unknown>, { request, slot, ran, left
   if (Runtime.ending(slot).aborted && !left && (!ran || Cause.hasInterruptsOnly(cause))) {
     return Runtime.serviceUnavailable()
   }
-  if (!ran) console.error(Cause.pretty(cause))
+  if (!ran) {
+    const pretty = Cause.pretty(inDev() ? readable(cause) : cause)
+    console.error(`${help("seam: the app layer could not be built, so nothing that uses it can answer. The next request tries again.", "layer-failed")}\n${pretty}`)
+  }
   if (left) return clientLeft()
   // Not asked yet: the layer failed to build, or the handler interrupted its own fiber.
   const late = asked === undefined ? ask?.(defect(Cause.squash(cause)), request) : undefined
-  if (late?._tag === "Broken") console.error(Cause.pretty(late.thrown))
+  if (late?._tag === "Broken") console.error(Cause.pretty(inDev() ? readable(late.thrown) : late.thrown))
   return settle(late) ?? internalError()
 }
 
@@ -101,23 +106,26 @@ const pathOf = (request: Request): string =>
   (request as { readonly nextUrl?: { readonly pathname: string } }).nextUrl?.pathname ?? new URL(request.url).pathname
 
 /** Builds `App.route` for one app key and its guards. The types are in `App.ts`. */
-export const makeRoute = (key: string, guards: Guards, appResponse?: ErrorResponse) => (
+export const makeRoute = (key: string, guards: Guards, appResponse?: ErrorResponse, messages?: Decode.Messages) => (
   optionsOrHandler: RouteOptions | Effect.Effect<Response, unknown, unknown> | RouteFn,
   maybeHandler?: Effect.Effect<Response, unknown, unknown> | RouteFn,
 ) => {
   const [options, handler] = split<RouteOptions, Effect.Effect<Response, unknown, unknown> | RouteFn>(optionsOrHandler, maybeHandler)
   const decodeParams = Decode.paramsDecoder(options.params, "params")
-  const decodeSearch = options.searchParams === undefined ? undefined : Decode.queryDecoder(options.searchParams)
-  const decodeBody = options.body === undefined ? undefined : Decode.inputDecoder(options.body)
+  const decodeSearch = options.searchParams === undefined ? undefined : Decode.queryDecoder(options.searchParams, messages)
+  const decodeBody = options.body === undefined ? undefined : Decode.inputDecoder(options.body, messages)
   const ask = makeAsk(options.errorResponse, appResponse)
   const maxBodySize = options.maxBodySize ?? Body.DEFAULT_MAX_BODY_SIZE
   // The handler reads the body itself then, so the cap would protect nothing.
   if (options.maxBodySize !== undefined && options.body === undefined) {
-    throw new Error("seam: maxBodySize needs a body schema. Without one, seam doesn't read the body, so nothing would check the size.")
+    throw new Error(help(
+      "seam: maxBodySize needs a body schema. Without one, seam doesn't read the body, so nothing would check the size.",
+      "body-cap-without-body",
+    ))
   }
   // NaN passes every size check, so a cap read from an unset env var would turn the cap off.
   if (typeof maxBodySize !== "number" || !Number.isFinite(maxBodySize) || maxBodySize < 0) {
-    throw new Error(`seam: maxBodySize must be a finite number of bytes, zero or more. Got ${String(maxBodySize)}.`)
+    throw new Error(help(`seam: maxBodySize must be a finite number of bytes, zero or more. Got ${String(maxBodySize)}.`, "max-body-size"))
   }
   const readBody = (request: Request): Effect.Effect<unknown, RouteInputFailure> =>
     Effect.flatMap(Effect.promise(() => Body.readBody(request, maxBodySize)), (read) => {

@@ -21,7 +21,7 @@ import type { Origin } from "../Request.ts"
 import { DEFAULT_MAX_BODY_SIZE } from "./body.ts"
 import { decodeSegment } from "./decode.ts"
 import { type Drain, makeDrain } from "./drain.ts"
-import { hintMissingService, withWritableMessage } from "./exit.ts"
+import { forNext, hintMissingService } from "./exit.ts"
 import { holdForBody } from "./heldBody.ts"
 import { servedRoute } from "./host.ts"
 import { instrument } from "./instrument.ts"
@@ -194,7 +194,7 @@ export const mountApi = <E, RA>(
       answer(slot, runtime, request, context).catch((error: unknown) => {
         // App.dispose's timeout cut it off while a layer still built, as it does an App.route.
         if (Runtime.ending(slot).aborted) return Runtime.serviceUnavailable()
-        throw withWritableMessage(error)
+        throw forNext(error, Cause.die(error))
       }))
 
   const answer = async (

@@ -19,6 +19,7 @@ import { withDefaults } from "./defaults.ts"
 import { type Drain, makeDrain } from "./drain.ts"
 import { instrument } from "./instrument.ts"
 import { learnLogSpans } from "./logSpan.ts"
+import { help } from "./help.ts"
 
 export type Mode = "development" | "production"
 
@@ -78,8 +79,8 @@ export interface HeldBody {
   readonly end: (how: "close" | "error", why: string) => void
 }
 
-const REPLACED = "seam: the app runtime was replaced"
-const SHUT_DOWN = "seam: the app was shut down"
+const REPLACED = help("seam: this response ended, because an edit in next dev replaced the app runtime. Load it again.", "replaced")
+const SHUT_DOWN = help("seam: this response ended, because App.dispose shut the app down.", "disposed")
 
 const state = (slot: Slot): State => slot as unknown as State
 const opaqueSlot = (s: State): Slot => s as unknown as Slot
@@ -257,7 +258,7 @@ export const withSlot = async <A>(key: string, f: (slot: Slot, runtime: AnyRunti
     throw new Error(`seam: no app is registered under the key "${key}". Call Seam.make first.`)
   }
   if (slot.closed) {
-    throw Object.assign(new Error(`seam: the app "${key}" was disposed. App.dispose() is for shutdown.`), { [DISPOSED]: true })
+    throw Object.assign(new Error(help(`seam: the app "${key}" was disposed, so it answers nothing more. Call App.dispose() only when the process ends.`, "disposed")), { [DISPOSED]: true })
   }
   const release = slot.drain.hold()
   const runtime = slot.runtime

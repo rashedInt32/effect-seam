@@ -159,6 +159,13 @@ describe("toThrowable", () => {
     expect(toThrowable(Cause.die(bad))).toBe(bad)
   })
 
+  it("wraps a value whose message can't be read", () => {
+    const odd = { _tag: "Odd", get message(): string { throw new Error("no message") } }
+    expect((toThrowable(Cause.fail(odd)) as Error).message).toBe("Unhandled failure: Odd")
+    expect((toThrowable(Cause.fail({ message: "boom", statusCode: 400 })) as Error).message).toBe("Unhandled failure: boom")
+    expect((toThrowable(Cause.fail(Object.create(null))) as Error).message).toBe("Unhandled failure: a value that can't be read")
+  })
+
   it("wraps a non-Error with its tag and keeps it as cause", () => {
     const thrown = toThrowable(Cause.fail({ _tag: "Plain" })) as Error
     expect(thrown).toBeInstanceOf(Error)

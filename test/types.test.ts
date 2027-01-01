@@ -37,6 +37,11 @@ const typeChecks = () => {
     return yield* Nav.redirect("/", { replace: flag })
   }))
   Seam.make(Layer.empty, { key: undefined as string | undefined })
+  // `messages` may use the app's services and the request, and nothing else.
+  const words: Seam.InputMessages = ({ rule }) => rule === "required" ? "x" : undefined
+  Seam.make(Layer.succeed(Jobs, Jobs.of({ count: Effect.succeed(1) })), { messages: Effect.as(Effect.all([Jobs, Seam.cookie("lang")]), words) })
+  // @ts-expect-error Missing is not provided by the app layer
+  Seam.make(Layer.empty, { messages: Effect.as(Missing, words) })
   // The route options and what App.api provides are nameable.
   const routeOptions: Seam.RouteOptions = { maxBodySize: 1024 }
   App.route(routeOptions, () => Effect.succeed(new Response()))

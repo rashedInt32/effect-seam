@@ -24,6 +24,29 @@ A route continues the trace in the request's `traceparent` header. An action doe
 
 `App.api` gets this from Effect's HTTP server, which reads `traceparent` and `b3` itself.
 
+## In next dev
+
+When something fails, the terminal shows your file, the line and the code, with each `Effect.fn` that led there:
+
+```
+ProductNotFound: { id: 'p1' }
+    at Shop.find (lib/shop.ts:20:19)
+    at checkout (app/x/page.tsx:8:37)
+    at ProductPage (app/x/page.tsx:16:10)
+  18 | const ShopLive = Layer.succeed(Shop, Shop.of({
+  19 |   find: Effect.fn("Shop.find")(function*(id: string) {
+> 20 |     return yield* new ProductNotFound({ id })
+     |                   ^
+```
+
+- It is the same for a page, an action, a route, `Seam.after` work, a worker and `App.api`, and through any logger you installed.
+- An error with no message shows its fields. Next.js's overlay shows them too.
+- Name your steps with `Effect.fn("Shop.find")`. A plain `Effect.gen` has no name to show.
+- A schema error doesn't know its line, so it points at the function it happened in.
+- `next start` prints as before. An error's fields can be private, and the bundled files have no lines to show.
+
+Messages of seam's own say how to fix the problem and link [their page](../reference/messages).
+
 ## Log annotations
 
 Every log line inside an entry point carries `seam.entry`, such as `"page"` or `"route"`. Route logs also carry `http.request.method` and `http.route`, the pattern, such as `/api/jobs/[id]`. Use them to filter logs by entry point.

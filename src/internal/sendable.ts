@@ -4,6 +4,7 @@
  * error that can hold anything may carry a raw error message there.
  */
 import { DateTime, Option, type Schema, SchemaAST } from "effect"
+import { help } from "./help.ts"
 
 const MAX_DEPTH = 8
 const MAX_NODES = 2000
@@ -66,8 +67,11 @@ export const findUnsendable = (root: unknown): string | undefined => {
 }
 
 export const unsendableMessage = (found: string): string =>
-  `seam: the action returned ${found}. React can send only plain data, Date, Map and Set to the browser. ` +
-  "Return plain data, or declare an `output` schema to encode the value."
+  help(
+    `seam: the action returned ${found}. React can send only plain data, Date, Map and Set to the browser. ` +
+      "Return plain data, or declare an `output` schema to encode the value.",
+    "unsendable-value",
+  )
 
 /** True when the schema accepts any value at some depth: `Unknown`, `Any`, and `Defect`, whose type side is `Unknown`. */
 const holdsAnything = (ast: SchemaAST.AST, depth = 0): boolean => {
@@ -93,7 +97,10 @@ export const openFieldWarning = (fields: Schema.Struct.Fields): string | undefin
   if (open === undefined) return undefined
   const tag = fields._tag?.ast
   const name = tag !== undefined && SchemaAST.isLiteral(tag) ? String(tag.literal) : "error"
-  return `seam: the declared error ${name} has a field \`${open[0]}\` that can hold any value. ` +
-    "Every declared field reaches the browser, so a raw error message or stack would too. " +
-    "Map it to a safe field before you fail, or hide the error with Effect.orDie."
+  return help(
+    `seam: the declared error ${name} has a field \`${open[0]}\` that can hold any value. ` +
+      "Every declared field reaches the browser, so a raw error message or stack would too. " +
+      "Map it to a safe field before you fail, or hide the error with Effect.orDie.",
+    "open-error-field",
+  )
 }

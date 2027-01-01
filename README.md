@@ -164,6 +164,8 @@ The full port is in [`e2e/fixture`](https://github.com/rashedInt32/effect-seam/t
 - **Work after the response.** `yield* Seam.after(effect)` runs analytics or audit logging once the response is sent, on the same services. Its failures are logged and reported, never shown.
 - **Cache invalidation.** `Seam.revalidatePath` and `Seam.revalidateTag` work in actions and routes. `Seam.updateTag` and `Seam.refresh` work in actions only. The compiler enforces both.
 - **Decoded input.** `params` and `searchParams` on pages, `input` on actions, `body` and `searchParams` on routes. A bad URL is a 404. Bad action input returns `InvalidInput` with up to 100 issues and their field paths. A bad route body or query answers 400 with the same `InvalidInput`.
+- **Form messages people understand.** `Required`, `Must be at least 8 characters`, `Must be one of: free, pro`. Your own message always wins, and `messages` on `Seam.make` changes them all, for another language too.
+- **Errors that show the place.** In `next dev`, any failure prints your file, the line, the code and the Effects that led there. seam's own messages link a page that explains them.
 - **Typed action results.** Declared errors reach the browser as typed values. An undeclared error doesn't compile: list it, or hide it with `Effect.orDie`. Defects stay hidden behind Next's digest.
 - **Type errors that name the mistake.** A missing service, a cookie write in a page or an unlisted action error ends in one line that says so, such as `seam: the app layer does not provide`.
 - **Navigation as values.** `yield* Nav.redirect(url)`, `Nav.notFound`, `Nav.forbidden`, `Nav.unauthorized`. Finalizers run before Next.js navigates, and Next's own `redirect()` still works inside `Effect.tryPromise`.
@@ -211,7 +213,7 @@ ln -s ../../node_modules/effect-seam/skills/effect-seam .claude/skills/effect-se
 
 ## Status
 
-seam 0.6 targets the App Router on the Node runtime. I test it with Next.js 16.5.1, React 19.3.1, Effect 4.2.1 and TypeScript 7.0.2, under Turbopack and webpack, in dev and production. One test app is set up as `create-next-app` does it, and another check follows the Getting started page word for word. The Pages Router and the edge runtime are untested.
+seam 0.7 targets the App Router on the Node runtime. I test it with Next.js 16.5.1, React 19.3.1, Effect 4.2.1 and TypeScript 7.0.2, under Turbopack and webpack, in dev and production. One test app is set up as `create-next-app` does it, and another check follows the Getting started page word for word. The Pages Router and the edge runtime are untested.
 
 In a production build, seam adds about 0.03 ms per request over a hand-wired `runtime.runPromise`.
 
