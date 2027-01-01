@@ -1,3 +1,4 @@
+import { Text } from "@/lib/text"
 import { Schema } from "effect"
 
 // Each part stops where the next begins, so a long text can't make it slow.
@@ -9,7 +10,7 @@ const Email = Schema.Trim.check(
 )
 
 export const SignUp = Schema.Struct({
-  name: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(60)),
+  name: Text(60),
   email: Email,
   // Redacted, so no log line and no page ever holds it.
   password: Schema.RedactedFromValue(

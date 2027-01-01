@@ -1,6 +1,6 @@
+import { SearchBox } from "@/components/SearchBox"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { App, viewer } from "@/lib/app"
 import { Jobs } from "@/lib/jobs"
 import { JobKind, kinds, Search } from "@/lib/jobs/schema"
@@ -17,16 +17,7 @@ export default App.page(
     return (
       <div className="flex flex-col gap-6">
         <Form action="/" className="flex gap-2">
-          <Input
-            // Another search is another box, also after Back.
-            key={searchParams.q}
-            name="q"
-            maxLength={100}
-            type="search"
-            aria-label="Search jobs"
-            placeholder="Title, company or place"
-            defaultValue={searchParams.q}
-          />
+          <SearchBox q={searchParams.q ?? ""} />
           {searchParams.kind !== undefined && (
             <input type="hidden" name="kind" value={searchParams.kind} />
           )}

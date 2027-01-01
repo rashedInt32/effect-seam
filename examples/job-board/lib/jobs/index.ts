@@ -1,8 +1,8 @@
 // lib/jobs/index.ts: every rule about jobs, and the only code that reads them.
 import { Form } from "effect-seam"
-import { type Cause, Context, Effect, Layer, Option, Schema } from "effect"
-import { SqlClient, type SqlError, SqlSchema } from "effect/sql"
-import { inTime, orErrorPage } from "@/lib/database"
+import { Context, Effect, Layer, Option, Schema } from "effect"
+import { SqlClient, SqlSchema } from "effect/sql"
+import { DatabaseDown, orErrorPage } from "@/lib/database"
 import { Demo, GUEST_JOBS } from "@/lib/demo"
 import {
   Job,
@@ -32,7 +32,7 @@ export class Jobs extends Context.Service<Jobs, {
     owner: string,
   ) => Effect.Effect<
     string,
-    JobNotFound | Form.Invalid<"" | "title" | "salaryMax">
+    DatabaseDown | JobNotFound | Form.Invalid<"" | "title" | "salaryMax">
   >
   readonly remove: (
     id: string,
@@ -41,7 +41,6 @@ export class Jobs extends Context.Service<Jobs, {
 }>()("app/Jobs") {}
 
 // Said on the form, which keeps everything typed.
-export const CANT_SAVE = "We can't save right now. Your text is still here. Try again in a moment."
 export const SIGNED_OUT = "You are signed out. Sign in in another tab, then try again here."
 
 const Row = Schema.Struct({
@@ -155,18 +154,6 @@ export const JobsLive = Layer.effect(
       return yield* insert(row)
     }, sql.withTransaction)
 
-    const sayWhy = Effect.fnUntraced(function*(
-      error: SqlError.SqlError | Cause.TimeoutError,
-    ) {
-      // The database refuses a second job with this title and company.
-      if (error._tag === "SqlError" && error.reason._tag === "UniqueViolation") {
-        return yield* Form.invalid({ title: "You already posted this job" })
-      }
-      // Our fault, so it is logged. The form stays, with the text in it.
-      yield* Effect.logError("a job could not be saved", error)
-      return yield* Form.invalid({ "": CANT_SAVE })
-    })
-
     return Jobs.of({
       search: ({ kind, q }, viewer) =>
         orErrorPage(search({
@@ -201,11 +188,16 @@ export const JobsLive = Layer.effect(
         const saving = id === undefined
           ? Effect.asSome(post(row))
           : update({ id, row })
-        const saved = yield* inTime(saving).pipe(
-          Effect.catchTag(["SqlError", "TimeoutError"], sayWhy),
+        const saved = yield* saving.pipe(
+          // The database refuses a second job with this title and company.
+          Effect.catchIf(
+            (error) => error._tag === "SqlError" && error.reason._tag === "UniqueViolation",
+            () => Form.invalid({ title: "You already posted this job" }),
+          ),
+          Effect.timeout("10 seconds"),
           Effect.catchTag(
-            ["SchemaError", "NoSuchElementError"],
-            (error) => Effect.die(error),
+            ["SqlError", "TimeoutError", "SchemaError", "NoSuchElementError"],
+            (cause) => Effect.fail(new DatabaseDown({ cause })),
           ),
         )
         return (yield* orNotFound(saved)).id

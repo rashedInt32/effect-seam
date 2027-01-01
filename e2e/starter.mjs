@@ -100,6 +100,13 @@ const anyone = async (browser, base) => {
   check("the kind narrows the search, and nothing found says so", page.url().includes("q=ghent") && page.url().includes("kind=contract"), page.url())
   await page.click("header >> text=Job board")
   await page.waitForFunction(() => [...document.querySelectorAll("main li")].filter((item) => item.checkVisibility()).length >= 6)
+  await page.locator("input[name=q]:visible").fill("lisbon")
+  await page.keyboard.press("Enter")
+  await page.waitForURL(/q=lisbon/)
+  await page.waitForTimeout(300)
+  check("a search leaves the keyboard in its box", (await page.evaluate(() => document.activeElement.name)) === "q")
+  await page.click("header >> text=Job board")
+  await page.waitForFunction(() => [...document.querySelectorAll("main li")].filter((item) => item.checkVisibility()).length >= 6)
   check("the search box is empty again with the whole list", (await page.locator("input[name=q]:visible").inputValue()) === "")
   for (const path of [`/jobs/${UNKNOWN}`, "/jobs/not-an-id", "/nowhere", "/?q=%00", "/?kind=hobby"]) {
     await page.goto(path)
@@ -208,6 +215,39 @@ const members = async (browser, base, sql) => {
   const [edited] = await sql`select title, company from jobs where id = ${id}`
   check("a second edit starts from the first, and doesn't undo it", second === "Kite designer" && edited.title === "Kite designer" && edited.company === "Upwind Kites", JSON.stringify([second, edited]))
 
+  const tab = await ada.context.newPage()
+  tab.setDefaultTimeout(20_000)
+  await visit(tab, `/jobs/${id}/edit`)
+  await tab.fill("#title", "Typed in the first tab")
+  await tab.fill("#salaryMin", "5000")
+  await sql`update jobs set company = 'Changed meanwhile' where id = ${id}`
+  await ada.context.clearCookies({ name: /session_data/ })
+  await submit(tab)
+  await tab.waitForSelector("main [role=alert]")
+  check("a job that changed in another tab takes nobody's text", (await errorAt(tab, "salaryMax")) === "Must not be less than the minimum" && (await tab.inputValue("#title")) === "Typed in the first tab")
+  await tab.close()
+
+  const dead = async () => {
+    await sql`delete from session where "userId" = (select id from "user" where email = ${email})`
+    // What the cookie itself says holds for 5 minutes. Without it the database is asked.
+    await ada.context.clearCookies({ name: /session_data/ })
+  }
+  await page.goto("/jobs/new")
+  await page.waitForFunction(() => [...document.querySelectorAll("main form")].some((form) => form.checkVisibility()))
+  await page.locator("#title:visible").fill("Typed in a dead session")
+  for (const id of ["company", "location", "description"]) await page.locator(`#${id}:visible`).fill("x")
+  await dead()
+  await page.locator("main button[type=submit]:visible").click()
+  await page.waitForFunction(() => document.querySelector("main").innerText.includes("You are signed out."))
+  check("a session the database forgot costs no text either", (await page.locator("#title:visible").inputValue()) === "Typed in a dead session" && page.url().endsWith("/jobs/new"), page.url())
+  await visit(page, "/sign-in")
+  await fill(page, { email, password: "correct horse" })
+  await submit(page)
+  await page.waitForSelector("header >> text=Ada")
+  await page.goto("/")
+  await page.waitForSelector("header >> text=Ada")
+  check("signing in over an old cookie works, and lasts", true)
+
   const long = Array.from({ length: 40 }, () => "x".repeat(98)).join("\n")
   await post(page, { title: "Long one", description: long })
   check("the last of 4,000 characters fits, line breaks too", (await sql`select length(description) as size from jobs where title = 'Long one'`)[0].size === long.length)
@@ -279,7 +319,7 @@ const members = async (browser, base, sql) => {
   await elsewhere.close()
   const kept2 = await sql`select what from tries`
   check("what is counted holds no address and no email", kept2.length > 0 && kept2.every(({ what }) => /^[\w-]{43}$/.test(what)), JSON.stringify(kept2[0]))
-  await sql`update tries set at = at - interval '16 minutes'`
+  await sql`update tries set since = since - interval '16 minutes'`
   await submit(page)
   await page.waitForSelector("header >> text=Ada")
   check("and then it works", true)
@@ -300,23 +340,23 @@ const strangers = async (base, dir, sql, secret) => {
   ])
   const took = Math.round(performance.now() - at)
   check("a crafted address can't hold up the server", took < 3000 && waits[2] === 200, `${took} ms`)
+  const nul = await call("signUp", { name: "a\0b", email: "nul@example.com", password: "correct horse" })
+  check("a name the database can't keep is refused before it gets there", nul === 200 && (await sql`select 1 from tries where false`).length === 0 && (await sql`select 1 from "user" where email = 'nul@example.com'`).length === 0, String(nul))
   const email = `many-${Date.now()}@example.com`
   const statuses = await Promise.all(Array.from({ length: 10 }, () => call("signUp", { name: "Many", email, password: "correct horse" })))
   check("ten sign-ups at once with one address make one account, and no error",
     (await sql`select 1 from "user" where email = ${email}`).length === 1 && statuses.every((status) => status < 400), statuses.join(" "))
-  // A guess that is refused is not looked at, and leaves no row. So the rows are the guesses that were checked.
+  // The count for everyone together goes up only for a guess that was within the count for one visitor.
   const scramble = (text) => createHmac("sha256", secret).update(text).digest("base64url")
   const from = { "x-real-ip": "203.0.113.9" }
-  const checked = async () =>
-    (await sql`select count(*)::int as count from tries where what = ${scramble(`sign-in ${email} ${scramble(from["x-real-ip"])}`)}`)[0].count
+  const checked = async () => (await sql`select count from tries where what = ${scramble(`sign-in to ${email}`)}`)[0]?.count ?? 0
   const guess = (i) => call("signIn", { email, password: `guess ${i}` }, from)
   const tries = await Promise.all(Array.from({ length: 40 }, (_, i) => guess(i)))
-  const atOnce = await checked()
-  for (let i = 0; i < 12; i++) tries.push(await guess(i))
-  const inAll = await checked()
   const right = await call("signIn", { email, password: "correct horse" }, from)
-  check("of fifty-two guesses no more than ten are checked, and then the right one waits too",
-    atOnce <= 10 && inAll === 10 && right === 200 && tries.every((status) => status === 200), `${atOnce}, then ${inAll}, right one ${right}`)
+  check("of forty guesses at once exactly ten are checked, and then the right one waits too",
+    (await checked()) === 10 && right === 200 && tries.every((status) => status === 200), `${await checked()}, right one ${right}`)
+  const network = await Promise.all(Array.from({ length: 30 }, (_, i) => call("signIn", { email, password: `guess ${i}` }, { "x-real-ip": `2001:db8:7:${i.toString(16)}::${i + 1}` })))
+  check("thirty addresses of one IPv6 network count as one visitor", (await checked()) === 20 && network.every((status) => status === 200), String(await checked()))
 }
 
 const guestIn = async (browser, base) => {
@@ -520,10 +560,20 @@ const local = async (admin) => {
       await two.page.waitForSelector("main [role=alert]")
       check("demo: a guest who was forgotten keeps their text", (await formSays(two.page)).startsWith("You are signed out.") && (await two.page.inputValue("#title")) === "Too late", await formSays(two.page))
 
+      const crowd = (ago) => demoSql`insert into "user" ("id", "name", "email", "emailVerified", "updatedAt", "createdAt", "isAnonymous")
+        select ${ago} || n, 'Guest', ${ago} || n || '@crowd.invalid', false, now(), now() - ${ago}::interval, true from generate_series(1, 1000) as n`
+      const from = { "x-real-ip": "203.0.113.50" }
+      await crowd("10 minutes")
+      const full = (await call("signInAsGuest", {}, from)) === 200
+      await demoSql`update "user" set "createdAt" = now() - interval '2 hours' where email like '%@crowd.invalid'`
+      const room = (await call("signInAsGuest", {}, from)) === 303
+      check("demo: a crowd closes it for an hour at most", full && room, `${full} ${room}`)
+      await demoSql`delete from "user" where email like '%@crowd.invalid'`
+
       const before = (await demoSql`select count(*)::int as count from "user"`)[0].count
       const flood = await Promise.all(Array.from({ length: 50 }, () => call("signInAsGuest", {}, { "x-real-ip": "203.0.113.5" })))
       const made = (await demoSql`select count(*)::int as count from "user"`)[0].count - before
-      check("demo: one address can't make guests without end", made <= 20 && flood.every((status) => status < 400), `${made} made, ${[...new Set(flood)]}`)
+      check("demo: one address can't make guests without end", made === 20 && flood.every((status) => status < 400), `${made} made, ${[...new Set(flood)]}`)
 
       const [{ id }] = await demoSql`select owner as id from jobs where title = 'Job 2'`
       await demoSql`update "user" set "createdAt" = now() - interval '25 hours' where id = ${id}`
@@ -573,7 +623,13 @@ const local = async (admin) => {
       await root`select pg_terminate_backend(pid) from pg_stat_activity where datname = ${names[0]}`
       await submit(writer.page)
       await writer.page.waitForSelector("main [role=alert]")
-      check("a job sent while the database is gone keeps its text", (await formSays(writer.page)).startsWith("We can't save right now.") && (await writer.page.inputValue("#title")) === "Written for long", await formSays(writer.page))
+      check("a job sent while the database is gone keeps its text", (await formSays(writer.page)).startsWith("Something is wrong on our side.") && (await writer.page.inputValue("#title")) === "Written for long", await formSays(writer.page))
+      const comer = await person(browser, plain.base)
+      await visit(comer.page, "/sign-up")
+      await fill(comer.page, { name: "Cy", email: "cy@example.com", password: "correct horse" })
+      await submit(comer.page)
+      await comer.page.waitForSelector("main [role=alert]")
+      check("so does a sign-up", (await formSays(comer.page)).startsWith("Something is wrong on our side.") && (await comer.page.inputValue("#email")) === "cy@example.com", await formSays(comer.page))
       await page.goto("/")
       await page.waitForSelector("text=Something went wrong")
       const seen = await page.innerText("body")

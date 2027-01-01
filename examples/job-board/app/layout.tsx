@@ -26,7 +26,7 @@ export const generateMetadata = App.fn(Effect.gen(function*() {
 const Account = App.component(Effect.gen(function*() {
   // A header that can't tell who you are is no reason to lose the page.
   const user = yield* viewer().pipe(
-    Effect.catchTag("SignInDown", () => Effect.succeed(undefined)),
+    Effect.catchTag("DatabaseDown", () => Effect.succeed(undefined)),
   )
   return user === undefined
     ? (

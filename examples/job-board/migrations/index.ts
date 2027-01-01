@@ -56,11 +56,10 @@ const signIn = Effect.gen(function*() {
     on "verification" ("identifier")`
   // See lib/limits.ts.
   yield* sql`create table tries (
-    id integer generated always as identity primary key,
-    what text not null,
-    at timestamptz not null default now()
+    what text primary key,
+    count integer not null,
+    since timestamptz not null default now()
   )`
-  yield* sql`create index tries_what on tries (what, at)`
 })
 
 const jobs = Effect.gen(function*() {

@@ -8,7 +8,7 @@ import { Form, Seam } from "effect-seam"
 import { Config, Context, Effect, Layer, Redacted, Schema } from "effect"
 import { SqlClient, SqlSchema } from "effect/sql"
 import { Pool } from "pg"
-import { DatabaseUrl, orErrorPage } from "@/lib/database"
+import { DatabaseDown, DatabaseUrl, orDown } from "@/lib/database"
 import { Demo, GUESTS } from "@/lib/demo"
 import { Limits } from "@/lib/limits"
 
@@ -19,11 +19,6 @@ export interface User {
 
 export class TooManyGuests
   extends Schema.TaggedError<TooManyGuests>()("TooManyGuests", {})
-{}
-
-/** The database can't say who is asking. */
-export class SignInDown
-  extends Schema.TaggedError<SignInDown>()("SignInDown", { code: Schema.String })
 {}
 
 interface Credentials {
@@ -37,30 +32,33 @@ type FromRequest<A, E = never> = Effect.Effect<A, E, Seam.RequestContext>
 
 export class Auth extends Context.Service<Auth, {
   /** The signed-in user, or nobody. */
-  readonly viewer: FromRequest<User | undefined, SignInDown>
+  readonly viewer: FromRequest<User | undefined, DatabaseDown>
   readonly signUp: (
     person: Credentials & { readonly name: string },
-  ) => FromRequest<void, Form.Invalid<"" | "email">>
+  ) => FromRequest<void, DatabaseDown | Form.Invalid<"" | "email">>
   readonly signIn: (
     credentials: Credentials,
-  ) => FromRequest<void, Form.Invalid<"">>
+  ) => FromRequest<void, DatabaseDown | Form.Invalid<"">>
   /** Only in the demo. An account with no email, gone after a day. */
-  readonly signInAsGuest: FromRequest<void, TooManyGuests>
+  readonly signInAsGuest: FromRequest<void, DatabaseDown | TooManyGuests>
   readonly signOut: FromRequest<void>
   /** Deletes what is too old to keep. Cheap, so it runs after some requests. */
-  readonly tidy: Effect.Effect<void>
+  readonly tidy: Effect.Effect<void, DatabaseDown>
 }>()("app/Auth") {}
 
 const DAY = 24 * 60 * 60
 const NO_EMAIL = "No emails in this demo. Try it as a guest."
 
+interface Settings {
+  readonly database: Pool
+  readonly secret: string
+  readonly baseURL: string
+  readonly demo: boolean
+}
+
 const makeBetterAuth = (
-  { database, demo, baseURL, secret }: {
-    readonly database: Pool
-    readonly secret: string
-    readonly baseURL: string
-    readonly demo: boolean
-  },
+  { baseURL, database, demo, secret }: Settings,
+  writes: ReadonlyArray<ReturnType<typeof nextCookies>>,
 ) =>
   betterAuth({
     database,
@@ -88,8 +86,7 @@ const makeBetterAuth = (
         },
       },
     },
-    // nextCookies comes last. It writes the cookie from inside an action.
-    plugins: [anonymous({ generateName: () => "Guest" }), nextCookies()],
+    plugins: [anonymous({ generateName: () => "Guest" }), ...writes],
   })
 
 /** What Better Auth refuses, such as a wrong password. */
@@ -107,6 +104,16 @@ const call = <A>(run: (headers: Headers) => Promise<A>) =>
         // Anything else is a fault, or Next.js's own business.
         : Effect.die(error)
     ))
+
+/**
+ * The request without its cookies, for a sign-in. Better Auth also looks at the
+ * old cookie then, and when its session is gone it clears the new one with it.
+ */
+const startOver = (headers: Headers) => {
+  const fresh = new Headers(headers)
+  fresh.delete("cookie")
+  return fresh
+}
 
 export const AuthLive = Layer.effect(
   Auth,
@@ -134,12 +141,17 @@ export const AuthLive = Layer.effect(
     )
     // Without a listener, a connection the database closes stops the server.
     pool.on("error", () => {})
-    const auth = makeBetterAuth({
+    const settings = {
       database: pool,
       secret: Redacted.value(secret),
       baseURL,
       demo,
-    })
+    }
+    // Signing in and out writes the cookie, from inside an action. Looking up
+    // who somebody is must not: it would clear an old cookie, and Next.js then
+    // renders the page again, with the form that is open on it. So there are two.
+    const auth = makeBetterAuth(settings, [nextCookies()])
+    const reader = makeBetterAuth(settings, [])
 
     const countGuests = SqlSchema.findOne({
       Request: Schema.Void,
@@ -148,69 +160,91 @@ export const AuthLive = Layer.effect(
         sql`select count(*)::int as count from "user" where "isAnonymous"`,
     })
     // Their jobs go with them.
-    const forgetOldGuests = orErrorPage(
+    const forgetOldGuests = orDown(
       sql`delete from "user"
         where "isAnonymous" and "createdAt" < now() - interval '1 day'`,
     )
+    const makeRoom = orDown(
+      sql`delete from "user" where id in (
+        select id from "user"
+        where "isAnonymous" and "createdAt" < now() - interval '1 hour'
+        order by "createdAt" limit 50
+      )`,
+    )
+    const isFull = Effect.map(
+      orDown(countGuests(undefined)),
+      ({ count }) => count >= GUESTS,
+    )
+    const isTaken = Effect.fn("Auth.isTaken")(function*(email: string) {
+      const found = yield* orDown(
+        sql`select id from "user" where email = ${email.toLowerCase()}`,
+      )
+      return found.length > 0
+    })
     const tidy = Effect.andThen(
       limits.forgetOld,
       demo ? Effect.asVoid(forgetOldGuests) : Effect.void,
     )
 
+    const viewer = call((headers) => reader.api.getSession({ headers })).pipe(
+      Effect.map((session) =>
+        session === null
+          ? undefined
+          : { id: session.user.id, name: session.user.name }
+      ),
+      Effect.catchTag("Refused", (cause) =>
+        Effect.fail(new DatabaseDown({ cause }))),
+    )
+
     return Auth.of({
       tidy,
-
-      viewer: call((headers) => auth.api.getSession({ headers })).pipe(
-        Effect.map((session) =>
-          session === null
-            ? undefined
-            : { id: session.user.id, name: session.user.name }
-        ),
-        Effect.catchTag("Refused", ({ code }) =>
-          Effect.fail(new SignInDown({ code }))),
-      ),
+      viewer,
 
       signUp: Effect.fn("Auth.signUp")(function*({ email, name, password }) {
         if (demo) return yield* Form.invalid({ "": NO_EMAIL })
         const visitor = yield* limits.visitor
-        if (!(yield* limits.allow(`sign-up ${visitor}`, { tries: 20, minutes: 60 }))) {
+        if (!(yield* limits.allow(`sign-up ${visitor}`, { tries: 50, minutes: 60 }))) {
           return yield* Form.invalid({ "": "Too many tries. Come back in an hour." })
         }
         const body = { email, name, password }
-        yield* call((headers) => auth.api.signUpEmail({ body, headers })).pipe(
-          Effect.catchTag("Refused", (refused) => {
-            switch (refused.code) {
-              case "USER_ALREADY_EXISTS":
-              case "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL":
-              // Two sign-ups at once, and this one came second.
-              case "FAILED_TO_CREATE_USER":
-                return Form.invalid({ email: "Already taken" })
-              // It is stricter about an address than our schema.
-              case "INVALID_EMAIL":
-              case "VALIDATION_ERROR":
-                return Form.invalid({ email: "Must be an email address" })
-              default:
-                return Effect.die(refused)
+        yield* call((headers) =>
+          auth.api.signUpEmail({ body, headers: startOver(headers) })
+        ).pipe(
+          Effect.catchTag("Refused", Effect.fnUntraced(function*(refused) {
+            // It is stricter about an address than our schema.
+            if (["INVALID_EMAIL", "VALIDATION_ERROR"].includes(refused.code)) {
+              return yield* Form.invalid({ email: "Must be an email address" })
             }
-          }),
+            // Of two sign-ups at once, the second fails without saying why.
+            if (yield* isTaken(email)) {
+              return yield* Form.invalid({ email: "Already taken" })
+            }
+            return yield* new DatabaseDown({ cause: refused })
+          })),
         )
       }),
 
       // Better Auth limits only its own HTTP route, which this app doesn't
-      // open. Ten tries are for one visitor, so a stranger can't lock you out.
-      // A hundred are for everyone together, against many who guess at once.
+      // open. Ten tries are for one visitor and one account, so a stranger
+      // can't easily lock you out. The others are against someone who tries
+      // many accounts, and against many who try one.
       signIn: Effect.fn("Auth.signIn")(function*({ email, password }) {
         if (demo) return yield* Form.invalid({ "": NO_EMAIL })
         yield* Seam.after(tidy)
-        const who = `sign-in ${email.toLowerCase()}`
-        const mine = `${who} ${yield* limits.visitor}`
-        const allowed = (yield* limits.allow(mine, { tries: 10, minutes: 15 })) &&
-          (yield* limits.allow(who, { tries: 100, minutes: 15 }))
+        const visitor = yield* limits.visitor
+        const account = `sign-in to ${email.toLowerCase()}`
+        const mine = `${account} by ${visitor}`
+        const allowed =
+          (yield* limits.allow(mine, { tries: 10, minutes: 15 })) &&
+          (yield* limits.allow(`sign-in by ${visitor}`, { tries: 100, minutes: 15 })) &&
+          (yield* limits.allow(account, { tries: 200, minutes: 15 }))
         if (!allowed) {
           return yield* Form.invalid({ "": "Too many tries. Wait 15 minutes." })
         }
         const body = { email, password }
-        yield* call((headers) => auth.api.signInEmail({ body, headers })).pipe(
+        yield* call((headers) =>
+          auth.api.signInEmail({ body, headers: startOver(headers) })
+        ).pipe(
           // Never say which of the two is wrong.
           Effect.catchTag("Refused", () =>
             Form.invalid({ "": "Wrong email or password" })),
@@ -220,21 +254,22 @@ export const AuthLive = Layer.effect(
 
       signInAsGuest: Effect.gen(function*() {
         if (!demo) return yield* Effect.die(new Error("Guests are for the demo"))
+        // A guest already, as in a second tab.
+        if ((yield* viewer) !== undefined) return
         yield* tidy
         const visitor = yield* limits.visitor
-        const { count } = yield* orErrorPage(countGuests(undefined))
-        if (
-          count >= GUESTS ||
-          !(yield* limits.allow(`guest ${visitor}`, { tries: 20, minutes: 60 }))
-        ) {
+        if (!(yield* limits.allow(`guest ${visitor}`, { tries: 20, minutes: 60 }))) {
           return yield* new TooManyGuests()
         }
-        yield* call((headers) => auth.api.signInAnonymous({ headers })).pipe(
-          Effect.catchTag("Refused", (refused) =>
-            // A guest already, as in a second tab.
-            refused.code.startsWith("ANONYMOUS_USERS_CANNOT_SIGN_IN_AGAIN")
-              ? Effect.void
-              : Effect.die(refused)),
+        if (yield* isFull) {
+          yield* makeRoom
+          if (yield* isFull) return yield* new TooManyGuests()
+        }
+        yield* call((headers) =>
+          auth.api.signInAnonymous({ headers: startOver(headers) })
+        ).pipe(
+          Effect.catchTag("Refused", (cause) =>
+            Effect.fail(new DatabaseDown({ cause }))),
         )
       }),
 

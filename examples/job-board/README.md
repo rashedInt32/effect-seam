@@ -60,10 +60,10 @@ Elsewhere, set the same two settings, then run `npm run migrate`, `npm run build
 ## Before real people use it
 
 - **Email addresses are not checked.** Anyone can sign up with an address that isn't theirs, and nobody can reset a password. Better Auth does both once you can send mail: [email and password](https://www.better-auth.com/docs/authentication/email-password).
-- **Sign-in stops after ten tries in 15 minutes** for one account from one visitor, and after a hundred from everyone together. Many people who work together could still lock somebody out.
+- **Sign-in stops after ten tries in 15 minutes** for one account from one visitor, after a hundred from one visitor, and after two hundred for one account. Somebody with many addresses could still lock a person out. One visitor can make 50 accounts an hour, so raise that for a school or an office.
 - **A session ends seven days after the sign-in,** also for people who come back every day. Change `expiresIn` in `lib/auth.ts`.
-- **Sessions keep no IP address and no browser name.** For the limits, an address is stored scrambled, for a day at most once somebody comes by. Turn the rest on in `lib/auth.ts` if you need it.
+- **Sessions keep no IP address and no browser name.** For the limits, an address is stored scrambled, and deleted by the first visitor who signs in or posts an hour later. Turn the rest on in `lib/auth.ts` if you need it.
 
 ## The public demo
 
-With `DEMO=1`, set for the build too, strangers can try the app safely. Nobody signs up with an email. A guest sees the sample jobs and their own, and has 20 at most. After a day a guest is signed out, and the next visitor who signs in or posts clears their jobs away. Search engines are told to stay out. Delete `lib/demo.ts` and what uses it when you don't need this.
+With `DEMO=1`, set for the build too, strangers can try the app safely. Nobody signs up with an email. A guest sees the sample jobs and their own, and has 20 at most. After a day a guest is signed out, and the next visitor who signs in or posts clears their jobs away. When a thousand guests are there, those who came more than an hour ago make room. Search engines are told to stay out. Delete `lib/demo.ts` and what uses it when you don't need this.

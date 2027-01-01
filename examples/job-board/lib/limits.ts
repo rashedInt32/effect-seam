@@ -3,7 +3,7 @@ import { Seam } from "effect-seam"
 import { Config, Context, Effect, Layer, Redacted, Schema } from "effect"
 import { SqlClient, SqlSchema } from "effect/sql"
 import { createHmac } from "node:crypto"
-import { orErrorPage } from "@/lib/database"
+import { type DatabaseDown, orDown } from "@/lib/database"
 
 interface Limit {
   /** How many tries fit in the time. */
@@ -13,13 +13,25 @@ interface Limit {
 
 export class Limits extends Context.Service<Limits, {
   /** Counts a try, and says whether it is within the limit. */
-  readonly allow: (what: string, limit: Limit) => Effect.Effect<boolean>
+  readonly allow: (
+    what: string,
+    limit: Limit,
+  ) => Effect.Effect<boolean, DatabaseDown>
   /** Starts the count over, as after a right password. */
-  readonly forget: (what: string) => Effect.Effect<void>
+  readonly forget: (what: string) => Effect.Effect<void, DatabaseDown>
   /** Where the request comes from, scrambled. The address is never kept. */
   readonly visitor: Effect.Effect<string, never, Seam.RequestContext>
-  readonly forgetOld: Effect.Effect<void>
+  readonly forgetOld: Effect.Effect<void, DatabaseDown>
 }>()("app/Limits") {}
+
+/** One home or one server owns a whole network of IPv6 addresses, so all of them count as one. */
+const networkOf = (address: string) => {
+  if (!address.includes(":")) return address
+  // An IPv4 address in IPv6 clothes, such as ::ffff:203.0.113.7.
+  if (address.includes(".")) return address.slice(address.lastIndexOf(":") + 1)
+  const [start = ""] = address.split("::")
+  return [...start.split(":"), "0", "0", "0"].slice(0, 3).join(":")
+}
 
 export const LimitsLive = Layer.effect(
   Limits,
@@ -30,39 +42,38 @@ export const LimitsLive = Layer.effect(
     const scramble = (text: string) =>
       createHmac("sha256", secret).update(text).digest("base64url")
 
-    const write = SqlSchema.findOne({
-      Request: Schema.String,
-      Result: Schema.Struct({ id: Schema.Int }),
-      execute: (what) =>
-        sql`insert into tries ${sql.insert({ what })} returning id`,
-    })
-    const count = SqlSchema.findOne({
+    // One row for each thing that is counted. The database adds to it in one
+    // step, so many tries at once are all counted.
+    const add = SqlSchema.findOne({
       Request: Schema.Struct({ what: Schema.String, minutes: Schema.Int }),
       Result: Schema.Struct({ count: Schema.Int }),
-      execute: ({ minutes, what }) =>
-        sql`select count(*)::int as count from tries where what = ${what}
-          and at > now() - ${minutes} * interval '1 minute'`,
+      execute: ({ minutes, what }) => {
+        const over = sql`tries.since < now() - ${minutes} * interval '1 minute'`
+        return sql`insert into tries ${sql.insert({ what, count: 1 })}
+          on conflict (what) do update set
+            count = case when ${over} then 1 else tries.count + 1 end,
+            since = case when ${over} then now() else tries.since end
+          returning count`
+      },
     })
 
     return Limits.of({
-      // The try is written down first, so many at once can't slip past the
-      // count. A refused one is taken back, so it makes nobody wait longer.
-      allow: Effect.fn("Limits.allow")(function*(what, { minutes, tries }) {
-        const scrambled = scramble(what)
-        const { id } = yield* write(scrambled)
-        const counted = yield* count({ what: scrambled, minutes })
-        if (counted.count <= tries) return true
-        yield* sql`delete from tries where id = ${id}`
-        return false
-      }, orErrorPage),
+      allow: (what, { minutes, tries }) =>
+        orDown(add({ what: scramble(what), minutes })).pipe(
+          Effect.map(({ count }) => count <= tries),
+        ),
       forget: (what) =>
-        Effect.asVoid(orErrorPage(
+        Effect.asVoid(orDown(
           sql`delete from tries where what = ${scramble(what)}`,
         )),
-      visitor: Effect.map(Seam.headers, (headers) =>
-        scramble(headers.get("x-real-ip") ?? headers.get("x-forwarded-for") ?? "")),
-      forgetOld: Effect.asVoid(orErrorPage(
-        sql`delete from tries where at < now() - interval '1 day'`,
+      visitor: Effect.map(Seam.headers, (headers) => {
+        const address = headers.get("x-real-ip") ??
+          headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? ""
+        return scramble(networkOf(address))
+      }),
+      // No limit here looks back further than an hour.
+      forgetOld: Effect.asVoid(orDown(
+        sql`delete from tries where since < now() - interval '1 hour'`,
       )),
     })
   }),

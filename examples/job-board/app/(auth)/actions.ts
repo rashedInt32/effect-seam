@@ -2,6 +2,7 @@
 
 import { App } from "@/lib/app"
 import { Auth, TooManyGuests } from "@/lib/auth"
+import { orKeepForm } from "@/lib/database"
 import { Nav } from "effect-seam"
 import { Effect, Redacted } from "effect"
 import { SignIn, SignUp } from "./schema"
@@ -14,7 +15,7 @@ export const signUp = App.action(
     const auth = yield* Auth
     yield* auth.signUp({ ...person, password: Redacted.value(password) })
     return yield* Nav.redirect("/")
-  }),
+  }, orKeepForm),
 )
 
 export const signIn = App.action(
@@ -23,14 +24,16 @@ export const signIn = App.action(
     const auth = yield* Auth
     yield* auth.signIn({ email, password: Redacted.value(password) })
     return yield* Nav.redirect("/")
-  }),
+  }, orKeepForm),
 )
 
 export const signInAsGuest = App.action(
   { errors: [TooManyGuests] },
   Effect.gen(function*() {
     const auth = yield* Auth
-    yield* auth.signInAsGuest
+    yield* auth.signInAsGuest.pipe(
+      Effect.catchTag("DatabaseDown", (error) => Effect.die(error)),
+    )
     return yield* Nav.redirect("/")
   }),
 )

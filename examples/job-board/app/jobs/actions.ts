@@ -2,6 +2,7 @@
 
 import { App, CurrentUser, formUser, SignedIn } from "@/lib/app"
 import { Auth } from "@/lib/auth"
+import { orKeepForm } from "@/lib/database"
 import { Jobs } from "@/lib/jobs"
 import { JobId, JobInput } from "@/lib/jobs/schema"
 import { Nav, Seam } from "effect-seam"
@@ -19,7 +20,7 @@ export const saveJob = App.action(
       Effect.catchTag("JobNotFound", () => Nav.notFound),
     )
     return yield* Nav.redirect(`/jobs/${id}`)
-  }),
+  }, orKeepForm),
 )
 
 // SignedIn runs first, so a signed-out caller never gets here.

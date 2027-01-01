@@ -3,7 +3,7 @@ import { Form, Nav, Seam } from "effect-seam"
 import { Context, Effect, Layer } from "effect"
 import { Auth, AuthLive, type User } from "@/lib/auth"
 import { DatabaseLive } from "@/lib/database"
-import { CANT_SAVE, Jobs, JobsLive, SIGNED_OUT } from "@/lib/jobs"
+import { Jobs, JobsLive, SIGNED_OUT } from "@/lib/jobs"
 import { LimitsLive } from "@/lib/limits"
 
 const Live = Layer.mergeAll(
@@ -54,10 +54,6 @@ export const SignedIn = App.with(
  * and what they typed with them. This leaves a message on the form instead.
  */
 export const formUser = Effect.gen(function*() {
-  const user = yield* viewer().pipe(
-    Effect.catchTag("SignInDown", (error) =>
-      Effect.andThen(Effect.logError(error), Form.invalid({ "": CANT_SAVE }))),
-  )
-  if (user === undefined) return yield* Form.invalid({ "": SIGNED_OUT })
-  return user
+  const user = yield* viewer()
+  return user ?? (yield* Form.invalid({ "": SIGNED_OUT }))
 })
