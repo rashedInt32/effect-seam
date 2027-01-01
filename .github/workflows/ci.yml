@@ -110,3 +110,35 @@ jobs:
       - run: npm ci
       # Online: a fresh runner's npm cache lacks what an offline install needs.
       - run: npm run test:pack -- --online
+
+  starter:
+    name: Starter app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            examples/job-board/package-lock.json
+      # As a person gets it, with the seam that is on npm.
+      - run: npm ci --prefix examples/job-board
+      - run: npm run typecheck --prefix examples/job-board
+      - run: npm test --prefix examples/job-board
+      # Then in Chrome, with the seam in this commit.
+      - run: npm ci
+      - run: npm run test:starter
+        env:
+          STARTER_DATABASE: postgres://postgres@localhost:5432/postgres

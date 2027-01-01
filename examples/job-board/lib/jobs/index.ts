@@ -1,0 +1,190 @@
+// lib/jobs/index.ts: every rule about jobs, and the only code that reads them.
+import { Form } from "effect-seam"
+import { Context, Effect, Layer, Option, Schema } from "effect"
+import { SqlClient, SqlSchema } from "effect/sql"
+import { Demo, GUEST_JOBS } from "@/lib/demo"
+import {
+  Job,
+  JobId,
+  type JobInput,
+  JobKind,
+  JobNotFound,
+  type Search,
+} from "./schema"
+
+/** Who is looking: a user's id, or nobody. */
+type Viewer = string | undefined
+
+export class Jobs extends Context.Service<Jobs, {
+  /** The newest jobs this visitor may see. */
+  readonly search: (
+    search: Search,
+    viewer: Viewer,
+  ) => Effect.Effect<ReadonlyArray<Job>>
+  readonly find: (
+    id: string,
+    viewer: Viewer,
+  ) => Effect.Effect<Job, JobNotFound>
+  /** Posts a job, or changes one of the owner's. Gives its id. */
+  readonly save: (
+    input: JobInput,
+    owner: string,
+  ) => Effect.Effect<
+    string,
+    JobNotFound | Form.Invalid<"" | "title" | "salaryMax">
+  >
+  readonly remove: (
+    id: string,
+    owner: string,
+  ) => Effect.Effect<void, JobNotFound>
+}>()("app/Jobs") {}
+
+const Row = Schema.Struct({
+  title: Schema.String,
+  company: Schema.String,
+  location: Schema.String,
+  kind: JobKind,
+  remote: Schema.Boolean,
+  salary_min: Schema.NullOr(Schema.Int),
+  salary_max: Schema.NullOr(Schema.Int),
+  description: Schema.String,
+  owner: Schema.String,
+})
+const Saved = Schema.Struct({ id: JobId })
+const Looked = Schema.NullOr(Schema.String)
+
+export const JobsLive = Layer.effect(
+  Jobs,
+  Effect.gen(function*() {
+    const sql = yield* SqlClient.SqlClient
+    const demo = yield* Demo
+
+    const columns = sql`id, title, company, location, kind, remote,
+      salary_min as "salaryMin", salary_max as "salaryMax", description, owner`
+
+    // In the demo, what a guest posts is theirs alone.
+    const visible = (viewer: string | null) =>
+      demo ? sql`(owner is null or owner = ${viewer})` : sql`true`
+
+    const search = SqlSchema.findAll({
+      Request: Schema.Struct({
+        q: Schema.String,
+        kind: Schema.NullOr(JobKind),
+        viewer: Looked,
+      }),
+      Result: Job,
+      execute: ({ kind, q, viewer }) =>
+        sql`select ${columns} from jobs
+          where ${visible(viewer)}
+            and ${kind === null ? sql`true` : sql`kind = ${kind}`}
+            and position(lower(${q}) in
+              lower(title || ' ' || company || ' ' || location)) > 0
+          order by created_at desc
+          limit 50`,
+    })
+
+    const find = SqlSchema.findOneOption({
+      Request: Schema.Struct({ id: JobId, viewer: Looked }),
+      Result: Job,
+      execute: ({ id, viewer }) =>
+        sql`select ${columns} from jobs
+          where id = ${id} and ${visible(viewer)}`,
+    })
+
+    const insert = SqlSchema.findOne({
+      Request: Row,
+      Result: Saved,
+      execute: (row) => sql`insert into jobs ${sql.insert(row)} returning id`,
+    })
+
+    // The owner is part of the question, so nobody changes another's job.
+    const update = SqlSchema.findOneOption({
+      Request: Schema.Struct({ id: JobId, row: Row }),
+      Result: Saved,
+      execute: ({ id, row }) =>
+        sql`update jobs set ${sql.update(row, ["owner"])}
+          where id = ${id} and owner = ${row.owner}
+          returning id`,
+    })
+
+    const remove = SqlSchema.findOneOption({
+      Request: Schema.Struct({ id: JobId, owner: Schema.String }),
+      Result: Saved,
+      execute: ({ id, owner }) =>
+        sql`delete from jobs where id = ${id} and owner = ${owner}
+          returning id`,
+    })
+
+    const countOf = SqlSchema.findOne({
+      Request: Schema.String,
+      Result: Schema.Struct({ count: Schema.Int }),
+      execute: (owner) =>
+        sql`select count(*)::int as count from jobs where owner = ${owner}`,
+    })
+
+    const orNotFound = <A>(found: Option.Option<A>) =>
+      Option.match(found, {
+        onNone: () => Effect.fail(new JobNotFound()),
+        onSome: Effect.succeed,
+      })
+
+    // A database that fails is nobody's input: the visitor sees the error page.
+    return Jobs.of({
+      search: ({ kind, q }, viewer) =>
+        Effect.orDie(search({
+          q: q ?? "",
+          kind: kind ?? null,
+          viewer: viewer ?? null,
+        })),
+
+      find: Effect.fn("Jobs.find")(function*(id, viewer) {
+        const found = yield* Effect.orDie(find({ id, viewer: viewer ?? null }))
+        return yield* orNotFound(found)
+      }),
+
+      save: Effect.fn("Jobs.save")(function*({ id, ...input }, owner) {
+        const { salaryMax = null, salaryMin = null } = input
+        if (salaryMin !== null && salaryMax !== null && salaryMax < salaryMin) {
+          return yield* Form.invalid({ salaryMax: "Must not be less than the minimum" })
+        }
+        if (demo && id === undefined) {
+          const { count } = yield* Effect.orDie(countOf(owner))
+          if (count >= GUEST_JOBS) {
+            return yield* Form.invalid({
+              "": `A guest can have ${GUEST_JOBS} jobs. Delete one first.`,
+            })
+          }
+        }
+        const row = {
+          title: input.title,
+          company: input.company,
+          location: input.location,
+          kind: input.kind,
+          remote: input.remote,
+          salary_min: salaryMin,
+          salary_max: salaryMax,
+          description: input.description,
+          owner,
+        }
+        const saved = yield* (id === undefined
+          ? Effect.asSome(insert(row))
+          : update({ id, row })).pipe(
+            // The database refuses a second job with this title and company.
+            Effect.catchTag("SqlError", (error) =>
+              error.reason._tag === "UniqueViolation"
+                ? Form.invalid({ title: "You already posted this job" })
+                : Effect.die(error)),
+            Effect.catchTag(
+              ["SchemaError", "NoSuchElementError"],
+              (error) => Effect.die(error),
+            ),
+          )
+        return (yield* orNotFound(saved)).id
+      }),
+
+      remove: Effect.fn("Jobs.remove")(function*(id, owner) {
+        yield* orNotFound(yield* Effect.orDie(remove({ id, owner })))
+      }),
+    })
+  }),
+)

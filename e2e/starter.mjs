@@ -1,0 +1,492 @@
+// The starter app, examples/job-board, as a person gets it: copied out of the
+// repo, installed, and driven in Chrome against a real Postgres.
+//
+//   STARTER_DATABASE=postgres://postgres@localhost:5432/postgres node e2e/starter.mjs
+//     Makes two databases there, and drops them at the end. The app runs twice:
+//     as it comes, and with DEMO=1. It uses the seam in this repo.
+//   node e2e/starter.mjs --live https://the-demo.example
+//     Only what a guest can do, against the live demo.
+import { execFileSync, spawn } from "node:child_process"
+import { randomBytes } from "node:crypto"
+import { cpSync, createWriteStream, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { createRequire } from "node:module"
+import { tmpdir } from "node:os"
+import { dirname, join, relative } from "node:path"
+import { chromium } from "playwright-core"
+
+const repo = new URL("..", import.meta.url).pathname
+const results = []
+const check = (name, pass, detail = "") => {
+  results.push(pass)
+  console.log(`${pass ? "PASS" : "FAIL"} starter: ${name}${pass || detail === "" ? "" : `  (${detail})`}`)
+}
+const UNKNOWN = "00000000-0000-4000-8000-000000000000"
+
+// ---- in the browser ----
+
+const openBrowser = () =>
+  chromium.launch(process.env.SEAM_E2E_CHROME === undefined ? { channel: "chrome" } : { executablePath: process.env.SEAM_E2E_CHROME })
+
+const person = async (browser, base) => {
+  const context = await browser.newContext({ baseURL: base })
+  const page = await context.newPage()
+  page.setDefaultTimeout(20_000)
+  const problems = []
+  page.on("console", (message) => {
+    // A page that isn't there is a 404, which Chrome reports as an error too.
+    if (message.type() === "error" && !/status of 404|\[DOM\]/.test(message.text())) problems.push(message.text().slice(0, 300))
+  })
+  page.on("pageerror", (error) => problems.push(String(error).slice(0, 300)))
+  return { context, page, problems }
+}
+/** Waits until the page's own form is React's. The one in the header comes and goes. */
+const started = (page) =>
+  page.waitForFunction(() => Object.keys(document.querySelector("main form") ?? {}).some((key) => key.startsWith("__reactProps")))
+const visit = async (page, path) => {
+  await page.goto(path)
+  await started(page)
+}
+const errorAt = (page, id) => page.locator("[data-slot=field]", { has: page.locator(`#${id}`) }).locator("[role=alert]").innerText()
+const submit = (page) => page.click("main button[type=submit]")
+const titles = async (page) => (await page.locator("main li a > span:first-child").allInnerTexts()).map((text) => text.split("\n")[0].trim())
+const session = async (context) => (await context.cookies()).find((cookie) => cookie.name.endsWith("session_token"))
+
+const JOB = { title: "Kite maker", company: "Upwind", location: "Tarifa", salaryMin: "900", salaryMax: "1200", description: "Make kites.\nFly them." }
+const fill = async (page, job) => {
+  for (const [id, value] of Object.entries(job)) await page.fill(`#${id}`, value)
+}
+const choose = async (page, name) => {
+  await page.click("#kind")
+  await page.getByRole("option", { name }).click()
+}
+const post = async (page, job) => {
+  await visit(page, "/jobs/new")
+  await fill(page, { ...JOB, ...job })
+  await submit(page)
+  await page.waitForURL(/\/jobs\/[0-9a-f-]{36}$/)
+  await page.waitForSelector("main dl")
+  return page.url().split("/").at(-1)
+}
+
+const anyone = async (browser, base) => {
+  const { context, page } = await person(browser, base)
+  await page.goto("/")
+  await page.waitForSelector("main li")
+  const all = await titles(page)
+  check("the home page shows the sample jobs", ["Lighthouse keeper", "Support engineer"].every((title) => all.includes(title)), all.join(", "))
+  await page.fill("input[name=q]", "ghent")
+  await page.press("input[name=q]", "Enter")
+  await page.waitForURL(/q=ghent/)
+  await page.waitForFunction(() => document.querySelectorAll("main li").length === 1)
+  check("a search finds a job by its place", (await titles(page))[0] === "Night baker")
+  await page.click("nav[aria-label='Kind of job'] >> text=Contract")
+  await page.waitForSelector("text=No jobs match that.")
+  check("the kind narrows the search, and nothing found says so", page.url().includes("q=ghent") && page.url().includes("kind=contract"), page.url())
+  for (const path of [`/jobs/${UNKNOWN}`, "/jobs/not-an-id", "/nowhere"]) {
+    await page.goto(path)
+    await page.waitForSelector("text=Nothing here")
+  }
+  check("an unknown job, a broken id and an unknown page say so", true)
+  await page.goto("/jobs/new")
+  await page.waitForURL("**/sign-in")
+  check("a signed-out visitor who wants to post goes to the sign-in page", true)
+
+  const list = await context.request.get("/api/jobs?q=ghent")
+  const jobs = await list.json()
+  check("/api/jobs answers the same search, and no owner", list.status() === 200 && jobs.length === 1 && jobs[0].title === "Night baker" && !("owner" in jobs[0]), JSON.stringify(jobs))
+  check("/api/jobs may be cached for a minute", list.headers()["cache-control"]?.includes("s-maxage=60") === true, list.headers()["cache-control"])
+  const wrong = await context.request.get("/api/jobs?kind=hobby")
+  const body = await wrong.json()
+  check("/api/jobs says what is wrong, in the app's own shape", wrong.status() === 400 && body.error === "invalidInput" && body.issues.length === 1, JSON.stringify(body))
+  const headers = (await context.request.get("/")).headers()
+  check("no other site can put it in a frame", headers["content-security-policy"]?.includes("frame-ancestors 'none'") === true)
+  await context.close()
+}
+
+const members = async (browser, base, sql) => {
+  const ada = await person(browser, base)
+  const email = `ada-${Date.now()}@example.com`
+  const { page } = ada
+  await visit(page, "/sign-up")
+  await fill(page, { name: "Ada", email, password: "short" })
+  await submit(page)
+  await page.waitForSelector("main [role=alert]")
+  check("a short password says so, and nothing typed is lost",
+    (await errorAt(page, "password")) === "Must be at least 8 characters" && (await page.inputValue("#email")) === email && (await page.inputValue("#password")) === "short")
+  await page.fill("#password", "correct horse")
+  await submit(page)
+  await page.waitForSelector("header >> text=Ada")
+  const cookie = await session(ada.context)
+  check("signing up signs you in, with a cookie no script can read", cookie?.httpOnly === true && cookie.secure === true && cookie.sameSite === "Lax", JSON.stringify({ ...cookie, value: "" }))
+
+  const eve = await person(browser, base)
+  await visit(eve.page, "/sign-up")
+  await fill(eve.page, { name: "Eve", email: email.toUpperCase(), password: "correct horse" })
+  await submit(eve.page)
+  await eve.page.waitForSelector("main [role=alert]")
+  check("a taken email is said at its field", (await errorAt(eve.page, "email")) === "Already taken")
+  await eve.page.fill("#email", `eve-${Date.now()}@example.com`)
+  await submit(eve.page)
+  await eve.page.waitForSelector("header >> text=Eve")
+
+  await visit(page, "/jobs/new")
+  await fill(page, { ...JOB, company: "", salaryMax: "100" })
+  await choose(page, "Contract")
+  await page.getByRole("checkbox").click()
+  const kept = async () => [await page.inputValue("#title"), await page.innerText("#kind"), await page.getByRole("checkbox").getAttribute("aria-checked"), await page.inputValue("#description")]
+  const before = await kept()
+  await submit(page)
+  await page.waitForSelector("main [role=alert]")
+  check("a job with a mistake keeps every field, in shadcn's own components", (await errorAt(page, "company")) === "Required" && String(await kept()) === String(before), String(await kept()))
+  await page.fill("#company", JOB.company)
+  await submit(page)
+  await page.waitForFunction(() => document.body.innerText.includes("Must not be less than the minimum"))
+  check("a rule of the app's own is said at its field too", (await errorAt(page, "salaryMax")) === "Must not be less than the minimum")
+  await page.fill("#salaryMax", JOB.salaryMax)
+  await submit(page)
+  await page.waitForURL(/\/jobs\/[0-9a-f-]{36}$/)
+  await page.waitForSelector("main dl")
+  const id = page.url().split("/").at(-1)
+  // A form sends its line breaks as two characters.
+  const text = (await page.innerText("main")).replaceAll("\r", "")
+  check("the job shows as it was typed", ["Kite maker", "Upwind · Tarifa · Remote", "Contract", "900 to 1,200", "Make kites.\nFly them."].every((part) => text.includes(part)), text)
+  check("its title is the page's", (await page.title()) === "Kite maker at Upwind · Job board", await page.title())
+  await visit(page, "/jobs/new")
+  await fill(page, { ...JOB, title: "kite MAKER" })
+  await submit(page)
+  await page.waitForSelector("main [role=alert]")
+  check("the same job twice is refused", (await errorAt(page, "title")) === "You already posted this job")
+
+  await page.goto(`/jobs/${id}`)
+  await page.click("main >> text=Edit")
+  await page.waitForURL("**/edit")
+  await started(page)
+  check("the edit form holds the job", (await page.inputValue("#title")) === "Kite maker" && (await page.innerText("#kind")).includes("Contract") && (await page.getByRole("checkbox").getAttribute("aria-checked")) === "true")
+  await page.fill("#title", "Kite designer")
+  await submit(page)
+  await page.waitForURL(`**/jobs/${id}`)
+  await page.waitForSelector("h1 >> text=Kite designer")
+  check("an edit is saved", true)
+
+  // Eve tries Ada's job: on the page, then by sending its id herself.
+  await eve.page.goto(`/jobs/${id}`)
+  await eve.page.waitForSelector("main dl")
+  const buttons = await eve.page.locator("main button, main a").count()
+  await eve.page.goto(`/jobs/${id}/edit`)
+  await eve.page.waitForSelector("text=Nothing here")
+  check("somebody else sees the job, and no way to change it", buttons === 0, `${buttons} buttons`)
+  await visit(eve.page, "/jobs/new")
+  await fill(eve.page, { ...JOB, title: "Taken over" })
+  await eve.page.evaluate(([id]) => {
+    document.querySelector("main form").append(Object.assign(document.createElement("input"), { type: "hidden", name: "id", value: id }))
+  }, [id])
+  await submit(eve.page)
+  await eve.page.waitForSelector("text=Nothing here")
+  const mine = await post(eve.page, { title: "Eve's own" })
+  await eve.page.evaluate(([id]) => {
+    document.querySelector("main form input[name=id]").value = id
+  }, [id])
+  await eve.page.click("main >> text=Delete")
+  await eve.page.waitForSelector("text=Nothing here")
+  const [row] = await sql`select title from jobs where id = ${id}`
+  check("sending another person's job id changes and deletes nothing", row?.title === "Kite designer", JSON.stringify(row))
+  await eve.page.goto(`/jobs/${mine}`)
+  await eve.page.click("main >> text=Delete")
+  await eve.page.waitForURL("**/")
+  await eve.page.waitForSelector("main li")
+  check("your own job can be deleted", !(await titles(eve.page)).includes("Eve's own"))
+
+  const rows = await sql`select "ipAddress", "userAgent" from session`
+  check("no session keeps an address or a browser", rows.length > 0 && rows.every((one) => !one.ipAddress && !one.userAgent), JSON.stringify(rows[0]))
+
+  await page.click("header >> text=Sign out")
+  await page.waitForSelector("header >> text=Sign in")
+  check("signing out removes the cookie", (await session(ada.context)) === undefined)
+  await visit(page, "/sign-in")
+  const said = []
+  for (let i = 0; i < 11; i++) {
+    await fill(page, { email, password: i === 10 ? "correct horse" : `guess ${i}` })
+    await submit(page)
+    await page.waitForResponse((response) => response.request().method() === "POST")
+    await page.waitForFunction(() => document.querySelector("main button[type=submit]")?.disabled === false)
+    said.push(await page.locator("main [role=alert]").last().innerText())
+  }
+  check("a wrong password says no more than that", said.slice(0, 10).every((words) => words === "Wrong email or password"), said.join(" | "))
+  check("after ten tries even the right one has to wait", said[10] === "Too many tries. Wait 15 minutes.", said[10])
+  await sql`update sign_in_tries set at = at - interval '16 minutes'`
+  await submit(page)
+  await page.waitForSelector("header >> text=Ada")
+  check("and then it works", true)
+  const problems = [...ada.problems, ...eve.problems]
+  check("the browser logs no problem", problems.length === 0, problems.slice(0, 2).join(" | "))
+  await Promise.all([ada.context.close(), eve.context.close()])
+}
+
+const guestIn = async (browser, base) => {
+  const guest = await person(browser, base)
+  await visit(guest.page, "/sign-in")
+  await guest.page.click("text=Try it as a guest")
+  await guest.page.waitForSelector("header >> text=Guest")
+  return guest
+}
+
+/** What holds in the demo, checked as a guest can. */
+const guests = async (browser, base) => {
+  const { context, page } = await person(browser, base)
+  await page.goto("/sign-up")
+  await page.waitForURL("**/sign-in")
+  check("demo: nobody is asked for an email", (await page.locator("main input:not([type=hidden])").count()) === 0)
+  check("demo: search engines stay out", (await (await context.request.get("/")).text()).includes("noindex"))
+  await context.close()
+  const [one, two] = await Promise.all([guestIn(browser, base), guestIn(browser, base)])
+  const id = await post(one.page, { title: "A guest's job" })
+  await one.page.goto("/")
+  await one.page.waitForSelector("main li")
+  const own = await titles(one.page)
+  await two.page.goto("/")
+  await two.page.waitForSelector("main li")
+  const other = await titles(two.page)
+  await two.page.goto(`/jobs/${id}`)
+  await two.page.waitForSelector("text=Nothing here")
+  const api = await (await one.context.request.get("/api/jobs")).json()
+  check("demo: a guest sees their job, and no other guest does, on the pages or in /api/jobs",
+    own.includes("A guest's job") && !other.includes("A guest's job") && api.every((job) => job.id !== id), JSON.stringify([own, other]))
+  for (let i = 2; i <= 20; i++) await post(one.page, { title: `Job ${i}` })
+  await visit(one.page, "/jobs/new")
+  await fill(one.page, { ...JOB, title: "Job 21" })
+  await submit(one.page)
+  await one.page.waitForSelector("main [role=alert]")
+  const refused = await one.page.locator("main [role=alert]").last().innerText()
+  check("demo: the 21st job is refused", refused === "A guest can have 20 jobs. Delete one first.", refused)
+  const problems = [...one.problems, ...two.problems]
+  check("demo: the browser logs no problem", problems.length === 0, problems.slice(0, 2).join(" | "))
+  return { one, two }
+}
+
+// ---- the live demo ----
+
+const live = async (base) => {
+  const browser = await openBrowser()
+  try {
+    const time = async () => {
+      const at = performance.now()
+      await (await fetch(base)).text()
+      return Math.round(performance.now() - at)
+    }
+    const first = await time()
+    const later = []
+    for (let i = 0; i < 10; i++) later.push(await time())
+    console.log(`INFO starter: the home page took ${first} ms the first time, then ${later.sort((a, b) => a - b)[5]} ms`)
+    await anyone(browser, base)
+    for (const { context, page } of Object.values(await guests(browser, base))) {
+      await page.goto("/")
+      await page.click("header >> text=Sign out")
+      await page.waitForSelector("header >> text=Sign in")
+      await context.close()
+    }
+  } catch (error) {
+    check("it ran to its end", false, String(error).slice(0, 600))
+  } finally {
+    await browser.close()
+  }
+}
+
+// ---- on this machine ----
+
+const quiet = { NEXT_TELEMETRY_DISABLED: "1", NO_COLOR: "1" }
+const sh = (command, args, cwd, settings = {}) =>
+  execFileSync(command, args, { cwd, env: { ...process.env, ...quiet, ...settings }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+const shAsync = (command, args, cwd, settings = {}) =>
+  new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd, env: { ...process.env, ...quiet, ...settings }, stdio: ["ignore", "pipe", "pipe"] })
+    let out = ""
+    child.stdout.on("data", (data) => (out += data))
+    child.stderr.on("data", (data) => (out += data))
+    child.on("exit", (code) => (code === 0 ? resolve(out) : reject(new Error(out.slice(-4000)))))
+  })
+
+const local = async (admin) => {
+  const work = mkdtempSync(join(tmpdir(), "seam-starter-"))
+  const app = join(work, "app")
+  const demo = join(work, "demo")
+  const servers = []
+  const pools = []
+  const names = ["app", "demo"].map((name) => `seam_starter_${name}_${randomBytes(4).toString("hex")}`)
+  let root
+  try {
+    // 1. Install, with this repo's seam in place of the published one. Only the
+    // files git would commit are copied, so nobody's own settings come along.
+    const example = join(repo, "examples/job-board")
+    for (const file of sh("git", ["ls-files", "--cached", "--others", "--exclude-standard"], example).split("\n").filter(Boolean)) {
+      mkdirSync(dirname(join(app, file)), { recursive: true })
+      cpSync(join(example, file), join(app, file))
+    }
+    sh("npm", ["run", "build"], repo)
+    const packed = sh("npm", ["pack", "--json", "--pack-destination", work], repo)
+    const [{ filename }] = JSON.parse(packed.slice(packed.indexOf("[")))
+    await shAsync("npm", ["install", "--no-audit", "--no-fund", join(work, filename)], app)
+    check("it installs", true)
+
+    // 2. Two empty databases.
+    const { Pool } = createRequire(join(app, "package.json"))("pg")
+    const open = (connectionString) => {
+      const pool = new Pool({ connectionString, max: 2 })
+      pool.on("error", () => {})
+      pools.push(pool)
+      const sql = async (parts, ...values) => (await pool.query(parts.reduce((text, part, i) => `${text}$${i}${part}`), values)).rows
+      return Object.assign(sql, { run: (text) => pool.query(text) })
+    }
+    root = open(admin)
+    const urls = names.map((name) => Object.assign(new URL(admin), { pathname: `/${name}` }).href)
+    for (const name of names) await root.run(`create database ${name}`)
+    const [sql, demoSql] = urls.map(open)
+    const secret = randomBytes(32).toString("base64url")
+    const settings = urls.map((DATABASE_URL, i) => ({ DATABASE_URL, BETTER_AUTH_SECRET: secret, ...(i === 1 ? { DEMO: "1" } : {}) }))
+    const first = sh("npm", ["run", "migrate"], app, settings[0])
+    const again = sh("npm", ["run", "migrate"], app, settings[0])
+    sh("npm", ["run", "migrate"], app, settings[1])
+    check("the tables are made once", first.includes("Ran sign_in, jobs, samples.") && again.includes("up to date"), first + again)
+    const wants = sh(process.execPath, ["--input-type=module", "-e", `
+      import { betterAuth } from "better-auth"
+      import { getMigrations } from "better-auth/db/migration"
+      import { anonymous } from "better-auth/plugins"
+      import { Pool } from "pg"
+      const database = new Pool({ connectionString: process.env.DATABASE_URL })
+      const auth = betterAuth({ database, secret: process.env.BETTER_AUTH_SECRET, baseURL: "http://localhost", emailAndPassword: { enabled: true }, plugins: [anonymous()] })
+      const { toBeAdded, toBeCreated } = await getMigrations(auth.options)
+      console.log(JSON.stringify([toBeAdded, toBeCreated].map((list) => list.map((table) => table.table))))
+      await database.end()`], app, settings[0])
+    check("the sign-in tables are what Better Auth wants", wants.trim().endsWith("[[],[]]"), wants.slice(-300))
+
+    // 3. What a person runs, then both builds.
+    await shAsync("npm", ["run", "typecheck"], app)
+    check("it typechecks", true)
+    const tests = await shAsync("npm", ["test"], app)
+    check("its own tests pass", /Tests\s+\d+ passed/.test(tests), tests.slice(-300))
+    cpSync(app, demo, { recursive: true, filter: (path) => relative(app, path) !== ".next", verbatimSymlinks: true })
+    await Promise.all([app, demo].map((dir, i) => shAsync("npm", ["run", "build"], dir, settings[i])))
+    check("it builds", true)
+
+    // 4. Serve both.
+    const start = async (dir, settings, mode = "start") => {
+      const port = 4300 + Math.floor(Math.random() * 600)
+      const log = join(dir, `${mode}.log`)
+      const child = spawn(join(dir, "node_modules/.bin/next"), [mode, "-p", String(port)], {
+        cwd: dir, env: { ...process.env, ...quiet, ...settings }, stdio: ["ignore", "pipe", "pipe"], detached: true,
+      })
+      const sink = createWriteStream(log)
+      child.stdout.pipe(sink)
+      child.stderr.pipe(sink)
+      servers.push(child)
+      const base = `http://localhost:${port}`
+      for (let i = 0; i < 120; i++) {
+        // A route first, on purpose: then the app's services run on the routes' copy of Effect, and the pages have another.
+        if (await fetch(`${base}/api/jobs`).then((r) => r.ok, () => false)) break
+        await new Promise((resolve) => setTimeout(resolve, 250))
+      }
+      return { base, log: () => readFileSync(log, "utf8") }
+    }
+    const [plain, guest] = await Promise.all([start(app, settings[0]), start(demo, settings[1])])
+
+    // 5. Drive both.
+    const browser = await openBrowser()
+    const part = (name, run) => run.catch((error) => check(`${name} ran to its end`, false, String(error).split("\n").slice(0, 4).join(" ")))
+    const demoOnServer = async () => {
+      const { one } = await guests(browser, guest.base)
+      const people = await demoSql`select email from "user"`
+      check("demo: no email is kept", people.length === 2 && people.every(({ email }) => email.endsWith(".invalid")), JSON.stringify(people))
+
+      // The sign-up action is still in the build. It has to refuse by itself.
+      const manifest = JSON.parse(readFileSync(join(demo, ".next/server/server-reference-manifest.json"), "utf8"))
+      const [action] = Object.entries(manifest.node).find(([, entry]) => entry.exportedName === "signUp")
+      const form = new FormData()
+      for (const [name, value] of [[`$ACTION_ID_${action}`, ""], ["name", "Mallory"], ["email", "mallory@example.com"], ["password", "correct horse"]]) form.append(name, value)
+      const sent = await fetch(`${guest.base}/sign-in`, { method: "POST", body: form, redirect: "manual" })
+      check("demo: sign-up by email is refused on the server too",
+        sent.status === 200 && (await demoSql`select 1 from "user" where email = 'mallory@example.com'`).length === 0, String(sent.status))
+
+      const [{ id }] = await demoSql`select owner as id from jobs where title = 'Job 2'`
+      await demoSql`update "user" set "createdAt" = now() - interval '25 hours' where id = ${id}`
+      const late = await guestIn(browser, guest.base)
+      let left = []
+      for (let i = 0; i < 20; i++) {
+        left = await demoSql`select 1 from jobs where owner = ${id}`
+        if (left.length === 0) break
+        await new Promise((resolve) => setTimeout(resolve, 200))
+      }
+      const samples = await demoSql`select 1 from jobs where owner is null`
+      check("demo: a guest's jobs go after a day, and the samples stay", left.length === 0 && samples.length === 6, `${left.length} left, ${samples.length} samples`)
+      await Promise.all([one, late].map(({ context }) => context.close()))
+    }
+    try {
+      await Promise.all([
+        part("a visitor", anyone(browser, plain.base)),
+        part("a member", members(browser, plain.base, sql)),
+        part("the demo", demoOnServer()),
+      ])
+      const logged = `${plain.log()}${guest.log()}`.split("\n").filter((line) => /error/i.test(line))
+      check("the servers log no errors", logged.length === 0, logged.slice(0, 3).join(" | "))
+
+      // 6. The database goes away, and comes back.
+      const { page } = await person(browser, plain.base)
+      await root.run(`alter database ${names[0]} allow_connections false`)
+      await root`select pg_terminate_backend(pid) from pg_stat_activity where datname = ${names[0]}`
+      await page.goto("/")
+      await page.waitForSelector("text=Something went wrong")
+      const seen = await page.innerText("body")
+      const api = await fetch(`${plain.base}/api/jobs?q=new`)
+      const said = await api.text()
+      check("without its database, a page says sorry and the API answers JSON, with no detail",
+        api.status === 500 && said === `{"error":"Something went wrong"}` && !/sql|connect|postgres/i.test(seen), `${api.status} ${said} ${seen}`)
+      await root.run(`alter database ${names[0]} allow_connections true`)
+      await page.getByRole("button", { name: "Try again" }).click()
+      await page.waitForSelector("main li")
+      check("and when it is back, Try again works", true)
+
+      // 7. What a person sees while they build on it: every page, by address and by click.
+      const dev = await start(app, settings[0], "dev")
+      const maker = await person(browser, dev.base)
+      const walk = async () => {
+        await visit(maker.page, "/sign-up")
+        await fill(maker.page, { name: "Mo", email: `mo-${Date.now()}@example.com`, password: "correct horse" })
+        await submit(maker.page)
+        await maker.page.waitForSelector("header >> text=Mo")
+        const id = await post(maker.page, { title: "Dev job" })
+        for (const path of ["/", `/jobs/${id}`, `/jobs/${id}/edit`, "/jobs/new", "/sign-in"]) {
+          await maker.page.goto(path)
+          await maker.page.waitForSelector("main h1, main li")
+        }
+        for (const [click, shows] of [["Job board", "main li"], ["Dev job", "main dl"], ["Edit", "main #title"], ["Post a job", "h1 >> text=Post a job"], ["Job board", "main li"], ["Night baker", "h1 >> text=Night baker"]]) {
+          await maker.page.getByRole(click === "Edit" ? "button" : "link", { name: click }).or(maker.page.getByRole("button", { name: click })).first().click()
+          await maker.page.waitForSelector(shows)
+          // Next.js checks a page a moment after it shows.
+          await maker.page.waitForTimeout(700)
+        }
+      }
+      await part("a walk in next dev", walk())
+      const shown = [...maker.problems, ...dev.log().split("\n").filter((line) => /error/i.test(line) && !/ƒ \w+\(/.test(line))]
+      check("next dev shows no error on any page", shown.length === 0, shown.slice(0, 2).join(" | "))
+    } finally {
+      await browser.close()
+    }
+  } catch (error) {
+    check("it ran to its end", false, String(error?.stderr || error?.stdout || error).slice(-1500))
+  } finally {
+    for (const child of servers) {
+      try {
+        process.kill(-child.pid, "SIGTERM")
+      } catch {}
+    }
+    if (root !== undefined) for (const name of names) await root.run(`drop database if exists ${name} with (force)`).catch((error) => console.error(String(error)))
+    await Promise.all(pools.map((pool) => pool.end()))
+    if (process.argv.includes("--keep")) console.log(`INFO starter: kept ${work}`)
+    else rmSync(work, { recursive: true, force: true })
+  }
+}
+
+const liveAt = process.argv.indexOf("--live")
+if (liveAt !== -1) await live(process.argv[liveAt + 1])
+else if (process.env.STARTER_DATABASE === undefined) throw new Error("Set STARTER_DATABASE to a Postgres this may make databases in")
+else await local(process.env.STARTER_DATABASE)
+console.log(`\n${results.filter(Boolean).length}/${results.length} checks passed`)
+process.exit(results.length > 0 && results.every(Boolean) ? 0 : 1)
