@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/button"
+import { buttonVariants } from "@/components/ui/button"
 import Link from "next/link"
 
 export default function NotFound() {
@@ -6,9 +6,9 @@ export default function NotFound() {
     <div className="flex flex-col items-start gap-4">
       <h1 className="text-xl font-medium">Nothing here</h1>
       <p className="text-muted-foreground">
-        This job is gone, or it was never posted.
+        What you are looking for is gone, or it was never here.
       </p>
-      <Button nativeButton={false} render={<Link href="/" />}>See all jobs</Button>
+      <Link href="/" className={buttonVariants()}>See all jobs</Link>
     </div>
   )
 }

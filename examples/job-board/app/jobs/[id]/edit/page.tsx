@@ -17,7 +17,9 @@ export default SignedIn.page(
     return (
       <div className="flex flex-col gap-6">
         <h1 className="text-xl font-medium">Edit a job</h1>
-        <JobForm job={job} />
+        {/* Next.js keeps this page when you leave it, and a field that is kept
+            ignores a new text. Another job, or a changed one, starts over. */}
+        <JobForm key={JSON.stringify(job)} job={job} />
       </div>
     )
   }),

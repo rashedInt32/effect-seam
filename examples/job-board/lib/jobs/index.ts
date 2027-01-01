@@ -1,7 +1,8 @@
 // lib/jobs/index.ts: every rule about jobs, and the only code that reads them.
 import { Form } from "effect-seam"
-import { Context, Effect, Layer, Option, Schema } from "effect"
-import { SqlClient, SqlSchema } from "effect/sql"
+import { type Cause, Context, Effect, Layer, Option, Schema } from "effect"
+import { SqlClient, type SqlError, SqlSchema } from "effect/sql"
+import { inTime, orErrorPage } from "@/lib/database"
 import { Demo, GUEST_JOBS } from "@/lib/demo"
 import {
   Job,
@@ -38,6 +39,10 @@ export class Jobs extends Context.Service<Jobs, {
     owner: string,
   ) => Effect.Effect<void, JobNotFound>
 }>()("app/Jobs") {}
+
+// Said on the form, which keeps everything typed.
+export const CANT_SAVE = "We can't save right now. Your text is still here. Try again in a moment."
+export const SIGNED_OUT = "You are signed out. Sign in in another tab, then try again here."
 
 const Row = Schema.Struct({
   title: Schema.String,
@@ -115,6 +120,15 @@ export const JobsLive = Layer.effect(
           returning id`,
     })
 
+    // Holds the owner's row until the transaction ends, so many posts at once
+    // are counted one after the other.
+    const holdOwner = SqlSchema.findOneOption({
+      Request: Schema.String,
+      Result: Schema.Struct({ id: Schema.String }),
+      execute: (owner) =>
+        sql`select id from "user" where id = ${owner} for update`,
+    })
+
     const countOf = SqlSchema.findOne({
       Request: Schema.String,
       Result: Schema.Struct({ count: Schema.Int }),
@@ -128,32 +142,50 @@ export const JobsLive = Layer.effect(
         onSome: Effect.succeed,
       })
 
-    // A database that fails is nobody's input: the visitor sees the error page.
+    const post = Effect.fn("Jobs.post")(function*(row: typeof Row.Type) {
+      // A guest is forgotten after a day, also one who still has the page open.
+      if (Option.isNone(yield* holdOwner(row.owner))) {
+        return yield* Form.invalid({ "": SIGNED_OUT })
+      }
+      if (demo && (yield* countOf(row.owner)).count >= GUEST_JOBS) {
+        return yield* Form.invalid({
+          "": `A guest can have ${GUEST_JOBS} jobs. Delete one first.`,
+        })
+      }
+      return yield* insert(row)
+    }, sql.withTransaction)
+
+    const sayWhy = Effect.fnUntraced(function*(
+      error: SqlError.SqlError | Cause.TimeoutError,
+    ) {
+      // The database refuses a second job with this title and company.
+      if (error._tag === "SqlError" && error.reason._tag === "UniqueViolation") {
+        return yield* Form.invalid({ title: "You already posted this job" })
+      }
+      // Our fault, so it is logged. The form stays, with the text in it.
+      yield* Effect.logError("a job could not be saved", error)
+      return yield* Form.invalid({ "": CANT_SAVE })
+    })
+
     return Jobs.of({
       search: ({ kind, q }, viewer) =>
-        Effect.orDie(search({
+        orErrorPage(search({
           q: q ?? "",
           kind: kind ?? null,
           viewer: viewer ?? null,
         })),
 
       find: Effect.fn("Jobs.find")(function*(id, viewer) {
-        const found = yield* Effect.orDie(find({ id, viewer: viewer ?? null }))
+        const found = yield* orErrorPage(find({ id, viewer: viewer ?? null }))
         return yield* orNotFound(found)
       }),
 
       save: Effect.fn("Jobs.save")(function*({ id, ...input }, owner) {
         const { salaryMax = null, salaryMin = null } = input
         if (salaryMin !== null && salaryMax !== null && salaryMax < salaryMin) {
-          return yield* Form.invalid({ salaryMax: "Must not be less than the minimum" })
-        }
-        if (demo && id === undefined) {
-          const { count } = yield* Effect.orDie(countOf(owner))
-          if (count >= GUEST_JOBS) {
-            return yield* Form.invalid({
-              "": `A guest can have ${GUEST_JOBS} jobs. Delete one first.`,
-            })
-          }
+          return yield* Form.invalid({
+            salaryMax: "Must not be less than the minimum",
+          })
         }
         const row = {
           title: input.title,
@@ -166,24 +198,21 @@ export const JobsLive = Layer.effect(
           description: input.description,
           owner,
         }
-        const saved = yield* (id === undefined
-          ? Effect.asSome(insert(row))
-          : update({ id, row })).pipe(
-            // The database refuses a second job with this title and company.
-            Effect.catchTag("SqlError", (error) =>
-              error.reason._tag === "UniqueViolation"
-                ? Form.invalid({ title: "You already posted this job" })
-                : Effect.die(error)),
-            Effect.catchTag(
-              ["SchemaError", "NoSuchElementError"],
-              (error) => Effect.die(error),
-            ),
-          )
+        const saving = id === undefined
+          ? Effect.asSome(post(row))
+          : update({ id, row })
+        const saved = yield* inTime(saving).pipe(
+          Effect.catchTag(["SqlError", "TimeoutError"], sayWhy),
+          Effect.catchTag(
+            ["SchemaError", "NoSuchElementError"],
+            (error) => Effect.die(error),
+          ),
+        )
         return (yield* orNotFound(saved)).id
       }),
 
       remove: Effect.fn("Jobs.remove")(function*(id, owner) {
-        yield* orNotFound(yield* Effect.orDie(remove({ id, owner })))
+        yield* orNotFound(yield* orErrorPage(remove({ id, owner })))
       }),
     })
   }),

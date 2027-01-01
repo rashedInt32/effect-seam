@@ -12,6 +12,10 @@ The action runs when it is valid. `Form.invalid` is for what a schema can't know
 
 <<< @/snippets/forms/actions.ts
 
+::: tip Open a redacted value in the action
+To hand a password to a service, pass `Redacted.value(input.password)`. In production Next.js can load Effect twice, once for pages and once for routes. Only the copy that hid a value can open it, and a service may run on the other one.
+:::
+
 The form calls `useActionForm` with the action:
 
 <<< @/snippets/forms/SignUpForm.tsx
@@ -95,6 +99,14 @@ Leave the key out of a form that edits something. It then keeps its text:
 ```
 
 If the action ends with `Nav.redirect`, neither matters.
+
+::: warning With Cache Components, give an edit form a key of its own
+Next.js then keeps a page you leave. When you come back, a field that was kept ignores the new text, and the next save would bring the old text back. React's own forms do the same. Make the component start over when its data changed:
+
+```tsx
+<EditPost key={post.updatedAt} post={post} />
+```
+:::
 
 ## Without JavaScript
 

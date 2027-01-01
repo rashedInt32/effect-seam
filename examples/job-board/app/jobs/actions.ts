@@ -1,17 +1,20 @@
 "use server"
 
-import { CurrentUser, SignedIn } from "@/lib/app"
+import { App, CurrentUser, formUser, SignedIn } from "@/lib/app"
+import { Auth } from "@/lib/auth"
 import { Jobs } from "@/lib/jobs"
 import { JobId, JobInput } from "@/lib/jobs/schema"
-import { Nav } from "effect-seam"
+import { Nav, Seam } from "effect-seam"
 import { Effect, Schema } from "effect"
 
-// SignedIn runs first, so a signed-out caller never gets here.
-export const saveJob = SignedIn.action(
+// A long form, so a session that ended must not cost anyone their text.
+export const saveJob = App.action(
   { input: JobInput },
   Effect.fn("saveJob")(function*(input) {
+    const user = yield* formUser
     const jobs = yield* Jobs
-    const user = yield* CurrentUser
+    const auth = yield* Auth
+    yield* Seam.after(auth.tidy)
     const id = yield* jobs.save(input, user.id).pipe(
       Effect.catchTag("JobNotFound", () => Nav.notFound),
     )
@@ -19,6 +22,7 @@ export const saveJob = SignedIn.action(
   }),
 )
 
+// SignedIn runs first, so a signed-out caller never gets here.
 export const removeJob = SignedIn.action(
   { input: Schema.Struct({ id: JobId }) },
   Effect.fn("removeJob")(function*({ id }) {

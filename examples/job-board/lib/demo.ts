@@ -4,7 +4,7 @@ import { Config } from "effect"
 // and a guest sees the sample jobs and their own. See the README.
 export const Demo = Config.Boolean("DEMO").pipe(Config.withDefault(false))
 
-// How many jobs one guest may have at a time.
+// How many jobs one guest may have, and how many guests there may be at once.
+// Together they bound what strangers can store.
 export const GUEST_JOBS = 20
-// How many guests may start in one hour.
-export const GUESTS_AN_HOUR = 300
+export const GUESTS = 1000

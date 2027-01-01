@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { App, findJob, viewer } from "@/lib/app"
 import { type Job, JobId, kinds } from "@/lib/jobs/schema"
 import { Effect, Schema } from "effect"
@@ -23,7 +23,7 @@ export default App.page(
   Effect.fn("JobPage")(function*({ params }) {
     // The metadata below asks for the same job. It is read once.
     const job = yield* findJob(params.id)
-    const user = yield* viewer()
+    const user = yield* Effect.orDie(viewer())
     return (
       <article className="flex flex-col gap-6">
         <header className="flex flex-col gap-1">
@@ -42,9 +42,9 @@ export default App.page(
         {job.owner !== null && job.owner === user?.id && (
           <form action={removeJob} className="flex gap-2">
             <input type="hidden" name="id" value={job.id} />
-            <Button variant="outline" nativeButton={false} render={<Link href={`/jobs/${job.id}/edit`} />}>
+            <Link href={`/jobs/${job.id}/edit`} className={buttonVariants({ variant: "outline" })}>
               Edit
-            </Button>
+            </Link>
             <Button variant="destructive" type="submit">Delete</Button>
           </form>
         )}

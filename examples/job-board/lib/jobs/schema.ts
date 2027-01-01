@@ -1,6 +1,6 @@
 // Plain data, safe to import from client components.
 import { Form } from "effect-seam/client"
-import { Schema } from "effect"
+import { Schema, SchemaTransformation } from "effect"
 
 export const kinds = {
   "full-time": "Full time",
@@ -11,8 +11,20 @@ export const kinds = {
 export const JobKind = Schema.Literals(["full-time", "part-time", "contract"])
 export const JobId = Schema.String.check(Schema.isUUID())
 
+// Postgres keeps any character but this one.
+const Storable = Schema.isPattern(/^[^\0]*$/, {
+  message: "Has a character we can't keep",
+})
+// A form sends each line break as two characters. One is enough.
+const Tidy = Schema.String.pipe(Schema.decodeTo(
+  Schema.String,
+  SchemaTransformation.transform({
+    decode: (text: string) => text.replaceAll("\r\n", "\n").trim(),
+    encode: (text) => text,
+  }),
+))
 const Text = (max: number) =>
-  Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(max))
+  Tidy.check(Schema.isMinLength(1), Schema.isMaxLength(max), Storable)
 const Salary = Form.Optional(
   Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000_000 })),
 )
@@ -48,7 +60,7 @@ export const Job = Schema.Struct({
 export type Job = typeof Job.Type
 
 export const Search = Schema.Struct({
-  q: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
+  q: Schema.optional(Tidy.check(Schema.isMaxLength(100), Storable)),
   kind: Form.Optional(JobKind),
 })
 export type Search = typeof Search.Type

@@ -12,13 +12,16 @@ export default App.page(
   { searchParams: Search },
   Effect.fn("HomePage")(function*({ searchParams }) {
     const jobs = yield* Jobs
-    const user = yield* viewer()
+    const user = yield* Effect.orDie(viewer())
     const found = yield* jobs.search(searchParams, user?.id)
     return (
       <div className="flex flex-col gap-6">
         <Form action="/" className="flex gap-2">
           <Input
+            // Another search is another box, also after Back.
+            key={searchParams.q}
             name="q"
+            maxLength={100}
             type="search"
             aria-label="Search jobs"
             placeholder="Title, company or place"

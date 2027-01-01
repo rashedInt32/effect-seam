@@ -54,11 +54,13 @@ const signIn = Effect.gen(function*() {
   yield* sql`create index "account_userId_idx" on "account" ("userId")`
   yield* sql`create index "verification_identifier_idx"
     on "verification" ("identifier")`
-  yield* sql`create table sign_in_tries (
-    email text not null,
+  // See lib/limits.ts.
+  yield* sql`create table tries (
+    id integer generated always as identity primary key,
+    what text not null,
     at timestamptz not null default now()
   )`
-  yield* sql`create index sign_in_tries_email on sign_in_tries (email, at)`
+  yield* sql`create index tries_what on tries (what, at)`
 })
 
 const jobs = Effect.gen(function*() {

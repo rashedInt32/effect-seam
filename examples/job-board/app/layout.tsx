@@ -1,6 +1,6 @@
 import { Demo } from "@/lib/demo"
 import { App, viewer } from "@/lib/app"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Effect } from "effect"
 import type { Metadata } from "next"
 import { Geist, Geist_Mono } from "next/font/google"
@@ -26,13 +26,13 @@ export const generateMetadata = App.fn(Effect.gen(function*() {
 const Account = App.component(Effect.gen(function*() {
   // A header that can't tell who you are is no reason to lose the page.
   const user = yield* viewer().pipe(
-    Effect.catchDefect(() => Effect.succeed(undefined)),
+    Effect.catchTag("SignInDown", () => Effect.succeed(undefined)),
   )
   return user === undefined
     ? (
-      <Button variant="ghost" nativeButton={false} render={<Link href="/sign-in" />}>
+      <Link href="/sign-in" className={buttonVariants({ variant: "ghost" })}>
         Sign in
-      </Button>
+      </Link>
     )
     : (
       <form action={signOut} className="flex items-center gap-2">
@@ -52,9 +52,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <Suspense fallback={null}>
               <Account />
             </Suspense>
-            <Button nativeButton={false} render={<Link href="/jobs/new" />}>
-              Post a job
-            </Button>
+            <Link href="/jobs/new" className={buttonVariants()}>Post a job</Link>
           </nav>
         </header>
         <main className="flex-1">{children}</main>

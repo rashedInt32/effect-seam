@@ -10,8 +10,11 @@ vi.mock("@/lib/app", async () => {
   const { Context, Layer } = await import("effect")
   const { JobNotFound } = await import("@/lib/jobs/schema")
   const { Jobs } = await import("@/lib/jobs")
+  const { Auth } = await import("@/lib/auth")
   class CurrentUser extends Context.Service<CurrentUser, { readonly id: string }>()("test/CurrentUser") {}
-  const App = Seam.make(Layer.succeed(Jobs, Jobs.of({
+  const ada = Effect.succeed({ id: "ada", name: "Ada" })
+  const TestAuth = Layer.mock(Auth, { tidy: Effect.void })
+  const TestJobs = Layer.succeed(Jobs, Jobs.of({
     search: () => Effect.succeed([]),
     find: () => Effect.fail(new JobNotFound()),
     save: (job, owner) =>
@@ -19,8 +22,9 @@ vi.mock("@/lib/app", async () => {
         : job.title === "Twice" ? Form.invalid({ title: "You already posted this job" })
         : Effect.succeed(`new-job-of-${owner}`),
     remove: () => Effect.void,
-  })))
-  return { CurrentUser, SignedIn: App.with(CurrentUser, Effect.succeed({ id: "ada" })) }
+  }))
+  const App = Seam.make(Layer.mergeAll(TestAuth, TestJobs))
+  return { App, CurrentUser, formUser: ada, SignedIn: App.with(CurrentUser, ada) }
 })
 
 const { saveJob } = await import("@/app/jobs/actions")

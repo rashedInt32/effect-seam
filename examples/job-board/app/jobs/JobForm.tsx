@@ -1,15 +1,9 @@
 "use client"
 
+import { TextField } from "@/components/TextField"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import {
   Select,
   SelectContent,
@@ -17,7 +11,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Textarea } from "@/components/ui/textarea"
 import { type Job, kinds } from "@/lib/jobs/schema"
 import { useActionForm } from "effect-seam/client"
 import { saveJob } from "./actions"
@@ -26,36 +19,20 @@ import { saveJob } from "./actions"
 // what was typed, and the message sits at its field.
 export function JobForm({ job }: { readonly job?: Job }) {
   const form = useActionForm(saveJob)
-  const wrong = (name: Parameters<typeof form.error>[0]) =>
-    form.error(name) !== undefined
   return (
     <form {...form.props}>
       <FieldGroup>
         {job !== undefined && <input type="hidden" name="id" value={job.id} />}
-
-        <Field data-invalid={wrong("title")}>
-          <FieldLabel htmlFor="title">Title</FieldLabel>
-          <Input id="title" {...form.field("title", job?.title)} />
-          <FieldError>{form.error("title")}</FieldError>
-        </Field>
-
+        <TextField label="Title" error={form.error("title")} {...form.field("title", job?.title)} />
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field data-invalid={wrong("company")}>
-            <FieldLabel htmlFor="company">Company</FieldLabel>
-            <Input id="company" {...form.field("company", job?.company)} />
-            <FieldError>{form.error("company")}</FieldError>
-          </Field>
-          <Field data-invalid={wrong("location")}>
-            <FieldLabel htmlFor="location">Place</FieldLabel>
-            <Input id="location" {...form.field("location", job?.location)} />
-            <FieldError>{form.error("location")}</FieldError>
-          </Field>
+          <TextField label="Company" error={form.error("company")} {...form.field("company", job?.company)} />
+          <TextField label="Place" error={form.error("location")} {...form.field("location", job?.location)} />
         </div>
 
-        <Field data-invalid={wrong("kind")}>
+        <Field data-invalid={form.error("kind") !== undefined}>
           <FieldLabel htmlFor="kind">Kind</FieldLabel>
           <Select items={kinds} {...form.field("kind", job?.kind ?? "full-time")}>
-            <SelectTrigger id="kind" aria-invalid={wrong("kind")}>
+            <SelectTrigger id="kind" aria-invalid={form.error("kind") !== undefined} aria-describedby="kind-error">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -64,7 +41,7 @@ export function JobForm({ job }: { readonly job?: Job }) {
               ))}
             </SelectContent>
           </Select>
-          <FieldError>{form.error("kind")}</FieldError>
+          <FieldError id="kind-error">{form.error("kind")}</FieldError>
         </Field>
 
         <Field orientation="horizontal">
@@ -73,24 +50,16 @@ export function JobForm({ job }: { readonly job?: Job }) {
         </Field>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field data-invalid={wrong("salaryMin")}>
-            <FieldLabel htmlFor="salaryMin">Salary from</FieldLabel>
-            <Input id="salaryMin" inputMode="numeric" {...form.field("salaryMin", job?.salaryMin ?? "")} />
-            <FieldError>{form.error("salaryMin")}</FieldError>
-          </Field>
-          <Field data-invalid={wrong("salaryMax")}>
-            <FieldLabel htmlFor="salaryMax">Salary to</FieldLabel>
-            <Input id="salaryMax" inputMode="numeric" {...form.field("salaryMax", job?.salaryMax ?? "")} />
-            <FieldError>{form.error("salaryMax")}</FieldError>
-          </Field>
+          <TextField label="Salary from" inputMode="numeric" error={form.error("salaryMin")} {...form.field("salaryMin", job?.salaryMin ?? "")} />
+          <TextField label="Salary to" inputMode="numeric" error={form.error("salaryMax")} {...form.field("salaryMax", job?.salaryMax ?? "")} />
         </div>
-
-        <Field data-invalid={wrong("description")}>
-          <FieldLabel htmlFor="description">What is it about?</FieldLabel>
-          <Textarea id="description" rows={8} {...form.field("description", job?.description)} />
-          <FieldDescription>Plain text, up to 4,000 characters.</FieldDescription>
-          <FieldError>{form.error("description")}</FieldError>
-        </Field>
+        <TextField
+          label="What is it about?"
+          help="Plain text, up to 4,000 characters."
+          rows={8}
+          error={form.error("description")}
+          {...form.field("description", job?.description)}
+        />
 
         <FieldError>{form.error("")}</FieldError>
         <Button type="submit" disabled={form.pending} className="self-start">

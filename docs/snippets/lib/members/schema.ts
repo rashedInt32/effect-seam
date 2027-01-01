@@ -4,7 +4,9 @@ import { Schema } from "effect"
 
 export const SignUp = Schema.Struct({
   email: Schema.String.check(
-    Schema.isPattern(/^\S+@\S+$/, { message: "Must be an email address" }),
+    Schema.isPattern(/^[^\s@]+@[^\s@]+$/, {
+      message: "Must be an email address",
+    }),
   ),
   // Redacted, so it is never logged and never sent back.
   password: Schema.RedactedFromValue(
